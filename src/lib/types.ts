@@ -38,6 +38,9 @@ export interface SettingsLite {
   overheadPct: number;
   markupPct: number;
   kerfMm: number;
+  /** Workshop name and its other details (phone, address, …) for the top of a printed quote; may be empty. */
+  businessName: string;
+  businessDetails: string;
 }
 
 /** One straight cut piece; a/b are its cut ends on the centerline, in mm. */

@@ -1,0 +1,331 @@
+import type { ReactNode } from "react";
+import { Blueprint } from "@/components/blueprint/Blueprint";
+import type { Position, StockPlan } from "@/lib/cutlist";
+import { date, money, number, plural } from "@/lib/format";
+import type { PriceBreakdown } from "@/lib/pricing";
+import type { ItemDraft, MemberDraft, ProfileLite } from "@/lib/types";
+
+/** Everything the printed sheets show, taken from the project as it is on screen (saved or not). */
+export interface SheetData {
+  name: string;
+  customerName: string;
+  notes: string;
+  members: MemberDraft[];
+  profiles: ProfileLite[];
+  memberPos: number[];
+  positions: Position[];
+  stock: StockPlan[];
+  items: ItemDraft[];
+  kerfMm: number;
+  price: PriceBreakdown;
+  extraFee: number;
+  overheadPct: number;
+  markupPct: number;
+  currency: string;
+  today: Date;
+}
+
+export interface ShopOptions {
+  drawing: boolean;
+  plan: boolean;
+}
+
+/** The workshop as it appears at the top of a quote. */
+export interface Business {
+  name: string;
+  /** Phone, address and the like, one per line. */
+  details: string;
+}
+
+export interface QuoteOptions {
+  quoteNo: string | null;
+  business: Business;
+  description: string;
+  validDays: number;
+  leadTime: string;
+  customerNote: string;
+  /** "split" shows material and work separately, "total" only the final price. */
+  priceMode: "split" | "total";
+  drawing: boolean;
+}
+
+/** End cuts of a position for the saw: "45° / 45°", "45° / ravno" or "ravno". */
+function cutText(p: Position): string {
+  const [a, b] = p.angles;
+  if (a === 0) return "ravno";
+  return `${number(a)}° / ${b > 0 ? `${number(b)}°` : "ravno"}`;
+}
+
+function SheetTitle({ children }: { children: ReactNode }) {
+  return <h2 className="mt-5 mb-2 border-b border-gray-400 pb-1 text-xs font-bold tracking-widest text-gray-700 uppercase">{children}</h2>;
+}
+
+const th = "border-b border-gray-400 px-1.5 py-1 text-left text-[11px] font-semibold text-gray-600";
+const td = "border-b border-gray-200 px-1.5 py-1 align-top";
+
+/**
+ * The stock bars of one profile as lines to cut by: equal pieces in a bar read "8 × 740 (3)" and equal
+ * bars in a row share one line, so a gate with 56 equal pickets prints in a few lines.
+ */
+function barGroups(s: StockPlan, kerfMm: number) {
+  const groups: { first: number; count: number; cuts: string; left: number }[] = [];
+  s.bars.forEach((bar, i) => {
+    const runs: { lengthMm: number; no: number; n: number }[] = [];
+    for (const piece of bar) {
+      const last = runs[runs.length - 1];
+      if (last && last.lengthMm === piece.lengthMm && last.no === piece.no) last.n++;
+      else runs.push({ ...piece, n: 1 });
+    }
+    const cuts = runs.map((r) => `${r.n > 1 ? `${r.n} × ` : ""}${number(r.lengthMm)} (${r.no})`).join(" + ");
+    const used = bar.reduce((sum, piece) => sum + piece.lengthMm, 0) + bar.length * kerfMm;
+    const left = Math.max(0, s.profile.stockLengthMm - used);
+    const prev = groups[groups.length - 1];
+    if (prev && prev.cuts === cuts && prev.left === left) prev.count++;
+    else groups.push({ first: i + 1, count: 1, cuts, left });
+  });
+  return groups;
+}
+
+/** A4 sheet for the workbench: what to cut, at which angle, from which bars, plus the drawing. No prices. */
+export function ShopSheet({ data, options }: { data: SheetData; options: ShopOptions }) {
+  const pieces = data.positions.reduce((s, p) => s + p.quantity, 0);
+  const kg = data.positions.reduce((s, p) => s + p.weightKg, 0);
+  return (
+    <article className="text-[13px] leading-snug text-gray-900">
+      <header className="flex items-start justify-between gap-4 border-b-2 border-gray-900 pb-2">
+        <div>
+          <div className="text-[11px] font-semibold tracking-widest text-gray-500 uppercase">Radionički list</div>
+          <h1 className="text-xl font-bold">{data.name}</h1>
+          {data.customerName && <div className="text-gray-700">Kupac: {data.customerName}</div>}
+        </div>
+        <div className="text-right text-xs text-gray-600">
+          <div>{date(data.today)}</div>
+          <div>
+            {pieces} kom · {number(kg, 1)} kg čelika
+          </div>
+        </div>
+      </header>
+
+      {options.drawing && (
+        <>
+          <SheetTitle>Crtež sa merama</SheetTitle>
+          <Blueprint members={data.members} profiles={data.profiles} memberPos={data.memberPos} paper />
+          <p className="mt-1 text-[11px] text-gray-500">Brojevi u krugovima su pozicije iz krojne liste.</p>
+        </>
+      )}
+
+      <SheetTitle>Krojna lista</SheetTitle>
+      <table className="w-full border-collapse">
+        <thead>
+          <tr>
+            <th className={th}>Poz.</th>
+            <th className={th}>Deo</th>
+            <th className={th}>Profil</th>
+            <th className={`${th} text-right`}>Dužina</th>
+            <th className={th}>Rez</th>
+            <th className={`${th} text-right`}>Unutra</th>
+            <th className={`${th} text-right`}>Kom</th>
+            <th className={`${th} w-8 text-center`}>✓</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.positions.map((p) => (
+            <tr key={p.no} className="break-inside-avoid">
+              <td className={`${td} font-bold`}>{p.no}</td>
+              <td className={td}>{p.labels.join(", ")}</td>
+              <td className={td}>{p.profile.name}</td>
+              <td className={`${td} text-right font-mono font-bold whitespace-nowrap`}>{number(p.lengthMm)} mm</td>
+              <td className={`${td} whitespace-nowrap`}>{cutText(p)}</td>
+              <td className={`${td} text-right font-mono whitespace-nowrap`}>{p.shortMm < p.lengthMm ? `${number(p.shortMm)} mm` : ""}</td>
+              <td className={`${td} text-right font-bold`}>{p.quantity}</td>
+              <td className={`${td} text-center`}>
+                <span className="inline-block h-3.5 w-3.5 border border-gray-500" />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-1 text-[11px] text-gray-500">
+        Dužina je mera na dužoj (spoljnoj) ivici. Rez: ugao testere od pravog reza na svakom kraju; „unutra“ je dužina na unutrašnjoj ivici
+        dela sečenog u gerung.
+      </p>
+
+      {options.plan && (
+        <>
+          <SheetTitle>Nabavka i plan sečenja</SheetTitle>
+          <div className="space-y-3">
+            {data.stock.map((s) => (
+              <section key={s.profile.code} className="break-inside-avoid">
+                <div className="font-semibold">
+                  {s.profile.name}: {s.barsNeeded} {plural(s.barsNeeded, "šipka", "šipke", "šipki")} × {number(s.profile.stockLengthMm / 1000)} m
+                </div>
+                <ol className="mt-0.5 space-y-0.5 font-mono text-[12px]">
+                  {barGroups(s, data.kerfMm).map((g) => (
+                    <li key={g.first}>
+                      {g.count > 1 ? `Šipke ${g.first}–${g.first + g.count - 1}` : `Šipka ${g.first}`}: {g.cuts}
+                      <span className="text-gray-500"> · ostatak {number(g.left)} mm</span>
+                    </li>
+                  ))}
+                </ol>
+                {s.oversize.length > 0 && (
+                  <div className="text-[12px] text-red-700">
+                    Duže od šipke, mora da se nastavlja: {s.oversize.map((l) => `${number(l)} mm`).join(", ")}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] text-gray-500">
+            U zagradi je pozicija iz krojne liste. Uračunato {number(data.kerfMm)} mm na svaki rez testere.
+          </p>
+        </>
+      )}
+
+      {data.items.length > 0 && (
+        <>
+          <SheetTitle>Oprema i materijal</SheetTitle>
+          <ul className="grid grid-cols-2 gap-x-6 gap-y-0.5">
+            {data.items.map((item, i) => (
+              <li key={i} className="flex justify-between gap-2 border-b border-gray-200 py-0.5">
+                <span>{item.name}</span>
+                <span className="whitespace-nowrap font-semibold">
+                  {number(item.quantity, Number.isInteger(item.quantity) ? 0 : 1)} {item.unit}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {data.notes.trim() && (
+        <>
+          <SheetTitle>Napomene</SheetTitle>
+          <p className="whitespace-pre-line">{data.notes}</p>
+        </>
+      )}
+    </article>
+  );
+}
+
+/**
+ * The customer's share of the price. Overhead and markup are the workshop's own business, so they are
+ * spread over material and work in proportion; the lines still add up to the total exactly.
+ */
+export function customerLines(input: Pick<SheetData, "price" | "extraFee" | "overheadPct" | "markupPct">) {
+  const { price } = input;
+  const grow = (1 + input.overheadPct / 100) * (1 + input.markupPct / 100);
+  const total = Math.round(price.total);
+  const material = Math.round(price.materials * grow);
+  const delivery = Math.round(input.extraFee * (1 + input.markupPct / 100));
+  return { material, work: total - material - delivery, delivery, total };
+}
+
+/** A4 offer for the customer: what is made, what is included and the price. No cut list and no internal costs. */
+export function QuoteSheet({ data, options }: { data: SheetData; options: QuoteOptions }) {
+  const lines = customerLines(data);
+  const cur = data.currency;
+  const validUntil = new Date(data.today.getTime() + options.validDays * 86_400_000);
+  const firm = options.business.name.trim();
+  const details = options.business.details.trim();
+
+  return (
+    <article className="text-[13px] leading-snug text-gray-900">
+      <header className="flex items-start justify-between gap-6 border-b-2 border-gray-900 pb-3">
+        <div className="min-w-0">
+          {firm || details ? (
+            <>
+              {firm && <div className="text-lg font-bold">{firm}</div>}
+              {details && <div className="whitespace-pre-line text-gray-700">{details}</div>}
+            </>
+          ) : (
+            <div className="text-gray-400 italic">Naziv i podaci radionice</div>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          <div className="text-2xl font-bold tracking-wide">PONUDA</div>
+          {options.quoteNo && <div className="text-gray-700">br. {options.quoteNo}</div>}
+          <div className="text-gray-700">Datum: {date(data.today)}</div>
+          <div className="text-gray-700">Važi do: {date(validUntil)}</div>
+        </div>
+      </header>
+
+      <dl className="mt-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+        <dt className="text-gray-500">Kupac</dt>
+        <dd className="font-semibold">{data.customerName || "—"}</dd>
+        <dt className="text-gray-500">Predmet</dt>
+        <dd className="font-semibold">{data.name}</dd>
+        {options.description.trim() && (
+          <>
+            <dt className="text-gray-500">Opis</dt>
+            <dd className="whitespace-pre-line">{options.description}</dd>
+          </>
+        )}
+      </dl>
+
+      {options.drawing && (
+        <>
+          <SheetTitle>Skica sa merama</SheetTitle>
+          <Blueprint members={data.members} profiles={data.profiles} memberPos={data.memberPos} paper />
+        </>
+      )}
+
+      <SheetTitle>Uključeno u cenu</SheetTitle>
+      <ul className="list-disc space-y-0.5 pl-5">
+        {data.stock.length > 0 && (
+          <li>
+            Čelični profili ({number(data.price.steelWeightKg, 1)} kg): {data.stock.map((s) => s.profile.name).join(", ")}
+          </li>
+        )}
+        {data.items.map((item, i) => (
+          <li key={i}>
+            {item.name} – {number(item.quantity, Number.isInteger(item.quantity) ? 0 : 1)} {item.unit}
+          </li>
+        ))}
+        <li>Sečenje, varenje i izrada{data.extraFee > 0 ? "; dostava i montaža" : ""}</li>
+      </ul>
+
+      <SheetTitle>Cena</SheetTitle>
+      <table className="ml-auto w-full max-w-sm border-collapse">
+        <tbody>
+          {options.priceMode === "split" && (
+            <>
+              <tr>
+                <td className="py-1 text-gray-700">Materijal i oprema</td>
+                <td className="py-1 text-right font-mono">{money(lines.material, cur)}</td>
+              </tr>
+              <tr>
+                <td className="py-1 text-gray-700">Izrada</td>
+                <td className="py-1 text-right font-mono">{money(lines.work, cur)}</td>
+              </tr>
+              {lines.delivery > 0 && (
+                <tr>
+                  <td className="py-1 text-gray-700">Dostava i montaža</td>
+                  <td className="py-1 text-right font-mono">{money(lines.delivery, cur)}</td>
+                </tr>
+              )}
+            </>
+          )}
+          <tr className="border-t-2 border-gray-900 text-base font-bold">
+            <td className="py-1.5">Ukupno</td>
+            <td className="py-1.5 text-right font-mono">{money(lines.total, cur)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div className="mt-5 space-y-1">
+        {options.leadTime.trim() && (
+          <p>
+            <span className="text-gray-500">Rok izrade:</span> {options.leadTime}
+          </p>
+        )}
+        {options.customerNote.trim() && <p className="whitespace-pre-line">{options.customerNote}</p>}
+        <p className="text-[11px] text-gray-500">Ponuda važi {options.validDays} dana od datuma izdavanja.</p>
+      </div>
+
+      <footer className="mt-12 grid grid-cols-2 gap-12 break-inside-avoid text-center text-[12px] text-gray-600">
+        <div className="border-t border-gray-500 pt-1">Za radionicu</div>
+        <div className="border-t border-gray-500 pt-1">Kupac</div>
+      </footer>
+    </article>
+  );
+}

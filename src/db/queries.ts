@@ -40,7 +40,15 @@ export async function loadCatalog(
   return {
     profiles: profileRows,
     catalog: catalogRows,
-    settings: { currency: s.currency, laborRate: s.laborRate, overheadPct: s.overheadPct, markupPct: s.markupPct, kerfMm: s.kerfMm },
+    settings: {
+      currency: s.currency,
+      laborRate: s.laborRate,
+      overheadPct: s.overheadPct,
+      markupPct: s.markupPct,
+      kerfMm: s.kerfMm,
+      businessName: s.businessName,
+      businessDetails: s.businessDetails,
+    },
   };
 }
 

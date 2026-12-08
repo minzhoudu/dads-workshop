@@ -215,6 +215,9 @@ export const settings = pgTable("settings", {
   overheadPct: num("overhead_pct").notNull(),
   markupPct: num("markup_pct").notNull(),
   kerfMm: num("kerf_mm").notNull().default(3),
+  /** Workshop name, and its other details (phone, address, …), printed at the top of a customer quote. */
+  businessName: text("business_name").notNull().default(""),
+  businessDetails: text("business_details").notNull().default(""),
 });
 
 export const projectsRelations = relations(projects, ({ many }) => ({

@@ -29,6 +29,13 @@
       "when": 1796761739725,
       "tag": "0003_miter_joints",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796763770563,
+      "tag": "0004_business_info",
+      "breakpoints": true
     }
   ]
 }

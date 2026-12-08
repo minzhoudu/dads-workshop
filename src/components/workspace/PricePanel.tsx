@@ -6,6 +6,7 @@ import { money, number } from "@/lib/format";
 import type { PriceBreakdown, SteelPricing } from "@/lib/pricing";
 import type { ItemDraft, SettingsLite } from "@/lib/types";
 import { InfoTip } from "@/components/InfoTip";
+import { customerLines } from "@/components/print/sheets";
 import { NumberField } from "./NumberField";
 
 interface Props {
@@ -28,6 +29,7 @@ interface Props {
   quoteTitle: string;
   positions: Position[];
   items: ItemDraft[];
+  onPrintQuote: () => void;
 }
 
 export function PricePanel(props: Props) {
@@ -37,20 +39,21 @@ export function PricePanel(props: Props) {
   const overhead = props.overheadPct ?? props.defaults.overheadPct;
   const markup = props.markupPct ?? props.defaults.markupPct;
 
+  /** Short offer for a message to the customer: like the printed quote, without overhead and markup. */
   async function copyQuote() {
+    const c = customerLines({ price, extraFee: props.extraFee, overheadPct: overhead, markupPct: markup });
     const lines = [
       `PONUDA – ${props.quoteTitle}`,
       new Date().toLocaleDateString("sr-Latn-RS"),
       "",
-      `Čelik (${number(price.steelWeightKg, 1)} kg): ${money(price.steel, cur)}`,
-      ...props.items.map((i) => `  ${i.name}: ${number(i.quantity)} ${i.unit} × ${money(i.unitPrice, cur)} = ${money(i.quantity * i.unitPrice, cur)}`),
-      `Materijal ukupno: ${money(price.materials, cur)}`,
-      `Rad: ${number(props.laborHours, 1)} h × ${money(rate, cur)} = ${money(price.labor, cur)}`,
-      `Režijski troškovi (${number(overhead, 1)}%): ${money(price.overhead, cur)}`,
-      ...(props.extraFee ? [`Dostava / montaža: ${money(props.extraFee, cur)}`] : []),
-      `Marža (${number(markup, 1)}%): ${money(price.markup, cur)}`,
+      `Čelični profili (${number(price.steelWeightKg, 1)} kg)`,
+      ...props.items.map((i) => `${i.name}: ${number(i.quantity, Number.isInteger(i.quantity) ? 0 : 1)} ${i.unit}`),
       "",
-      `UKUPNO: ${money(price.total, cur)}`,
+      `Materijal i oprema: ${money(c.material, cur)}`,
+      `Izrada: ${money(c.work, cur)}`,
+      ...(c.delivery ? [`Dostava i montaža: ${money(c.delivery, cur)}`] : []),
+      "",
+      `UKUPNO: ${money(c.total, cur)}`,
     ];
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
@@ -152,9 +155,14 @@ export function PricePanel(props: Props) {
         </p>
       </dl>
 
-      <button className="btn btn-ghost mt-4 w-full" onClick={copyQuote}>
-        {copied ? "Kopirano ✓" : "Kopiraj ponudu kao tekst"}
-      </button>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button className="btn btn-primary" onClick={props.onPrintQuote}>
+          🖨 Ponuda (PDF)
+        </button>
+        <button className="btn btn-ghost" onClick={copyQuote} title="Kratka ponuda za poruku kupcu, bez režije i marže">
+          {copied ? "Kopirano ✓" : "Kopiraj kao tekst"}
+        </button>
+      </div>
     </section>
   );
 }

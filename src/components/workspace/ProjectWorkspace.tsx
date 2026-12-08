@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { deleteProject, revalidateProject, saveProject, type SavePayload } from "@/app/actions";
 import { Blueprint } from "@/components/blueprint/Blueprint";
+import { PrintDialog, type PrintKind } from "@/components/print/PrintDialog";
 import { SketchEditor } from "@/components/sketch/SketchEditor";
 
 import { moveViewState } from "@/lib/sketch/viewState";
@@ -99,6 +100,8 @@ export function ProjectWorkspace({
   const [extraFee, setExtraFee] = useState(project.extraFee);
   const [steelPricing, setSteelPricing] = useState<SteelPricing>("bars");
   const [highlight, setHighlight] = useState<number | null>(null);
+  /** Which printed sheet the print dialog is preparing, or null when it is closed. */
+  const [printing, setPrinting] = useState<PrintKind | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -401,6 +404,9 @@ export function ProjectWorkspace({
           <p className="mt-1 max-w-3xl text-sm text-steel-400">{project.description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button className="btn btn-ghost" disabled={!positions.length} onClick={() => setPrinting("shop")} title="Radionički list ili ponuda za kupca, za štampu ili kao PDF">
+            🖨 Štampa / PDF
+          </button>
           {isTemplate ? (
             <>
               {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
@@ -419,6 +425,34 @@ export function ProjectWorkspace({
           )}
         </div>
       </div>
+
+      {printing && (
+        <PrintDialog
+          initialKind={printing}
+          onClose={() => setPrinting(null)}
+          quoteNo={isTemplate ? null : `${project.id}/${new Date().getFullYear() % 100}`}
+          description={project.description}
+          business={{ name: settings.businessName, details: settings.businessDetails }}
+          data={{
+            name,
+            customerName,
+            notes,
+            members: generated.members,
+            profiles,
+            memberPos,
+            positions,
+            stock,
+            items: allItems,
+            kerfMm: settings.kerfMm,
+            price,
+            extraFee,
+            overheadPct: effective.overheadPct,
+            markupPct: effective.markupPct,
+            currency: settings.currency,
+            today: new Date(),
+          }}
+        />
+      )}
 
       {isTemplate && (
         <div className="rounded-lg border border-spark-500/30 bg-spark-500/5 px-4 py-2.5 text-sm text-spark-200">
@@ -487,6 +521,7 @@ export function ProjectWorkspace({
             quoteTitle={customerName ? `${name} – ${customerName}` : name}
             positions={positions}
             items={allItems}
+            onPrintQuote={() => setPrinting("quote")}
           />
         </aside>
 
