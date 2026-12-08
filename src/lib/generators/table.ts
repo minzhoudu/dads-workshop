@@ -1,6 +1,6 @@
 import { faceSize } from "../geometry";
 import type { MemberDraft } from "../types";
-import { bar, bool, estimateLabor, num, paintField, paintItems, str, surfaceArea } from "./helpers";
+import { bar, bool, cornerField, estimateLabor, MITER_HOURS, miterCorners, num, paintField, paintItems, str, surfaceArea, wantsMiter } from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
 
 export const tableFrameGenerator: Generator = {
@@ -115,6 +115,7 @@ export const tableLegsGenerator: Generator = {
       help: "Za prikaz na skici; obično dužina ploče minus 200 mm.",
     },
     { key: "sets", label: "Broj kompleta (parova)", type: "number", unit: "kom", min: 1, max: 50, step: 1, default: 1 },
+    cornerField,
     paintField,
   ],
   generate(params, ctx) {
@@ -125,13 +126,17 @@ export const tableLegsGenerator: Generator = {
     const spacing = num(params, "spacing");
     const sets = Math.max(1, Math.round(num(params, "sets")));
     const f = faceSize(ctx.profile(code));
-    const members: MemberDraft[] = [];
+    let members: MemberDraft[] = [];
+    const corners: [number, number][] = [];
 
     for (let s = 0; s < sets; s++) {
       for (let leg = 0; leg < 2; leg++) {
         const z = leg * spacing;
         const group = sets > 1 ? `Komplet ${s + 1} – noga ${leg + 1}` : `Noga ${leg + 1}`;
         const yBottom = shape === "O" ? f : 0;
+        const k = members.length;
+        corners.push([k, k + 1], [k, k + 2]);
+        if (shape === "O") corners.push([k + 3, k + 1], [k + 3, k + 2]);
         members.push(
           bar(group, "Gornja prečka", code, [0, H - f / 2, z], [W, H - f / 2, z]),
           bar(group, "Vertikala", code, [f / 2, yBottom, z], [f / 2, H - f, z]),
@@ -140,6 +145,9 @@ export const tableLegsGenerator: Generator = {
         if (shape === "O") members.push(bar(group, "Donja prečka", code, [0, f / 2, z], [W, f / 2, z]));
       }
     }
+
+    const miter = wantsMiter(params);
+    if (miter) members = miterCorners(members, corners, ctx);
 
     const items: GeneratedItem[] = [
       { catalogCode: "NOZICA_PODESIVA", quantity: 4 * sets },
@@ -152,6 +160,11 @@ export const tableLegsGenerator: Generator = {
       items.push(...paintItems(paintArea));
     }
     // Precise miters and grinding on visible furniture take longer than structural work.
-    return { members, items, laborHours: estimateLabor(members, sets + paintArea / 8), notes: [] };
+    return {
+      members,
+      items,
+      laborHours: estimateLabor(members, sets + paintArea / 8 + (miter ? corners.length * MITER_HOURS : 0)),
+      notes: [],
+    };
   },
 };
