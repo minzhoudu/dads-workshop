@@ -84,6 +84,64 @@ export function mirrorCopies(
   }));
 }
 
+/** Corners of the piece's outline as drawn in the view (a square for a piece seen end-on). */
+export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite): P2[] {
+  const t = faceSize(profile);
+  const a = project(view, m.a);
+  const b = project(view, m.b);
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 0.5) {
+    const h = t / 2;
+    return [
+      [a[0] - h, a[1] - h],
+      [a[0] + h, a[1] - h],
+      [a[0] + h, a[1] + h],
+      [a[0] - h, a[1] + h],
+    ];
+  }
+  const nx = (-dy / len) * (t / 2);
+  const ny = (dx / len) * (t / 2);
+  return [
+    [a[0] + nx, a[1] + ny],
+    [b[0] + nx, b[1] + ny],
+    [b[0] - nx, b[1] - ny],
+    [a[0] - nx, a[1] - ny],
+  ];
+}
+
+/** Lowest and highest depth (the axis the view looks along) of the piece's centreline. */
+export function depthRange(view: ViewDef, m: MemberDraft): [number, number] {
+  const d1 = m.a[view.depth];
+  const d2 = m.b[view.depth];
+  return [Math.min(d1, d2), Math.max(d1, d2)];
+}
+
+/**
+ * The pieces mirrored to the opposite side of the whole model along the view's depth axis:
+ * e.g. in the side view, a leg on the left side lands at the same spot on the right side.
+ */
+export function mirrorDepth(view: ViewDef, all: MemberDraft[], pieces: MemberDraft[]): MemberDraft[] {
+  const ds = all.flatMap((m) => [m.a[view.depth], m.b[view.depth]]);
+  const sum = Math.min(...ds) + Math.max(...ds);
+  const flip = (p: Vec3): Vec3 => {
+    const out = [...p] as Vec3;
+    out[view.depth] = sum - p[view.depth];
+    return roundVec(out);
+  };
+  return pieces.map((m) => ({ ...m, a: flip(m.a), b: flip(m.b) }));
+}
+
+/** Moves the pieces along the depth axis so the first of them sits at `depth`. */
+export function toDepth(view: ViewDef, pieces: MemberDraft[], depth: number): MemberDraft[] {
+  if (!pieces.length) return pieces;
+  const [lo, hi] = depthRange(view, pieces[0]);
+  const d: Vec3 = [0, 0, 0];
+  d[view.depth] = depth - (lo + hi) / 2;
+  return pieces.map((m) => translate(m, d));
+}
+
 export function screenVector(dir: ScreenDir): P2 {
   return dir === "right" ? [1, 0] : dir === "left" ? [-1, 0] : dir === "up" ? [0, -1] : [0, 1];
 }

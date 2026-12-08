@@ -1,7 +1,7 @@
 import type { MemberDraft } from "@/lib/types";
 import { dist2, project, round1, type P2, type ViewDef } from "./views";
 
-export type SnapKind = "kraj" | "sredina" | "na šipki";
+export type SnapKind = "kraj" | "sredina" | "na šipki" | "ugao" | "ivica";
 
 export interface Snap {
   p: P2;
@@ -85,4 +85,75 @@ export function polar(fixed: P2, p: P2, step: number, tolDeg = 5): P2 {
   if (Math.abs(deg - near) < tolDeg) ang = (near * Math.PI) / 180;
   len = Math.max(step, Math.round(len / step) * step);
   return [round1(fixed[0] + len * Math.cos(ang)), round1(fixed[1] + len * Math.sin(ang))];
+}
+
+/**
+ * Snap for measuring, to ends and middles of pieces, corners and edges of their outlines, and
+ * centrelines, so both clear gaps (face to face) and centre distances can be measured. The
+ * candidate nearest the pointer wins; points get a slight edge, since they are what one aims at.
+ */
+export function snapMeasure(p: P2, segs: Seg[], outlines: P2[][], tol: number, from: P2 | null = null): Snap | null {
+  const POINT_BIAS = 0.6;
+  let best: Snap | null = null;
+  let bestScore = Infinity;
+  const offer = (s: Snap | null, weight: number) => {
+    if (!s) return;
+    const score = dist2(p, s.p) * weight;
+    if (score < bestScore) {
+      bestScore = score;
+      best = s;
+    }
+  };
+
+  offer(snapToPoints(p, segs, tol), POINT_BIAS);
+  let corner: Snap | null = null;
+  let cornerD = tol;
+  for (const poly of outlines) {
+    for (const q of poly) {
+      const d = dist2(p, q);
+      if (d < cornerD) {
+        cornerD = d;
+        corner = { p: [round1(q[0]), round1(q[1])], kind: "ugao" };
+      }
+    }
+  }
+  offer(corner, POINT_BIAS);
+
+  const edges: Seg[] = outlines.flatMap((poly) => poly.map((a, k) => ({ a, b: poly[(k + 1) % poly.length] })));
+  // Measuring from a point to an edge: the spot straight across (plumb or level) is how a gap
+  // is measured with a tape, so it is offered too.
+  if (from) {
+    let aligned: Snap | null = null;
+    let alignedD = tol;
+    for (const s of [...edges, ...segs]) {
+      for (const k of [0, 1] as const) {
+        const lo = Math.min(s.a[k], s.b[k]);
+        const hi = Math.max(s.a[k], s.b[k]);
+        if (hi - lo < 1e-6 || from[k] < lo || from[k] > hi) continue;
+        const t = (from[k] - s.a[k]) / (s.b[k] - s.a[k]);
+        const q: P2 = k === 0 ? [from[0], s.a[1] + t * (s.b[1] - s.a[1])] : [s.a[0] + t * (s.b[0] - s.a[0]), from[1]];
+        const d = dist2(p, q);
+        if (d < alignedD) {
+          alignedD = d;
+          aligned = { p: [round1(q[0]), round1(q[1])], kind: edges.includes(s) ? "ivica" : "na šipki" };
+        }
+      }
+    }
+    // Strongly preferred: only a point aimed at almost exactly beats it.
+    offer(aligned, 0.2);
+  }
+  const onEdge = snapToSegments(p, edges, tol * 0.8);
+  offer(onEdge && { ...onEdge, kind: "ivica" }, 1);
+  offer(snapToSegments(p, segs, tol * 0.8), 1);
+  return best;
+}
+
+/** Free point for measuring, rounded to 1 mm and kept level or plumb when close to it. */
+export function measureFree(from: P2 | null, p: P2, tolDeg = 3): P2 {
+  if (from) {
+    const deg = Math.abs((Math.atan2(p[1] - from[1], p[0] - from[0]) * 180) / Math.PI);
+    if (Math.min(deg, 180 - deg) < tolDeg) return [Math.round(p[0]), from[1]];
+    if (Math.abs(deg - 90) < tolDeg) return [from[0], Math.round(p[1])];
+  }
+  return [Math.round(p[0]), Math.round(p[1])];
 }

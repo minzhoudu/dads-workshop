@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { deleteProject, saveProject, type SavePayload } from "@/app/actions";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { deleteProject, revalidateProject, saveProject, type SavePayload } from "@/app/actions";
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import { SketchEditor } from "@/components/sketch/SketchEditor";
+import { moveViewState } from "@/lib/sketch/viewState";
 import { buildPositions, planStock } from "@/lib/cutlist";
 import { statusLabels } from "@/lib/format";
 import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generators";
@@ -38,6 +39,11 @@ export interface WorkspaceProject {
 }
 
 type EditableStatus = SavePayload["status"];
+
+/** Wait after the last change before autosaving, so a drag or typing saves once. */
+const AUTOSAVE_DELAY_MS = 1000;
+
+type AutosaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; at: Date } | { kind: "error"; message: string };
 
 /** State before "Uredi crtež", restored by "Otkaži". */
 interface EditSnapshot {
@@ -84,6 +90,16 @@ export function ProjectWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  // Own projects save themselves; templates keep the explicit "Sačuvaj kao moj projekat".
+  const autosave = !isTemplate;
+  const [autoState, setAutoState] = useState<AutosaveState>({ kind: "idle" });
+  const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Payload waiting for the timer; saved on unmount so leaving the page right after a change keeps it. */
+  const autoWaiting = useRef<SavePayload | null>(null);
+  const autoInFlight = useRef(false);
+  const autoQueued = useRef<SavePayload | null>(null);
+  const latestPayload = useRef<SavePayload | null>(null);
+  const autoSavedQuietly = useRef(false);
 
   const touch = <T,>(setter: (v: T) => void) => (v: T) => {
     setter(v);
@@ -124,13 +140,118 @@ export function ProjectWorkspace({
     ...effective,
   });
 
-  // Warn before closing or reloading the page in the middle of editing, so changes are not lost by accident.
+  const payload = useMemo<SavePayload>(
+    () => ({
+      id: project.id,
+      asNew: false,
+      name,
+      customerName,
+      status,
+      notes,
+      generator,
+      params,
+      members: generator === CUSTOM ? customMembers : [],
+      manualItems: manualItems.map(({ catalogCode, name, quantity, unit, unitPrice }) => ({
+        catalogCode,
+        name,
+        quantity,
+        unit,
+        unitPrice,
+      })),
+      laborHours,
+      laborRate,
+      overheadPct,
+      markupPct,
+      extraFee,
+    }),
+    [project.id, name, customerName, status, notes, generator, params, customMembers, manualItems, laborHours, laborRate, overheadPct, markupPct, extraFee],
+  );
+  const nameMissing = !name.trim();
+
+  // Warn before closing or reloading the page while something is not saved yet. With autosave
+  // that is only the second or so between a change and its save.
   useEffect(() => {
-    if (!editing && !dirty) return;
+    if (autosave ? !dirty : !editing && !dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [editing, dirty]);
+  }, [autosave, editing, dirty]);
+
+  useEffect(() => {
+    latestPayload.current = payload;
+  }, [payload]);
+
+  /** Saves without revalidating, so the editor keeps its state. One save at a time; the newest waiting payload goes next. */
+  function runAutosave(p: SavePayload) {
+    if (autoInFlight.current) {
+      autoQueued.current = p;
+      return;
+    }
+    autoInFlight.current = true;
+    setAutoState({ kind: "saving" });
+    saveProject(p, { quiet: true })
+      .then((res) => {
+        autoInFlight.current = false;
+        if (!("error" in res)) autoSavedQuietly.current = true;
+        const next = autoQueued.current;
+        autoQueued.current = null;
+        if ("error" in res) {
+          setAutoState({ kind: "error", message: res.error });
+          if (next) runAutosave(next);
+          return;
+        }
+        if (next) {
+          runAutosave(next);
+          return;
+        }
+        // Changes made while this save was running schedule their own save; stay dirty for them.
+        if (latestPayload.current === p) {
+          setDirty(false);
+          setSaved(true);
+        }
+        setAutoState({ kind: "saved", at: new Date() });
+      })
+      .catch(() => {
+        autoInFlight.current = false;
+        setAutoState({ kind: "error", message: "Server nije dostupan. Izmene nisu sačuvane." });
+      });
+  }
+
+  function flushAutosave() {
+    if (!autosave) return;
+    if (autoTimer.current) clearTimeout(autoTimer.current);
+    autoTimer.current = null;
+    autoWaiting.current = null;
+    if (dirty && !nameMissing) runAutosave(payload);
+  }
+
+  // Autosave every change (pieces added, moved, resized or deleted, and every form field) a moment after the last one.
+  useEffect(() => {
+    autoWaiting.current = null;
+    if (!autosave || !dirty || nameMissing) return;
+    autoWaiting.current = payload;
+    const timer = setTimeout(() => {
+      autoTimer.current = null;
+      autoWaiting.current = null;
+      runAutosave(payload);
+    }, AUTOSAVE_DELAY_MS);
+    autoTimer.current = timer;
+    return () => clearTimeout(timer);
+    // runAutosave only reads refs and setters; the payload carries everything that is saved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autosave, dirty, nameMissing, payload]);
+
+  // Leaving the page inside the app: save what is still waiting for the timer, and drop the
+  // router's cached copy of this page (quiet saves did not), so Back shows the saved drawing.
+  const projectId = project.id;
+  useEffect(
+    () => () => {
+      const waiting = autoWaiting.current;
+      if (waiting) void saveProject(waiting);
+      else if (autoSavedQuietly.current) void revalidateProject(projectId);
+    },
+    [projectId],
+  );
 
   const markDirty = () => {
     setDirty(true);
@@ -163,42 +284,26 @@ export function ProjectWorkspace({
     setGenerator(editing.generator);
     history.reset(editing.members);
     setManualItems(editing.manualItems);
-    setDirty(editing.dirty);
+    // Autosave may already have stored the edits, so the restored drawing has to be saved again.
+    setDirty(autosave || editing.dirty);
     setSelected([]);
     setEditing(null);
   }
 
   function finishEditing() {
-    save(isTemplate, () => setEditing(null));
+    if (autosave) {
+      flushAutosave();
+      setEditing(null);
+      return;
+    }
+    save(true, () => setEditing(null));
   }
 
   function save(asNew: boolean, onSaved?: () => void) {
     setError(null);
-    const payload: SavePayload = {
-      id: project.id,
-      asNew,
-      name,
-      customerName,
-      status,
-      notes,
-      generator,
-      params,
-      members: generator === CUSTOM ? customMembers : [],
-      manualItems: manualItems.map(({ catalogCode, name, quantity, unit, unitPrice }) => ({
-        catalogCode,
-        name,
-        quantity,
-        unit,
-        unitPrice,
-      })),
-      laborHours,
-      laborRate,
-      overheadPct,
-      markupPct,
-      extraFee,
-    };
+    flushAutosave();
     startTransition(async () => {
-      const res = await saveProject(payload);
+      const res = await saveProject({ ...payload, asNew });
       if ("error" in res) {
         setError(res.error);
         return;
@@ -206,7 +311,10 @@ export function ProjectWorkspace({
       setDirty(false);
       setSaved(true);
       onSaved?.();
-      if (res.id !== project.id) router.push(`/projekti/${res.id}`);
+      if (res.id !== project.id) {
+        moveViewState(String(project.id), String(res.id));
+        router.push(`/projekti/${res.id}`);
+      }
     });
   }
 
@@ -216,6 +324,10 @@ export function ProjectWorkspace({
     setGenerator(CUSTOM);
     setDirty(true);
   }
+
+  const saveStatus = autosave ? (
+    <AutosaveStatus state={autoState} dirty={dirty} nameMissing={nameMissing} onRetry={flushAutosave} />
+  ) : null;
 
   return (
     <div className="space-y-5">
@@ -240,19 +352,19 @@ export function ProjectWorkspace({
           <p className="mt-1 max-w-3xl text-sm text-steel-400">{project.description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
-          {editing && <span className="text-xs text-spark-300">Završi uređivanje crteža (Sačuvaj ili Otkaži)</span>}
           {isTemplate ? (
-            <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
-              {pending ? "Čuvam…" : "Sačuvaj kao moj projekat"}
-            </button>
+            <>
+              {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
+              {editing && <span className="text-xs text-spark-300">Završi uređivanje crteža (Sačuvaj ili Otkaži)</span>}
+              <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
+                {pending ? "Čuvam…" : "Sačuvaj kao moj projekat"}
+              </button>
+            </>
           ) : (
             <>
-              <button className="btn btn-ghost" disabled={pending || !!editing} onClick={() => save(true)}>
-                Napravi kopiju
-              </button>
-              <button className="btn btn-primary" disabled={pending || !dirty || !!editing} onClick={() => save(false)}>
-                {pending ? "Čuvam…" : "Sačuvaj"}
+              {saveStatus}
+              <button className="btn btn-ghost" disabled={pending || !!editing || nameMissing} onClick={() => save(true)}>
+                {pending ? "Pravim kopiju…" : "Napravi kopiju"}
               </button>
             </>
           )}
@@ -355,6 +467,7 @@ export function ProjectWorkspace({
               </div>
               {sketchTab === "editor" ? (
                 <SketchEditor
+                  scene={String(project.id)}
                   members={generated.members}
                   profiles={profiles}
                   memberPos={memberPos}
@@ -378,7 +491,8 @@ export function ProjectWorkspace({
                   onSave={finishEditing}
                   onCancel={cancelEditing}
                   saving={pending}
-                  saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Sačuvaj"}
+                  saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo"}
+                  saveStatus={saveStatus}
                   editHint={generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined}
                 />
               ) : (
@@ -440,4 +554,34 @@ export function ProjectWorkspace({
       </div>
     </div>
   );
+}
+
+function AutosaveStatus({
+  state,
+  dirty,
+  nameMissing,
+  onRetry,
+}: {
+  state: AutosaveState;
+  dirty: boolean;
+  nameMissing: boolean;
+  onRetry: () => void;
+}) {
+  if (nameMissing) return <span className="text-xs text-amber-300">Upiši naziv projekta da bi se čuvalo</span>;
+  if (state.kind === "error") {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-red-300" title={state.message}>
+        ⚠ Nije sačuvano
+        <button className="underline hover:text-red-200" onClick={onRetry}>
+          Pokušaj ponovo
+        </button>
+      </span>
+    );
+  }
+  if (state.kind === "saving" || dirty) return <span className="text-xs text-steel-400">Čuvam…</span>;
+  if (state.kind === "saved") {
+    const time = state.at.toLocaleTimeString("sr-Latn-RS", { hour: "2-digit", minute: "2-digit" });
+    return <span className="text-xs text-emerald-400">Sačuvano ✓ {time}</span>;
+  }
+  return <span className="text-xs text-steel-500" title="Svaka izmena se čuva sama, sekund posle poslednje promene.">Automatsko čuvanje</span>;
 }

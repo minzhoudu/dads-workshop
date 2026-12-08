@@ -15,14 +15,31 @@ import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance, faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
-import { boundsOf, translate } from "@/lib/sketch/ops";
-import { grid, polar, segments, snapPoint, snapToPoints, type Seg, type Snap } from "@/lib/sketch/snap";
+import { boundsOf, depthRange, mirrorDepth, outline, toDepth, translate } from "@/lib/sketch/ops";
+import { grid, measureFree, polar, segments, snapMeasure, snapPoint, snapToPoints, type Seg, type Snap } from "@/lib/sketch/snap";
+import {
+  centerShift,
+  distribute,
+  neighborGaps,
+  rectOf,
+  shiftRect,
+  snapAlign,
+  snapEqualGaps,
+  unionRect,
+  type Axis2,
+  type Gap,
+  type Placed,
+  type Rect,
+} from "@/lib/sketch/spacing";
+import { recallBox, recallView, rememberView } from "@/lib/sketch/viewState";
 import {
   angleOf,
+  AXIS_NAMES,
   dist2,
   getView,
   pointAt,
   project,
+  round1,
   roundP,
   roundVec,
   unproject,
@@ -35,6 +52,7 @@ import {
 import type { MemberDraft, ProfileLite } from "@/lib/types";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { GroupDialog } from "./GroupDialog";
 import { SelectionPanel } from "./SelectionPanel";
 
 /** Grid and length rounding, in mm. */
@@ -53,10 +71,41 @@ type Drag =
   | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" }
   | { kind: "draw"; startX: number; startY: number; moved: boolean; startP: P2; depth: number }
   | { kind: "end"; startX: number; startY: number; moved: boolean; i: number; end: "a" | "b"; fixed: P2; start: MemberDraft[]; key: string }
-  | { kind: "move"; startX: number; startY: number; moved: boolean; indices: number[]; startP: P2; start: MemberDraft[]; key: string; tap: number }
+  | {
+      kind: "move";
+      startX: number;
+      startY: number;
+      moved: boolean;
+      indices: number[];
+      startP: P2;
+      start: MemberDraft[];
+      key: string;
+      tap: number;
+      /** Box of the moving pieces and the boxes of the others, for equal-gap snapping. */
+      rect: Rect;
+      others: Placed[];
+    }
+  | { kind: "measure"; startX: number; startY: number; moved: boolean; a: P2 }
   | { kind: "pinch"; lastDist: number; lastMid: P2 };
 
+type Tool = "select" | "draw" | "measure";
+
+/** A depth plane pieces lie in, e.g. the left or right side of a table in the side view. */
+interface Plane {
+  depth: number;
+  label: string;
+}
+
+/** Plane names along each view's depth axis, from the lowest to the highest coordinate. */
+const PLANE_NAMES: Record<ViewKey, [string, string] | null> = {
+  side: ["Leva strana", "Desna strana"],
+  top: ["Donji nivo", "Gornji nivo"],
+  front: null,
+};
+
 export interface SketchEditorProps {
+  /** Identifies the drawing (the project), so the view and zoom survive a save. */
+  scene: string;
   members: MemberDraft[];
   profiles: ProfileLite[];
   memberPos: number[];
@@ -75,6 +124,8 @@ export interface SketchEditorProps {
   onCancel: () => void;
   saving: boolean;
   saveLabel: string;
+  /** Autosave state shown in the edit toolbar. */
+  saveStatus?: ReactNode;
   editHint?: string;
 }
 
@@ -116,12 +167,16 @@ export function SketchEditor(props: SketchEditorProps) {
   const sel = props.selected.filter((i) => i < members.length);
   const selSet = new Set(sel);
 
-  const [viewKey, setViewKey] = useState<ViewKey>("front");
+  const [viewKey, setViewKey] = useState<ViewKey>(() => recallView(props.scene)?.view ?? "front");
   const view = getView(viewKey);
-  const [vb, setVb] = useState<Box>(() => fitBox(view, members, byCode));
+  const [vb, setVb] = useState<Box>(() => recallBox(props.scene, viewKey) ?? fitBox(view, members, byCode));
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [coarse, setCoarse] = useState(false);
-  const [tool, setTool] = useState<"select" | "draw">("select");
+  const [tool, setTool] = useState<Tool>("select");
+  const [measure, setMeasure] = useState<{ a: P2; b: P2 } | null>(null);
+  /** Depth of the working plane; null works across all planes. */
+  const [plane, setPlane] = useState<number | null>(null);
+  const [groupFor, setGroupFor] = useState<number[] | null>(null);
   const [snapOn, setSnapOn] = useState(true);
   const [drawProfile, setDrawProfile] = useState(
     () => members[members.length - 1]?.profileCode ?? profiles.find((p) => p.code === "KV-40x40x1.8")?.code ?? profiles[0]?.code ?? "",
@@ -169,16 +224,44 @@ export function SketchEditor(props: SketchEditorProps) {
     };
   }, []);
 
+  // Saving re-mounts the editor; it reopens in the same view and zoom.
+  const { scene } = props;
+  useEffect(() => {
+    rememberView(scene, viewKey, vb);
+  }, [scene, viewKey, vb]);
+
   // Leaving edit mode drops the drawing tool, so view mode can never add pieces.
   const [wasEditing, setWasEditing] = useState(editing);
   if (wasEditing !== editing) {
     setWasEditing(editing);
     if (!editing) {
-      setTool("select");
+      if (tool === "draw") setTool("select");
       setDrawStart(null);
       setCursor(null);
     }
   }
+
+  // ---- working plane ----
+  const planes = planesOf(view, members, byCode);
+  const planeTol = (m: MemberDraft) => (byCode.get(m.profileCode) ? faceSize(byCode.get(m.profileCode)!) / 2 : 0) + 0.5;
+  /** Pieces outside the working plane: dimmed, not clickable, not snapped to. */
+  const offPlane = new Set<number>();
+  if (plane !== null) {
+    members.forEach((m, i) => {
+      const [lo, hi] = depthRange(view, m);
+      if (plane < lo - planeTol(m) || plane > hi + planeTol(m)) offPlane.add(i);
+    });
+  }
+  const planeLabel = (depth: number) => planes.find((p) => Math.abs(p.depth - depth) < 0.5)?.label ?? `${AXIS_NAMES[view.depth]} = ${number(depth)}`;
+
+  /** Boxes of the visible pieces, except `exclude`, for spacing guides. */
+  function placed(list: MemberDraft[], exclude: Set<number>): Placed[] {
+    return list.flatMap((m, i) => (exclude.has(i) || offPlane.has(i) || !byCode.has(m.profileCode) ? [] : [{ i, r: rectOf(view, m, byCode) }]));
+  }
+  const selRect = (list: MemberDraft[], indices: number[]): Rect | null => {
+    const rs = indices.filter((i) => list[i] && byCode.has(list[i].profileCode)).map((i) => rectOf(view, list[i], byCode));
+    return rs.length ? unionRect(rs) : null;
+  };
 
   function toSvg(clientX: number, clientY: number): P2 {
     const svg = svgRef.current;
@@ -190,18 +273,33 @@ export function SketchEditor(props: SketchEditorProps) {
 
   function switchView(k: ViewKey) {
     setViewKey(k);
-    setVb(fitBox(getView(k), members, byCode));
+    setVb(recallBox(scene, k) ?? fitBox(getView(k), members, byCode));
     setDrawStart(null);
+    setMeasure(null);
+    setPlane(null);
   }
 
   const fit = () => setVb(fitBox(view, members, byCode));
   const zoomCenter = (f: number) => setVb((v) => zoomBox(v, [v.x + v.w / 2, v.y + v.h / 2], f));
 
-  const allSegs = (exclude?: Set<number>): Seg[] => segments(view, members, exclude);
+  /** Centrelines to snap to: every visible piece except `exclude`. */
+  const allSegs = (exclude?: Set<number>): Seg[] => segments(view, members, new Set([...(exclude ?? []), ...offPlane]));
 
   function defaultDepth(): number {
+    if (plane !== null) return plane;
     const m = members[sel[0]] ?? members[members.length - 1];
     return m ? m.a[view.depth] : 0;
+  }
+
+  /** Where a measuring press or drag lands: on a piece's end, corner or edge, else free. */
+  function measureTarget(raw: P2, from: P2 | null, free: boolean): { p: P2; snap: Snap | null } {
+    if (free) return { p: measureFree(from, raw), snap: null };
+    const outlines = members.flatMap((m, i) => {
+      const prof = byCode.get(m.profileCode);
+      return prof && !offPlane.has(i) ? [outline(view, m, prof)] : [];
+    });
+    const s = snapMeasure(raw, allSegs(), outlines, tol, from);
+    return s ? { p: s.p, snap: s } : { p: measureFree(from, raw), snap: null };
   }
 
   /** Where a drawing click lands: on another piece, else on the angle/length grid. */
@@ -257,7 +355,68 @@ export function SketchEditor(props: SketchEditorProps) {
   function paste(at: P2 | null) {
     const items = getClipboard();
     if (!editing || !items.length) return;
-    placeCopies(items, at, nextPasteNumber());
+    // With a working plane chosen, pasted pieces land in it (e.g. copied from the left side to the right).
+    placeCopies(plane !== null ? toDepth(view, items, plane) : items, at, nextPasteNumber());
+  }
+
+  // ---- groups ----
+  const groupNames = [...new Set(members.map((m) => m.group))];
+  const groupIndices = (group: string) => members.flatMap((m, j) => (m.group === group ? [j] : []));
+
+  function copyGroup(group: string) {
+    const idx = groupIndices(group);
+    setClipboard(idx.map((i) => members[i]));
+    setClipCount(idx.length);
+  }
+
+  function duplicateGroup(group: string) {
+    if (!editing) return;
+    placeCopies(
+      groupIndices(group).map((i) => members[i]),
+      null,
+      1,
+    );
+  }
+
+  function newGroupName() {
+    for (let n = groupNames.length + 1; ; n++) if (!groupNames.includes(`Grupa ${n}`)) return `Grupa ${n}`;
+  }
+
+  function assignGroup(indices: number[], group: string) {
+    const set = new Set(indices);
+    onChange(members.map((m, i) => (set.has(i) ? { ...m, group } : m)));
+  }
+
+  // ---- spacing ----
+  function distributeSelection(axis: Axis2) {
+    if (!editing || sel.length < 3) return;
+    onChange(distribute(view, members, sel, byCode, axis));
+  }
+
+  function centerSelection(axis: Axis2) {
+    const r = selRect(members, sel);
+    const shift = r && centerShift(r, placed(members, selSet), axis);
+    if (!editing || !shift) return;
+    const d = worldDelta(view, axis === "h" ? [shift, 0] : [0, shift]);
+    onChange(members.map((m, i) => (selSet.has(i) ? translate(m, d) : m)));
+  }
+
+  /** Copies or moves the selection to the opposite side of the model along the depth axis. */
+  function oppositeSide(copy: boolean) {
+    if (!editing || !sel.length) return;
+    const mirrored = mirrorDepth(
+      view,
+      members,
+      sel.map((i) => members[i]),
+    );
+    if (copy) {
+      const start = members.length;
+      onChange([...members, ...mirrored]);
+      props.onSelect(mirrored.map((_, k) => start + k));
+    } else {
+      const byIdx = new Map(sel.map((i, k) => [i, mirrored[k]]));
+      onChange(members.map((m, i) => byIdx.get(i) ?? m));
+    }
   }
 
   function cutSelection() {
@@ -308,14 +467,19 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   function menuItems(m: { p: P2; onMember: boolean }): MenuItem[] {
-    // The right-clicked piece was just selected, but `sel` may still be from before that click.
+    // Rendered after the right-click selected the piece, so `sel` already includes it.
     const el = m.onMember;
     const hasSel = el || sel.length > 0;
     const groupOf = sel.length ? members[sel[0]]?.group : undefined;
     if (!editing) {
       return [
         { label: "Kopiraj", shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
-        ...(groupOf ? [{ label: `Izaberi celu grupu „${groupOf}“`, onClick: () => selectGroupOf(sel[0]) }] : []),
+        ...(groupOf
+          ? [
+              { label: `Kopiraj celu grupu „${groupOf}“`, onClick: () => copyGroup(groupOf) },
+              { label: `Izaberi celu grupu „${groupOf}“`, onClick: () => selectGroupOf(sel[0]) },
+            ]
+          : []),
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
         { label: "Uklopi prikaz", onClick: fit },
         "separator",
@@ -332,16 +496,39 @@ export function SketchEditor(props: SketchEditorProps) {
         { label: "Uklopi prikaz", onClick: fit },
       ];
     }
+    const r = selRect(members, sel);
+    const others = r ? placed(members, selSet) : [];
+    const canCenter = (axis: Axis2) => !!r && !!centerShift(r, others, axis);
+    const n = sel.length;
+    const depthAxis = AXIS_NAMES[view.depth];
     return [
-      { label: "Kopiraj", shortcut: "Ctrl+C", onClick: copySelection },
+      { label: n > 1 ? `Kopiraj (${n})` : "Kopiraj", shortcut: "Ctrl+C", onClick: copySelection },
       { label: "Iseci", shortcut: "Ctrl+X", onClick: cutSelection },
       { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
       { label: "Dupliraj", shortcut: "Ctrl+D", onClick: duplicateSelection },
       "separator",
-      { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
-      ...(groupOf ? [{ label: `Izaberi celu grupu „${groupOf}“`, onClick: () => selectGroupOf(sel[0]) }] : []),
+      ...(groupOf
+        ? [
+            { label: `Izaberi celu grupu „${groupOf}“`, onClick: () => selectGroupOf(sel[0]) },
+            { label: `Kopiraj celu grupu „${groupOf}“`, onClick: () => copyGroup(groupOf) },
+            { label: `Dupliraj celu grupu „${groupOf}“`, onClick: () => duplicateGroup(groupOf) },
+          ]
+        : []),
+      { label: n > 1 ? `Nova grupa od izabranih (${n})…` : "Nova grupa od izabranog…", onClick: () => setGroupFor(sel) },
       "separator",
-      { label: sel.length > 1 ? `Ukloni (${sel.length})` : "Ukloni", shortcut: "Del", danger: true, onClick: deleteSelected },
+      ...(n >= 3
+        ? [
+            { label: "Rasporedi ravnomerno ↔", onClick: () => distributeSelection("h") },
+            { label: "Rasporedi ravnomerno ↕", onClick: () => distributeSelection("v") },
+          ]
+        : []),
+      ...(canCenter("h") ? [{ label: "Centriraj između suseda ↔", onClick: () => centerSelection("h") }] : []),
+      ...(canCenter("v") ? [{ label: "Centriraj između suseda ↕", onClick: () => centerSelection("v") }] : []),
+      { label: `Kopiraj na suprotnu stranu (${depthAxis})`, onClick: () => oppositeSide(true) },
+      { label: `Prebaci na suprotnu stranu (${depthAxis})`, onClick: () => oppositeSide(false) },
+      "separator",
+      { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+      { label: n > 1 ? `Ukloni (${n})` : "Ukloni", shortcut: "Del", danger: true, onClick: deleteSelected },
     ];
   }
 
@@ -375,6 +562,13 @@ export function SketchEditor(props: SketchEditorProps) {
       setLive(null);
       return;
     }
+    if (tool === "measure") {
+      const t = measureTarget(toSvg(e.clientX, e.clientY), null, !snapOn || e.shiftKey);
+      drag.current = { kind: "measure", ...base, a: t.p };
+      setMeasure({ a: t.p, b: t.p });
+      setHint(t.snap);
+      return;
+    }
     const el = (e.target as Element).closest("[data-handle],[data-member]");
     const handle = el?.getAttribute("data-handle");
     const memberAttr = el?.getAttribute("data-member");
@@ -396,7 +590,17 @@ export function SketchEditor(props: SketchEditorProps) {
       const indices = selSet.has(i) ? sel : [i];
       if (!selSet.has(i)) props.onSelect([i]);
       drag.current = editing
-        ? { kind: "move", ...base, indices, startP: toSvg(e.clientX, e.clientY), start: members, key: nextKey(), tap: i }
+        ? {
+            kind: "move",
+            ...base,
+            indices,
+            startP: toSvg(e.clientX, e.clientY),
+            start: members,
+            key: nextKey(),
+            tap: i,
+            rect: selRect(members, indices) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+            others: placed(members, new Set(indices)),
+          }
         : { kind: "pan", ...base, startVb: vb, tap: "none" };
       return;
     }
@@ -418,12 +622,22 @@ export function SketchEditor(props: SketchEditorProps) {
       return;
     }
 
+    if (d?.kind === "measure") {
+      const t = measureTarget(toSvg(e.clientX, e.clientY), d.a, free);
+      if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) >= DRAG_PX) d.moved = true;
+      setMeasure({ a: d.a, b: t.p });
+      setHint(t.snap);
+      return;
+    }
+
     if (!d || (d.kind !== "pinch" && !d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < DRAG_PX)) {
       if (drawing && e.pointerType === "mouse") {
         // Hovering: show where the bar would start.
         const t = drawTarget(toSvg(e.clientX, e.clientY), null, free);
         setCursor(t.p);
         setHint(t.snap);
+      } else if (tool === "measure" && !d && e.pointerType === "mouse") {
+        setHint(measureTarget(toSvg(e.clientX, e.clientY), null, free).snap);
       } else if (!d) {
         const el = (e.target as Element).closest("[data-member]");
         const attr = el?.getAttribute("data-member");
@@ -483,13 +697,16 @@ export function SketchEditor(props: SketchEditorProps) {
       return;
     }
 
-    // Moving the selection: an end that comes near another piece's end or middle snaps onto it.
+    // Moving the selection: an end that comes near another piece's end or middle snaps onto it,
+    // or the selection clicks into equal gaps, whichever is closer to where the pointer is.
     const moving = new Set(d.indices);
-    let delta: P2 = [p[0] - d.startP[0], p[1] - d.startP[1]];
+    const raw: P2 = [p[0] - d.startP[0], p[1] - d.startP[1]];
+    let delta: P2 = raw;
     let snap: Snap | null = null;
+    let equal = false;
     if (free) delta = roundP(delta);
     else {
-      const segs = segments(view, d.start, moving);
+      const segs = segments(view, d.start, new Set([...moving, ...offPlane]));
       let best = Infinity;
       for (const i of d.indices) {
         for (const q of [project(view, d.start[i].a), project(view, d.start[i].b)]) {
@@ -504,7 +721,32 @@ export function SketchEditor(props: SketchEditorProps) {
           }
         }
       }
-      if (!snap) delta = grid(delta, STEP);
+      // Per axis: line the box up with other pieces' edges or centres, or click into equal gaps
+      // on both sides (or along a row), whichever needs the smaller correction.
+      const g = grid(raw, STEP);
+      const t = shiftRect(d.rect, g);
+      const eq = snapEqualGaps(t, d.others, tol);
+      const al = snapAlign(t, d.others, tol);
+      const fitted: P2 = [...g];
+      let any = false;
+      let eqUsed = false;
+      for (const k of [0, 1] as const) {
+        const e = (k === 0 ? eq.axes.h : eq.axes.v) ? eq.d[k] : null;
+        const a = al.d[k];
+        const c = e !== null && (a === null || Math.abs(e) <= Math.abs(a)) ? e : a;
+        if (c === null) continue;
+        fitted[k] = round1(g[k] + c);
+        any = true;
+        if (c === e) eqUsed = true;
+      }
+      // A piece's end onto another's end or middle wins only when it is closer to the pointer.
+      if (any && (!snap || dist2(fitted, raw) < dist2(delta, raw))) {
+        delta = fitted;
+        snap = null;
+        equal = eqUsed;
+      } else if (!snap) {
+        delta = g;
+      }
     }
     const wd = worldDelta(view, delta);
     onChange(
@@ -512,7 +754,7 @@ export function SketchEditor(props: SketchEditorProps) {
       d.key,
     );
     setHint(snap);
-    setLive({ p, text: `pomeraj → ${number(delta[0])}  ↑ ${number(-delta[1])} mm` });
+    setLive({ p, text: `pomeraj → ${number(delta[0])}  ↑ ${number(-delta[1])} mm${equal ? "  · jednaki razmaci" : ""}` });
   }
 
   function onPointerUp(e: ReactPointerEvent<SVGSVGElement>) {
@@ -526,6 +768,11 @@ export function SketchEditor(props: SketchEditorProps) {
     drag.current = null;
     setHint(null);
     setLive(null);
+    if (d.kind === "measure") {
+      // A click without dragging clears the measurement.
+      if (!d.moved) setMeasure(null);
+      return;
+    }
     if (d.kind === "draw") {
       setDrawStart(null);
       if (d.moved && e.type !== "pointercancel") {
@@ -553,7 +800,8 @@ export function SketchEditor(props: SketchEditorProps) {
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === "Escape") {
       if (drawStart) cancelDraw();
-      else if (tool === "draw") setTool("select");
+      else if (measure) setMeasure(null);
+      else if (tool !== "select") setTool("select");
       else props.onSelect([]);
       setLive(null);
       setHint(null);
@@ -618,26 +866,8 @@ export function SketchEditor(props: SketchEditorProps) {
       const len2d = Math.hypot(dx, dy);
       const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
       const round = profile.kind === "round_tube" || profile.kind === "round_bar";
-      let points: P2[];
-      if (len2d < 0.5) {
-        const h = t / 2;
-        points = [
-          [a[0] - h, a[1] - h],
-          [a[0] + h, a[1] - h],
-          [a[0] + h, a[1] + h],
-          [a[0] - h, a[1] + h],
-        ];
-      } else {
-        const nx = (-dy / len2d) * (t / 2);
-        const ny = (dx / len2d) * (t / 2);
-        points = [
-          [a[0] + nx, a[1] + ny],
-          [b[0] + nx, b[1] + ny],
-          [b[0] - nx, b[1] - ny],
-          [a[0] - nx, a[1] - ny],
-        ];
-      }
-      return { i, m, a, b, t, len2d, depth, round, points };
+      const points = outline(view, m, profile);
+      return { i, m, a, b, t, len2d, depth, round, points, dim: offPlane.has(i) };
     })
     .filter((s) => s !== null)
     .sort((s1, s2) => s1.depth - s2.depth);
@@ -649,6 +879,10 @@ export function SketchEditor(props: SketchEditorProps) {
   const handleR = (coarse ? 11 : 7) * pxSize;
   const single = sel.length === 1 ? shapes.find((s) => s.i === sel[0]) : undefined;
 
+  // Clear distances from the selection to its neighbours, live while moving it.
+  const selBox = tool === "select" && sel.length ? selRect(members, sel) : null;
+  const gaps: Gap[] = selBox && sel.length <= 60 ? neighborGaps(selBox, placed(members, selSet)) : [];
+
   return (
     <div ref={wrapRef} tabIndex={-1} onKeyDown={onKeyDown} className="outline-none">
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -657,22 +891,24 @@ export function SketchEditor(props: SketchEditorProps) {
           onChange={switchView}
           options={VIEWS.map((v) => ({ value: v.key, label: v.short }))}
         />
+        <Segmented
+          value={tool}
+          onChange={(t) => {
+            setTool(t);
+            setDrawStart(null);
+            setCursor(null);
+            setLive(null);
+            setHint(null);
+            if (t !== "measure") setMeasure(null);
+          }}
+          options={[
+            { value: "select", label: "↖ Izbor" },
+            ...(editing ? [{ value: "draw" as const, label: "✏ Crtaj" }] : []),
+            { value: "measure", label: "📏 Meri" },
+          ]}
+        />
         {editing && (
           <>
-            <Segmented
-              value={tool}
-              onChange={(t) => {
-                setTool(t);
-                setDrawStart(null);
-                setCursor(null);
-                setLive(null);
-                setHint(null);
-              }}
-              options={[
-                { value: "select", label: "↖ Izbor" },
-                { value: "draw", label: "✏ Crtaj" },
-              ]}
-            />
             <button
               className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${snapOn ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 text-steel-400"}`}
               onClick={() => setSnapOn(!snapOn)}
@@ -712,6 +948,7 @@ export function SketchEditor(props: SketchEditorProps) {
           {editing ? (
             <>
               <span className="rounded-full bg-spark-500/15 px-2.5 py-1 text-xs font-semibold text-spark-300">Režim uređivanja</span>
+              {props.saveStatus}
               <button className="btn btn-ghost" onClick={props.onCancel} disabled={props.saving}>
                 Otkaži
               </button>
@@ -726,6 +963,27 @@ export function SketchEditor(props: SketchEditorProps) {
           )}
         </div>
       </div>
+
+      {(planes.length >= 2 || plane !== null) && (
+        <PlaneBar
+          axis={AXIS_NAMES[view.depth]}
+          planes={planes}
+          value={plane}
+          onChange={(v) => {
+            setPlane(v);
+            // Pieces in other planes can no longer be clicked, so they leave the selection.
+            if (v !== null) props.onSelect([]);
+          }}
+        />
+      )}
+
+      {tool === "measure" && (
+        <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
+          {measure && dist2(measure.a, measure.b) > 0
+            ? "Pritisni i vuci za novo merenje. Klik ili Esc briše merenje."
+            : "Pritisni na prvu tačku, drži i vuci do druge, pa pusti. Lepi se za krajeve, uglove i ivice delova (Shift isključuje); vodoravno i uspravno se samo poravna."}
+        </div>
+      )}
 
       {drawing && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
@@ -748,7 +1006,7 @@ export function SketchEditor(props: SketchEditorProps) {
           ref={svgRef}
           viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
           className="block h-full w-full touch-none select-none"
-          style={{ cursor: drawing ? "crosshair" : "grab", fontFamily: "var(--font-geist-mono), monospace" }}
+          style={{ cursor: drawing || tool === "measure" ? "crosshair" : "grab", fontFamily: "var(--font-geist-mono), monospace" }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -758,7 +1016,7 @@ export function SketchEditor(props: SketchEditorProps) {
             hoverP.current = null;
             if (!drag.current) {
               setCursor(null);
-              if (drawing) setHint(null);
+              if (drawing || tool === "measure") setHint(null);
               if (highlight !== null) onHighlight(null);
             }
           }}
@@ -788,9 +1046,15 @@ export function SketchEditor(props: SketchEditorProps) {
             const isHi = !isSel && highlight !== null && memberPos[s.i] === highlight;
             const fill = isSel ? "rgba(255,138,61,0.5)" : isHi ? "rgba(255,178,125,0.28)" : "rgba(186,230,253,0.12)";
             const stroke = isSel ? "#ff8a3d" : isHi ? "#ffb27d" : "#e0f2fe";
-            const cur = drawing ? "crosshair" : editing ? "move" : "pointer";
+            const cur = drawing || tool === "measure" ? "crosshair" : editing ? "move" : "pointer";
             return (
-              <g key={s.i} data-member={s.i} style={{ cursor: cur }}>
+              <g
+                key={s.i}
+                data-member={s.dim ? undefined : s.i}
+                style={{ cursor: cur }}
+                opacity={s.dim ? 0.22 : 1}
+                pointerEvents={s.dim ? "none" : undefined}
+              >
                 {s.round && s.len2d < 0.5 ? (
                   <circle cx={s.a[0]} cy={s.a[1]} r={s.t / 2} fill={fill} stroke={stroke} strokeWidth={isSel ? 2 : 1} vectorEffect="non-scaling-stroke" />
                 ) : (
@@ -856,7 +1120,13 @@ export function SketchEditor(props: SketchEditorProps) {
             </>
           )}
 
-          {editing && !drawing && single && single.len2d >= 0.5 && (
+          {gaps.map((g, k) => (
+            <GapDim key={k} gap={g} fs={fs} px={pxSize} />
+          ))}
+
+          {measure && dist2(measure.a, measure.b) > 0 && <Measurement a={measure.a} b={measure.b} fs={fs} px={pxSize} />}
+
+          {editing && tool === "select" && single && single.len2d >= 0.5 && (
             <g>
               {(["a", "b"] as const).map((end) => {
                 const p = end === "a" ? single.a : single.b;
@@ -912,6 +1182,11 @@ export function SketchEditor(props: SketchEditorProps) {
             </text>
           )}
         </svg>
+        {plane !== null && (
+          <div className="pointer-events-none absolute top-2 left-2 rounded bg-steel-950/80 px-2 py-1 text-xs text-sky-100">
+            Radna ravan: <b>{planeLabel(plane)}</b> · ostali delovi su prigušeni
+          </div>
+        )}
         {!members.length && !drawing && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-sky-100/70">
             {editing ? "Nema delova. Izaberi ✏ Crtaj, pa pritisni, vuci i pusti da nacrtaš šipku." : "Projekat još nema delova. Klikni ✎ Uredi crtež da ih dodaš."}
@@ -943,6 +1218,23 @@ export function SketchEditor(props: SketchEditorProps) {
         />
       )}
 
+      {groupFor && (
+        <GroupDialog
+          count={groupFor.length}
+          groups={groupNames}
+          initial={newGroupName()}
+          onClose={() => {
+            setGroupFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+          onSubmit={(name) => {
+            assignGroup(groupFor, name);
+            setGroupFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
       <SelectionPanel
         members={members}
         selected={sel}
@@ -953,8 +1245,183 @@ export function SketchEditor(props: SketchEditorProps) {
         onChange={onChange}
         onSelect={props.onSelect}
         onDelete={deleteSelected}
+        onDistribute={distributeSelection}
+        onOpposite={oppositeSide}
+        onNewGroup={() => setGroupFor(sel)}
+        depthAxis={AXIS_NAMES[view.depth]}
       />
     </div>
+  );
+}
+
+/**
+ * Depth planes that hold pieces drawn flat in this view (both ends at the same depth), such as
+ * the two sides of a table frame in the side view.
+ */
+function planesOf(view: ViewDef, members: MemberDraft[], byCode: Map<string, ProfileLite>): Plane[] {
+  // Pieces whose profiles overlap in depth form one plane (a 60 mm leg and a 40 mm rail flush
+  // with it are the same side); the plane sits at the centre of its thickest piece.
+  const items: { d: number; h: number }[] = [];
+  for (const m of members) {
+    const [lo, hi] = depthRange(view, m);
+    const prof = byCode.get(m.profileCode);
+    if (hi - lo > 0.5 || !prof) continue;
+    items.push({ d: (lo + hi) / 2, h: faceSize(prof) / 2 });
+  }
+  items.sort((p, q) => p.d - p.h - (q.d - q.h));
+  const clusters: { end: number; best: { d: number; h: number } }[] = [];
+  for (const it of items) {
+    const last = clusters[clusters.length - 1];
+    if (last && it.d - it.h < last.end) {
+      last.end = Math.max(last.end, it.d + it.h);
+      if (it.h > last.best.h) last.best = it;
+    } else {
+      clusters.push({ end: it.d + it.h, best: it });
+    }
+  }
+  const depths = clusters.map((c) => round1(c.best.d)).sort((x, y) => x - y);
+  const names = PLANE_NAMES[view.key];
+  const axis = AXIS_NAMES[view.depth];
+  return depths.map((depth, k) => {
+    const name = names && depths.length >= 2 ? (k === 0 ? names[0] : k === depths.length - 1 ? names[1] : null) : null;
+    return { depth, label: `${name ? `${name} · ` : ""}${axis} = ${number(depth)}` };
+  });
+}
+
+function PlaneBar({ axis, planes, value, onChange }: { axis: string; planes: Plane[]; value: number | null; onChange: (v: number | null) => void }) {
+  const [custom, setCustom] = useState("");
+  const btn = (active: boolean) =>
+    `rounded-md border px-2 py-1 text-xs font-semibold whitespace-nowrap ${active ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 bg-steel-800 text-steel-300 hover:border-steel-400"}`;
+  const commit = () => {
+    const v = Number(custom.replace(",", "."));
+    if (custom.trim() && Number.isFinite(v)) onChange(round1(v));
+  };
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
+      <span className="mr-1" title="Delovi se crtaju, dodaju i lepe u izabranu ravan; delovi iz drugih ravni se ne mogu slučajno uhvatiti">
+        Radna ravan:
+      </span>
+      <button className={btn(value === null)} onClick={() => onChange(null)}>
+        Sve
+      </button>
+      {planes.length <= 8 ? (
+        planes.map((p) => (
+          <button key={p.depth} className={btn(value !== null && Math.abs(value - p.depth) < 0.5)} onClick={() => onChange(p.depth)}>
+            {p.label}
+          </button>
+        ))
+      ) : (
+        <select className="input w-auto py-1 text-xs" value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}>
+          <option value="">— izaberi ravan —</option>
+          {planes.map((p) => (
+            <option key={p.depth} value={p.depth}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      )}
+      <span className="ml-1 flex items-center gap-1">
+        <input
+          className="input w-24 py-1 text-xs"
+          placeholder={`${axis} = … mm`}
+          inputMode="decimal"
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === "Enter" && commit()}
+          aria-label={`Druga ravan, ${axis} u mm`}
+        />
+      </span>
+    </div>
+  );
+}
+
+const GAP_COLOR = "#f472b6";
+const EQUAL_COLOR = "#4ade80";
+
+/** A clear-distance dimension between the selection and a neighbour, with end ticks. */
+function GapDim({ gap, fs, px }: { gap: Gap; fs: number; px: number }) {
+  const [x1, y1] = gap.from;
+  const [x2, y2] = gap.to;
+  const color = gap.equal ? EQUAL_COLOR : GAP_COLOR;
+  const horiz = Math.abs(y2 - y1) < 1e-6;
+  const tick = 5 * px;
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  const label = `${gap.equal ? "= " : ""}${number(round1(gap.gap), gap.gap % 1 ? 1 : 0)}`;
+  return (
+    <g pointerEvents="none" opacity={gap.chained ? 0.75 : 1}>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={1.5} strokeDasharray={gap.chained ? "4 3" : undefined} vectorEffect="non-scaling-stroke" />
+      {[gap.from, gap.to].map(([x, y], k) =>
+        horiz ? (
+          <line key={k} x1={x} y1={y - tick} x2={x} y2={y + tick} stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        ) : (
+          <line key={k} x1={x - tick} y1={y} x2={x + tick} y2={y} stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        ),
+      )}
+      <text
+        x={horiz ? mx : mx + 7 * px}
+        y={horiz ? my - 7 * px : my}
+        fontSize={fs * 0.95}
+        fill={color}
+        fontWeight={700}
+        textAnchor={horiz ? "middle" : "start"}
+        dominantBaseline={horiz ? "auto" : "central"}
+        stroke="#0c3a66"
+        strokeWidth={fs * 0.32}
+        paintOrder="stroke"
+      >
+        {label}
+      </text>
+    </g>
+  );
+}
+
+/** The measuring tape: length, and the horizontal and vertical parts when it is slanted. */
+function Measurement({ a, b, fs, px }: { a: P2; b: P2; fs: number; px: number }) {
+  const len = dist2(a, b);
+  const dx = Math.abs(b[0] - a[0]);
+  const dy = Math.abs(b[1] - a[1]);
+  const slanted = dx > 0.5 && dy > 0.5;
+  const fmt = (v: number) => number(round1(v), round1(v) % 1 ? 1 : 0);
+  const mx = (a[0] + b[0]) / 2;
+  const my = (a[1] + b[1]) / 2;
+  const color = "#facc15";
+  return (
+    <g pointerEvents="none">
+      {slanted && (
+        <path
+          d={`M ${a[0]} ${a[1]} L ${b[0]} ${a[1]} L ${b[0]} ${b[1]}`}
+          fill="none"
+          stroke={color}
+          strokeOpacity={0.45}
+          strokeDasharray="3 3"
+          strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+      <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      {[a, b].map(([x, y], k) => (
+        <circle key={k} cx={x} cy={y} r={3.5 * px} fill={color} stroke="#0c3a66" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+      ))}
+      <text
+        x={mx + 10 * px}
+        y={my - 10 * px}
+        fontSize={fs * 1.15}
+        fill={color}
+        fontWeight={700}
+        stroke="#0c3a66"
+        strokeWidth={fs * 0.35}
+        paintOrder="stroke"
+      >
+        {fmt(len)} mm
+        {slanted && (
+          <tspan x={mx + 10 * px} dy={fs * 1.3} fontSize={fs * 0.9} fontWeight={500}>
+            ↔ {fmt(dx)} · ↕ {fmt(dy)}
+          </tspan>
+        )}
+      </text>
+    </g>
   );
 }
 
@@ -962,11 +1429,11 @@ function SnapMarker({ snap, r, fs }: { snap: Snap; r: number; fs: number }) {
   const [x, y] = snap.p;
   return (
     <g pointerEvents="none">
-      {snap.kind === "kraj" && <rect x={x - r} y={y - r} width={r * 2} height={r * 2} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+      {(snap.kind === "kraj" || snap.kind === "ugao") && <rect x={x - r} y={y - r} width={r * 2} height={r * 2} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
       {snap.kind === "sredina" && (
         <polygon points={`${x},${y - r * 1.2} ${x + r * 1.1},${y + r * 0.8} ${x - r * 1.1},${y + r * 0.8}`} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       )}
-      {snap.kind === "na šipki" && <circle cx={x} cy={y} r={r} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+      {(snap.kind === "na šipki" || snap.kind === "ivica") && <circle cx={x} cy={y} r={r} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
       <text x={x + r * 1.5} y={y + r * 2.6} fontSize={fs * 0.85} fill="#86efac" stroke="#0c3a66" strokeWidth={fs * 0.3} paintOrder="stroke">
         {snap.kind}
       </text>

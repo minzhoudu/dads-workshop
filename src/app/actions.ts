@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
 import { projects } from "@/db/schema";
-import { CUSTOM } from "@/lib/generators";
+import { CUSTOM, getGenerator } from "@/lib/generators";
 import { materialize } from "@/lib/materialize";
 import type { ItemDraft, MemberDraft } from "@/lib/types";
 
@@ -49,15 +49,23 @@ const saveSchema = z.object({
 
 export type SavePayload = z.infer<typeof saveSchema>;
 
-export async function saveProject(input: SavePayload): Promise<{ id: number } | { error: string }> {
+/**
+ * Saves a project. With `quiet`, an existing project is updated without revalidating any path:
+ * revalidation re-renders the open page, which would remount the workspace and drop its
+ * editing state, undo history and selection. Autosave uses this; every page reads the database
+ * on request, so other pages still show the saved data.
+ */
+export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }): Promise<{ id: number } | { error: string }> {
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return { error: "Neispravni podaci: " + parsed.error.issues[0]?.message };
   const data = parsed.data;
 
   const [existing] = await db.select().from(projects).where(eq(projects.id, data.id));
   if (!existing) return { error: "Projekat ne postoji." };
-  if (data.generator !== existing.generator && data.generator !== CUSTOM) {
-    return { error: "Generator projekta se može promeniti samo u ručni (custom)." };
+  // A project can become custom; going back to a generator only happens when "Otkaži" undoes a
+  // conversion that autosave already stored, so the generator just has to exist.
+  if (data.generator !== existing.generator && data.generator !== CUSTOM && !getGenerator(data.generator)) {
+    return { error: "Nepoznat tip projekta." };
   }
 
   const { profiles, catalog } = await loadCatalog();
@@ -111,9 +119,17 @@ export async function saveProject(input: SavePayload): Promise<{ id: number } | 
     return projectId;
   });
 
+  if (opts?.quiet && !createCopy) return { id };
   revalidatePath("/");
   revalidatePath(`/projekti/${id}`);
   return { id };
+}
+
+/** Called when leaving a project that autosaved quietly, so cached copies of its pages are dropped. */
+export async function revalidateProject(id: number) {
+  if (!Number.isInteger(id) || id <= 0) return;
+  revalidatePath("/");
+  revalidatePath(`/projekti/${id}`);
 }
 
 export async function deleteProject(id: number) {

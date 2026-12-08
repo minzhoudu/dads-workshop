@@ -19,6 +19,11 @@ interface Props {
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
   onSelect: (sel: number[]) => void;
   onDelete: () => void;
+  onDistribute: (axis: "h" | "v") => void;
+  /** Copy (true) or move (false) the selection to the opposite side along the view's depth axis. */
+  onOpposite: (copy: boolean) => void;
+  onNewGroup: () => void;
+  depthAxis: string;
 }
 
 export function SelectionPanel(props: Props) {
@@ -32,12 +37,16 @@ export function SelectionPanel(props: Props) {
             <b className="text-steel-200">Klik</b> na deo ga bira (Shift + klik dodaje još delova). <b className="text-steel-200">Povuci deo</b> da ga
             pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu promeniš dužinu i ugao. Krajevi se sami lepe za krajeve i
             sredine drugih delova. Pomoću <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju. <b className="text-steel-200">Strelice</b> pomeraju
-            izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Ctrl+Z poništava, Delete briše.
+            izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo, <span className="text-pink-300">roze kote</span> pokazuju čist
+            razmak do susednih delova, a <span className="text-green-300">zelene</span> znače da su razmaci jednaki. Pri pomeranju deo se sam
+            „zalepi“ na jednak razmak. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Desni klik nudi raspoređivanje, grupe i
+            prebacivanje na suprotnu stranu. Ctrl+Z poništava, Delete briše.
           </>
         ) : (
           <>
-            Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere, točkićem ili sa dva prsta zumiraš, a prevlačenjem
-            praznog prostora pomeraš crtež. Za izmene klikni <b className="text-steel-200">✎ Uredi crtež</b>.
+            Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere i razmake do susednih delova, točkićem ili sa
+            dva prsta zumiraš, a prevlačenjem praznog prostora pomeraš crtež. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Za
+            izmene klikni <b className="text-steel-200">✎ Uredi crtež</b>.
           </>
         )}
       </div>
@@ -144,11 +153,13 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
   );
 }
 
-function Multi({ members, selected, profiles, byCode, editing, onChange }: Props) {
+function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGroup }: Props) {
   const list = selected.map((i) => members[i]);
   const total = list.reduce((s, m) => s + distance(m.a, m.b), 0);
   const codes = new Set(list.map((m) => m.profileCode));
   const sameCode = codes.size === 1 ? list[0].profileCode : null;
+  const groups = new Set(list.map((m) => m.group));
+  const sameGroup = groups.size === 1 ? list[0].group : null;
 
   return (
     <div className="flex flex-wrap items-end gap-4">
@@ -177,11 +188,22 @@ function Multi({ members, selected, profiles, byCode, editing, onChange }: Props
           <div className="text-sm">{sameCode ? (byCode.get(sameCode)?.name ?? sameCode) : "različiti"}</div>
         </div>
       )}
+      <div>
+        <div className="label">Grupa</div>
+        <div className="flex items-center gap-2 text-sm">
+          {sameGroup ?? `${groups.size} različite`}
+          {editing && (
+            <button className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400" onClick={onNewGroup}>
+              Nova grupa…
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
-function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDelete }: Props) {
+function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDelete, onDistribute, onOpposite, depthAxis }: Props) {
   const [count, setCount] = useState(4);
   const [spacing, setSpacing] = useState(120);
   const [dir, setDir] = useState<ScreenDir>("right");
@@ -214,7 +236,25 @@ function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDele
             Izaberi celu grupu „{group}“
           </button>
         )}
+        <button
+          className={btn}
+          title={`Kopija na istom mestu sa suprotne strane predmeta (osa ${depthAxis}), npr. noga sa leve na desnu stranu stola`}
+          onClick={() => onOpposite(true)}
+        >
+          ⇄ Kopiraj na suprotnu stranu
+        </button>
       </div>
+
+      {selected.length >= 3 && (
+        <div className="flex flex-wrap gap-1.5">
+          <button className={btn} title="Krajnji delovi ostaju, srednji se raspoređuju na jednake razmake" onClick={() => onDistribute("h")}>
+            ⇹ Rasporedi ravnomerno ↔
+          </button>
+          <button className={btn} title="Krajnji delovi ostaju, srednji se raspoređuju na jednake razmake" onClick={() => onDistribute("v")}>
+            ⇕ Rasporedi ravnomerno ↕
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-end gap-1.5">
         <div className="w-20">
