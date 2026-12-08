@@ -4,6 +4,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { refreshPrices, setLocked, setPrice, setSourceUrl, type PriceKind, type RefreshReport, type RefreshRow } from "@/app/cenovnik/actions";
 import { KIND_LABELS, date, money, number } from "@/lib/format";
 import type { ProfileKind } from "@/lib/types";
+import { stacked } from "@/components/stackedTable";
 
 interface Tracked {
   id: number;
@@ -77,10 +78,10 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
       {refreshError && <div className="rounded-lg border border-red-900/70 bg-red-950/40 px-4 py-3 text-sm text-red-300">{refreshError}</div>}
       {report && <Report report={report} onClose={() => setReport(null)} />}
 
-      <section className="card overflow-x-auto">
+      <section className="card md:overflow-x-auto">
         <h2 className="card-title">Profili i šipke · cena po kg</h2>
-        <table className="table-base min-w-[860px]">
-          <thead>
+        <table className={`table-base md:min-w-[860px] ${stacked.table}`}>
+          <thead className="max-md:hidden">
             <tr>
               <th>Materijal</th>
               <th className="text-right">kg/m</th>
@@ -97,16 +98,19 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
                 {rows.map((p) => {
                   const kgPerBar = (p.weightKgPerM * p.stockLengthMm) / 1000;
                   return (
-                    <tr key={p.id} className={p.priceLocked ? "bg-steel-850/60" : undefined}>
-                      <td>
+                    <tr key={p.id} className={`${p.priceLocked ? "bg-steel-850/60" : ""} ${stacked.row} max-md:grid-cols-2`}>
+                      <td className={stacked.title}>
                         <div className="text-steel-100">{p.name}</div>
-                        <div className="font-mono text-[11px] text-steel-500">{p.code}</div>
+                        <div className="font-mono text-[11px] text-steel-500">
+                          {p.code}
+                          <span className="md:hidden"> · {number(p.weightKgPerM, 3)} kg/m</span>
+                        </div>
                       </td>
-                      <td className="text-right font-mono text-steel-300">{number(p.weightKgPerM, 3)}</td>
-                      <td>
+                      <td className="text-right font-mono text-steel-300 max-md:hidden">{number(p.weightKgPerM, 3)}</td>
+                      <td data-label="din/kg" className={stacked.cell}>
                         <PriceInput kind="profile" id={p.id} value={p.price} digits={1} />
                       </td>
-                      <td>
+                      <td data-label="Šipka" className={stacked.cell}>
                         <PriceInput
                           kind="profile"
                           id={p.id}
@@ -116,13 +120,13 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
                           suffix={`/ ${number(p.stockLengthMm / 1000)} m`}
                         />
                       </td>
-                      <td>
+                      <td data-label="Izvor" className={stacked.cell}>
                         <Source kind="profile" row={p} />
                       </td>
-                      <td>
+                      <td data-label="Ažurirano" className={stacked.cell}>
                         <Updated at={p.priceUpdatedAt} />
                       </td>
-                      <td className="text-center">
+                      <td className={`text-center ${stacked.corner}`}>
                         <LockToggle kind="profile" row={p} />
                       </td>
                     </tr>
@@ -134,10 +138,10 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
         </table>
       </section>
 
-      <section className="card overflow-x-auto">
+      <section className="card md:overflow-x-auto">
         <h2 className="card-title">Okov, oprema i ostalo · cena po komadu</h2>
-        <table className="table-base min-w-[860px]">
-          <thead>
+        <table className={`table-base md:min-w-[860px] ${stacked.table}`}>
+          <thead className="max-md:hidden">
             <tr>
               <th>Stavka</th>
               <th>Jed.</th>
@@ -151,19 +155,19 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
             {[...catalogGroups.entries()].map(([category, rows]) => (
               <Group key={category} title={category} cols={6}>
                 {rows.map((c) => (
-                  <tr key={c.id} className={c.priceLocked ? "bg-steel-850/60" : undefined}>
-                    <td className="text-steel-100">{c.name}</td>
-                    <td className="text-steel-400">{c.unit}</td>
-                    <td>
+                  <tr key={c.id} className={`${c.priceLocked ? "bg-steel-850/60" : ""} ${stacked.row} max-md:grid-cols-2`}>
+                    <td className={`text-steel-100 ${stacked.title}`}>{c.name}</td>
+                    <td className="text-steel-400 max-md:hidden">{c.unit}</td>
+                    <td data-label={`Cena / ${c.unit}`} className={stacked.cell}>
                       <PriceInput kind="catalog" id={c.id} value={c.price} digits={0} />
                     </td>
-                    <td>
-                      <Source kind="catalog" row={c} />
-                    </td>
-                    <td>
+                    <td data-label="Ažurirano" className={stacked.cell}>
                       <Updated at={c.priceUpdatedAt} />
                     </td>
-                    <td className="text-center">
+                    <td data-label="Izvor" className={stacked.cell}>
+                      <Source kind="catalog" row={c} />
+                    </td>
+                    <td className={`text-center ${stacked.corner}`}>
                       <LockToggle kind="catalog" row={c} />
                     </td>
                   </tr>
@@ -180,8 +184,11 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
 function Group({ title, cols, children }: { title: string; cols: number; children: ReactNode }) {
   return (
     <>
-      <tr>
-        <td colSpan={cols} className="!border-b-steel-700 bg-steel-850 pt-3 text-xs font-semibold tracking-wide text-steel-300 uppercase">
+      <tr className="max-md:block">
+        <td
+          colSpan={cols}
+          className="!border-b-steel-700 bg-steel-850 pt-3 text-xs font-semibold tracking-wide text-steel-300 uppercase max-md:block max-md:rounded max-md:py-2"
+        >
           {title}
         </td>
       </tr>
@@ -231,7 +238,7 @@ function PriceInputInner({
   }
 
   return (
-    <div className="flex items-center justify-end gap-1.5">
+    <div className="flex items-center justify-end gap-1.5 max-md:justify-start">
       <input
         className={`input w-24 py-1 text-right font-mono ${error ? "!border-red-500" : ""} ${saving ? "opacity-60" : ""}`}
         inputMode="decimal"
@@ -313,10 +320,15 @@ function Source({ kind, row }: { kind: PriceKind; row: Tracked }) {
   }
 
   return (
-    <div className="flex items-center gap-2 whitespace-nowrap">
+    <div className="flex items-center gap-2 whitespace-nowrap max-md:flex-wrap max-md:gap-y-1">
       <span className={`rounded border px-1.5 py-0.5 text-[11px] ${SOURCE_STYLES[row.priceSource]}`}>{SOURCE_LABELS[row.priceSource]}</span>
       {row.sourceUrl ? (
-        <a href={row.sourceUrl} target="_blank" rel="noreferrer" className="text-xs text-steel-300 underline decoration-steel-600 hover:text-spark-400">
+        <a
+          href={row.sourceUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs text-steel-300 underline decoration-steel-600 hover:text-spark-400"
+        >
           {host} ↗
         </a>
       ) : (

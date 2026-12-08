@@ -69,7 +69,8 @@ interface Box {
 }
 
 type Drag =
-  | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" }
+  /** `tap` is what a touch without movement does: clear the selection, nothing, or select that piece. */
+  | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" | number }
   | { kind: "draw"; startX: number; startY: number; moved: boolean; startP: P2; depth: number }
   | { kind: "end"; startX: number; startY: number; moved: boolean; i: number; end: "a" | "b"; fixed: P2; start: MemberDraft[]; key: string }
   | {
@@ -223,10 +224,18 @@ export function SketchEditor(props: SketchEditorProps) {
       const f = Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.002);
       setVb((v) => zoomBox(v, c, f));
     };
+    // Two fingers always belong to the drawing (pinch and pan), even where one finger scrolls the page.
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches.length >= 2) e.preventDefault();
+    };
     el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("touchstart", onTouch, { passive: false });
+    el.addEventListener("touchmove", onTouch, { passive: false });
     return () => {
       ro.disconnect();
       el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouch);
+      el.removeEventListener("touchmove", onTouch);
     };
   }, []);
 
@@ -617,30 +626,35 @@ export function SketchEditor(props: SketchEditorProps) {
         drag.current = null;
         return;
       }
+      // A finger on a piece while viewing may be the start of scrolling the page, so the piece is
+      // selected only once the finger lifts without moving.
+      if (!editing && !mouse) {
+        drag.current = { kind: "pan", ...base, startVb: vb, tap: i };
+        return;
+      }
       const indices = selSet.has(i) ? sel : [i];
       if (!selSet.has(i)) props.onSelect([i]);
       // In view mode nothing can move, so dragging from a piece with the mouse draws a selection rectangle.
-      if (!editing && mouse) {
+      if (!editing) {
         drag.current = { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: [], tap: "none" };
         return;
       }
-      drag.current = editing
-        ? {
-            kind: "move",
-            ...base,
-            indices,
-            startP: toSvg(e.clientX, e.clientY),
-            start: members,
-            key: nextKey(),
-            tap: i,
-            rect: selRect(members, indices) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
-            others: placed(members, new Set(indices)),
-          }
-        : { kind: "pan", ...base, startVb: vb, tap: "none" };
+      drag.current = {
+        kind: "move",
+        ...base,
+        indices,
+        startP: toSvg(e.clientX, e.clientY),
+        start: members,
+        key: nextKey(),
+        tap: i,
+        rect: selRect(members, indices) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+        others: placed(members, new Set(indices)),
+      };
       return;
     }
     // Empty space: the mouse draws a selection rectangle (like selecting files in Windows);
-    // a finger keeps panning, because touch has no other way to move the drawing.
+    // a finger pans. While viewing, the browser takes a one-finger drag to scroll the page and
+    // cancels this pointer, so only a tap (clear the selection) or two fingers reach the drawing.
     drag.current = mouse
       ? { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: additive ? sel : [], tap: additive ? "none" : "clear" }
       : { kind: "pan", ...base, startVb: vb, tap: "clear" };
@@ -837,6 +851,7 @@ export function SketchEditor(props: SketchEditorProps) {
     if (d.moved || e.type === "pointercancel") return;
     if (d.kind === "pan") {
       if (d.tap === "clear") props.onSelect([]);
+      else if (typeof d.tap === "number") props.onSelect([d.tap]);
     } else if (d.kind === "move" && sel.length > 1) {
       props.onSelect([d.tap]);
     }
@@ -1083,7 +1098,9 @@ export function SketchEditor(props: SketchEditorProps) {
         <svg
           ref={svgRef}
           viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
-          className="block h-full w-full touch-none select-none"
+          // While viewing, one finger scrolls the page (the drawing is most of a phone screen) and two
+          // fingers move the drawing, like an embedded map; editing and measuring take every touch.
+          className={`block h-full w-full select-none ${editing || tool !== "select" ? "touch-none" : "touch-pan-x touch-pan-y"}`}
           style={{
             cursor: spaceHeld ? "grab" : drawing || tool === "measure" ? "crosshair" : "default",
             fontFamily: "var(--font-geist-mono), monospace",

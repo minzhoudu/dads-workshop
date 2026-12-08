@@ -48,7 +48,8 @@ export function SelectionPanel(props: Props) {
           <>
             Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere i razmake do susednih delova, točkićem ili sa
             dva prsta zumiraš. Prevlačenjem pravougaonika biraš više delova odjednom (sve što dodirne; sa Alt samo ceo deo unutra), a crtež
-            pomeraš srednjim točkićem, sa Space + prevlačenje ili prstom. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Za
+            pomeraš srednjim točkićem ili sa Space + prevlačenje. Na telefonu jedan prst pomera stranu, a dva prsta pomeraju i zumiraju crtež.{" "}
+            <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Za
             izmene klikni <b className="text-steel-200">✎ Uredi crtež</b>.
           </>
         )}

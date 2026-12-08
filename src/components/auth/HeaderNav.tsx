@@ -19,23 +19,33 @@ export async function HeaderNav() {
   }
   return (
     <>
-      <nav className="flex gap-4 text-sm whitespace-nowrap text-steel-300">
+      <nav className="flex gap-3 text-sm whitespace-nowrap text-steel-300 sm:gap-4">
         <Link href="/" className="hover:text-spark-400">
-          Moji projekti
+          <Short full="Moji projekti" short="Projekti" />
         </Link>
         <Link href="/novi" className="hover:text-spark-400">
-          Novi projekat
+          <Short full="Novi projekat" short="Novi" />
         </Link>
         <Link href="/cenovnik" className="hover:text-spark-400">
           Cenovnik
         </Link>
       </nav>
-      <form action={signOut} className="ml-auto flex items-center gap-3 text-sm">
+      <form action={signOut} className="ml-auto flex shrink-0 items-center gap-3 text-sm">
         <span className="hidden max-w-48 truncate text-steel-400 md:inline" title={user.email}>
           {user.name}
         </span>
         <button className="text-steel-300 hover:text-spark-400">Odjava</button>
       </form>
+    </>
+  );
+}
+
+/** Phones get the short label, so the whole header fits on one line. */
+function Short({ full, short }: { full: string; short: string }) {
+  return (
+    <>
+      <span className="sm:hidden">{short}</span>
+      <span className="hidden sm:inline">{full}</span>
     </>
   );
 }
