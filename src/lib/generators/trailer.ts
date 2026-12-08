@@ -1,6 +1,21 @@
 import { depthSize, faceSize } from "../geometry";
 import type { MemberDraft } from "../types";
-import { bar, bool, estimateLabor, fmtMm, num, paintField, paintItems, posts, str, surfaceArea } from "./helpers";
+import {
+  bar,
+  bool,
+  cornerField,
+  estimateLabor,
+  fmtMm,
+  MITER_HOURS,
+  miterCorners,
+  num,
+  paintField,
+  paintItems,
+  posts,
+  str,
+  surfaceArea,
+  wantsMiter,
+} from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
 
 export const trailerGenerator: Generator = {
@@ -19,6 +34,11 @@ export const trailerGenerator: Generator = {
     { key: "crossMaxSpacing", label: "Najveći razmak poprečnih", type: "number", unit: "mm", min: 300, max: 1000, step: 10, default: 500 },
     { key: "drawbarProfile", label: "Profil ruda", type: "profile", default: "PR-80x60x2.8" },
     { key: "sideProfile", label: "Profil stranica (stubići i gornji okvir)", type: "profile", default: "KV-30x30x1.8" },
+    {
+      ...cornerField,
+      label: "Uglovi gornjeg okvira stranica",
+      help: "Glavni ram i rudo su uvek sučeoni (nosivi spoj). Gerung važi za gornji okvir stranica, koji se vidi.",
+    },
     paintField,
   ],
   generate(params, ctx) {
@@ -35,8 +55,9 @@ export const trailerGenerator: Generator = {
     const c = faceSize(ctx.profile(crossCode));
     const dbh = depthSize(ctx.profile(dbCode));
     const s = faceSize(ctx.profile(sideCode));
-    const members: MemberDraft[] = [];
+    let members: MemberDraft[] = [];
     const notes: string[] = [];
+    const rimCorners: [number, number][] = [];
 
     // x = length (front at x = L), y = up, z = width.
     const yf = fh / 2;
@@ -70,6 +91,8 @@ export const trailerGenerator: Generator = {
       for (const x of [s / 2, L - s / 2]) {
         members.push(bar("Stranice", "Stubić stranice", sideCode, [x, y0, W / 2], [x, fh + SH - s, W / 2]));
       }
+      const k = members.length;
+      rimCorners.push([k, k + 2], [k, k + 3], [k + 1, k + 2], [k + 1, k + 3]);
       members.push(
         bar("Stranice", "Gornji okvir – bok", sideCode, [0, yTop, s / 2], [L, yTop, s / 2]),
         bar("Stranice", "Gornji okvir – bok", sideCode, [0, yTop, W - s / 2], [L, yTop, W - s / 2]),
@@ -77,6 +100,9 @@ export const trailerGenerator: Generator = {
         bar("Stranice", "Gornji okvir – čelo", sideCode, [L - s / 2, yTop, s], [L - s / 2, yTop, W - s]),
       );
     }
+
+    const miter = wantsMiter(params) && rimCorners.length > 0;
+    if (miter) members = miterCorners(members, rimCorners, ctx);
 
     const floorArea = (L * W) / 1e6;
     const sideArea = (2 * (L + W) * SH) / 1e6;
@@ -99,6 +125,6 @@ export const trailerGenerator: Generator = {
       items.push(...paintItems(paintArea));
     }
     // Axle, lights, sheet and wiring assembly on top of the frame welding.
-    return { members, items, laborHours: estimateLabor(members, 8 + paintArea / 8), notes };
+    return { members, items, laborHours: estimateLabor(members, 8 + paintArea / 8 + (miter ? rimCorners.length * MITER_HOURS : 0)), notes };
   },
 };

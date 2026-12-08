@@ -3,14 +3,18 @@ import type { MemberDraft } from "../types";
 import {
   bar,
   bool,
+  cornerField,
   estimateLabor,
   fmtMm,
+  miterCorners,
   num,
   paintField,
   paintItems,
   spread,
   str,
   surfaceArea,
+  wantsMiter,
+  MITER_HOURS,
 } from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
 
@@ -65,6 +69,7 @@ export const gateGenerator: Generator = {
       default: true,
       help: "Samo kod vertikalne ispune i lima.",
     },
+    cornerField,
     paintField,
   ],
   generate(params, ctx) {
@@ -81,7 +86,9 @@ export const gateGenerator: Generator = {
     const useMiddle = bool(params, "middleRail") && infill !== "horizontal";
 
     const leafW = (W - leafGap) / leaves;
-    const members: MemberDraft[] = [];
+    let members: MemberDraft[] = [];
+    /** The four corners of each leaf frame: [stile, rail] index pairs. */
+    const corners: [number, number][] = [];
     const notes: string[] = [];
     const yMid = H / 2;
 
@@ -93,6 +100,8 @@ export const gateGenerator: Generator = {
       const yt = H - f / 2;
       const yb = f / 2;
 
+      const k = members.length;
+      corners.push([k, k + 2], [k, k + 3], [k + 1, k + 2], [k + 1, k + 3]);
       members.push(
         bar(`${name} – ram`, "Stub krila (levi)", frameCode, [xl, 0, 0], [xl, H, 0]),
         bar(`${name} – ram`, "Stub krila (desni)", frameCode, [xr, 0, 0], [xr, H, 0]),
@@ -129,6 +138,9 @@ export const gateGenerator: Generator = {
       }
     }
 
+    const miter = wantsMiter(params);
+    if (miter) members = miterCorners(members, corners, ctx);
+
     const items: GeneratedItem[] = [
       { catalogCode: "SARKA", quantity: leaves * (H > 1800 ? 3 : 2) },
       { catalogCode: "BRAVA_KAPIJA", quantity: 1 },
@@ -152,7 +164,7 @@ export const gateGenerator: Generator = {
     return {
       members,
       items,
-      laborHours: estimateLabor(members, (infill === "sheet" ? 2 : 0) + paintArea / 8),
+      laborHours: estimateLabor(members, (infill === "sheet" ? 2 : 0) + paintArea / 8 + (miter ? corners.length * MITER_HOURS : 0)),
       notes,
     };
   },

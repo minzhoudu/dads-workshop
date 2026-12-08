@@ -1,4 +1,5 @@
 import { memberLength } from "../geometry";
+import { makeMiter } from "../joints";
 import type { MemberDraft, Params, ProfileLite, Vec3 } from "../types";
 import type { GeneratedItem, GeneratorContext, ParamField } from "./types";
 
@@ -95,6 +96,39 @@ export const paintField: ParamField = {
   type: "boolean",
   default: true,
 };
+
+export const cornerField: ParamField = {
+  key: "corners",
+  label: "Uglovi rama",
+  type: "select",
+  options: [
+    { value: "butt", label: "Sučeono (ravan rez)" },
+    { value: "miter", label: "Gerung (45°)" },
+  ],
+  default: "butt",
+  help: "Gerung: oba dela se seku pod uglom i sastaju po dijagonali – lepši izgled, ali preciznije sečenje.",
+};
+
+export const wantsMiter = (params: Params) => str(params, "corners") === "miter";
+
+/** Extra time per mitered corner: setting the saw, a tighter fit and grinding the visible seam. */
+export const MITER_HOURS = 0.15;
+
+/**
+ * Turns the given corners into miters. Each pair is two pieces built as a butt joint (one running
+ * through, one stopping at its side); both then end at the crossing point of their centrelines.
+ * A pair that cannot be mitered (it is a T, or not in one plane) is left as it was.
+ */
+export function miterCorners(members: MemberDraft[], pairs: [number, number][], ctx: GeneratorContext): MemberDraft[] {
+  const byCode = new Map<string, ProfileLite>();
+  for (const m of members) if (!byCode.has(m.profileCode)) byCode.set(m.profileCode, ctx.profile(m.profileCode));
+  let out = members;
+  for (const [i, j] of pairs) {
+    const next = makeMiter(out, i, j, byCode);
+    if (!("error" in next)) out = next;
+  }
+  return out;
+}
 
 export function defaultsOf(fields: ParamField[]): Params {
   return Object.fromEntries(fields.map((f) => [f.key, f.default]));
