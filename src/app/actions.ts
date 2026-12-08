@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import { loadCatalog, writeProjectContents } from "@/db/queries";
 import { projects } from "@/db/schema";
 import { CUSTOM, getGenerator } from "@/lib/generators";
 import { materialize } from "@/lib/materialize";
+import { requireUserId } from "@/lib/session";
 import type { ItemDraft, MemberDraft } from "@/lib/types";
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
@@ -56,19 +57,22 @@ export type SavePayload = z.infer<typeof saveSchema>;
  * on request, so other pages still show the saved data.
  */
 export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }): Promise<{ id: number } | { error: string }> {
+  const userId = await requireUserId();
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return { error: "Neispravni podaci: " + parsed.error.issues[0]?.message };
   const data = parsed.data;
 
   const [existing] = await db.select().from(projects).where(eq(projects.id, data.id));
-  if (!existing) return { error: "Projekat ne postoji." };
+  // Someone else's project answers the same as a missing one, so ids reveal nothing.
+  const isTemplate = existing?.status === "template" && existing.userId === null;
+  if (!existing || (existing.userId !== userId && !isTemplate)) return { error: "Projekat ne postoji." };
   // A project can become custom; going back to a generator only happens when "Otkaži" undoes a
   // conversion that autosave already stored, so the generator just has to exist.
   if (data.generator !== existing.generator && data.generator !== CUSTOM && !getGenerator(data.generator)) {
     return { error: "Nepoznat tip projekta." };
   }
 
-  const { profiles, catalog } = await loadCatalog();
+  const { profiles, catalog } = await loadCatalog(userId);
   let members: MemberDraft[];
   let items: ItemDraft[];
   if (data.generator === CUSTOM) {
@@ -99,7 +103,8 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
     updatedAt: new Date(),
   };
 
-  const createCopy = data.asNew || existing.status === "template";
+  // A template is never changed: saving it makes the user's own copy.
+  const createCopy = data.asNew || isTemplate;
   const id = await db.transaction(async (tx) => {
     const projectId = createCopy
       ? (
@@ -110,12 +115,19 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
               description: existing.description,
               category: existing.category,
               status: data.status,
-              sourceId: existing.status === "template" ? existing.id : existing.sourceId,
+              userId,
+              sourceId: isTemplate ? existing.id : existing.sourceId,
             })
             .returning({ id: projects.id })
         )[0].id
-      : (await tx.update(projects).set({ ...values, status: data.status }).where(eq(projects.id, data.id)).returning({ id: projects.id }))[0].id;
-    await writeProjectContents(tx, projectId, members, items);
+      : (
+          await tx
+            .update(projects)
+            .set({ ...values, status: data.status })
+            .where(and(eq(projects.id, data.id), eq(projects.userId, userId)))
+            .returning({ id: projects.id })
+        )[0].id;
+    await writeProjectContents(tx, projectId, userId, members, items);
     return projectId;
   });
 
@@ -127,20 +139,22 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
 
 /** Called when leaving a project that autosaved quietly, so cached copies of its pages are dropped. */
 export async function revalidateProject(id: number) {
+  await requireUserId();
   if (!Number.isInteger(id) || id <= 0) return;
   revalidatePath("/");
   revalidatePath(`/projekti/${id}`);
 }
 
 export async function deleteProject(id: number) {
-  const [existing] = await db.select({ status: projects.status }).from(projects).where(eq(projects.id, id));
-  if (!existing || existing.status === "template") return;
-  await db.delete(projects).where(eq(projects.id, id));
+  const userId = await requireUserId();
+  // Templates have no owner, so the owner check also keeps them from being deleted.
+  await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, userId)));
   revalidatePath("/");
   redirect("/");
 }
 
 export async function createCustomProject() {
+  const userId = await requireUserId();
   const [row] = await db
     .insert(projects)
     .values({
@@ -151,6 +165,7 @@ export async function createCustomProject() {
       generator: CUSTOM,
       params: {},
       laborHours: 2,
+      userId,
     })
     .returning({ id: projects.id });
 

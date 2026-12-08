@@ -1,17 +1,75 @@
 import { relations } from "drizzle-orm";
-import {
-  boolean,
-  integer,
-  jsonb,
-  numeric,
-  pgEnum,
-  pgTable,
-  serial,
-  text,
-  timestamp,
-} from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 const num = (name: string) => numeric(name, { precision: 12, scale: 3, mode: "number" });
+const stamp = (name: string) => timestamp(name, { withTimezone: true });
+
+// ---- accounts (Better Auth: the property names are the ones it expects) ----
+
+export const user = pgTable("users", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: stamp("created_at").notNull().defaultNow(),
+  updatedAt: stamp("updated_at").notNull().defaultNow(),
+});
+
+export const session = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: stamp("expires_at").notNull(),
+    token: text("token").notNull().unique(),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId)],
+);
+
+export const account = pgTable(
+  "accounts",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: stamp("access_token_expires_at"),
+    refreshTokenExpiresAt: stamp("refresh_token_expires_at"),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("accounts_user_id_idx").on(t.userId)],
+);
+
+export const verification = pgTable(
+  "verifications",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: stamp("expires_at").notNull(),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
+
+/** Owner of a row; null marks the shared defaults (price list, settings) and the template projects. */
+const ownerId = () => text("user_id").references(() => user.id, { onDelete: "cascade" });
 
 export const profileKind = pgEnum("profile_kind", [
   "square_tube",
@@ -37,62 +95,75 @@ const priceTracking = () => ({
   priceLocked: boolean("price_locked").notNull().default(false),
 });
 
-export const projectStatus = pgEnum("project_status", [
-  "template",
-  "draft",
-  "quoted",
-  "in_progress",
-  "done",
-]);
+export const projectStatus = pgEnum("project_status", ["template", "draft", "quoted", "in_progress", "done"]);
 
-/** Linear steel stock: tubes, bars, angles. Priced per kg, bought in stock-length bars. */
-export const profiles = pgTable("profiles", {
-  id: serial("id").primaryKey(),
-  code: text("code").notNull().unique(),
-  name: text("name").notNull(),
-  kind: profileKind("kind").notNull(),
-  widthMm: num("width_mm").notNull(),
-  heightMm: num("height_mm").notNull(),
-  thicknessMm: num("thickness_mm").notNull(),
-  weightKgPerM: num("weight_kg_per_m").notNull(),
-  pricePerKg: num("price_per_kg").notNull(),
-  stockLengthMm: integer("stock_length_mm").notNull().default(6000),
-  ...priceTracking(),
-});
+/**
+ * Linear steel stock: tubes, bars, angles. Priced per kg, bought in stock-length bars.
+ * Rows without an owner are the default price list; every user works on an own copy of it.
+ */
+export const profiles = pgTable(
+  "profiles",
+  {
+    id: serial("id").primaryKey(),
+    userId: ownerId(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    kind: profileKind("kind").notNull(),
+    widthMm: num("width_mm").notNull(),
+    heightMm: num("height_mm").notNull(),
+    thicknessMm: num("thickness_mm").notNull(),
+    weightKgPerM: num("weight_kg_per_m").notNull(),
+    pricePerKg: num("price_per_kg").notNull(),
+    stockLengthMm: integer("stock_length_mm").notNull().default(6000),
+    ...priceTracking(),
+  },
+  (t) => [unique("profiles_user_code").on(t.userId, t.code).nullsNotDistinct()],
+);
 
-/** Non-linear materials and hardware: hinges, wheels, axles, paint, sheets... */
-export const catalogItems = pgTable("catalog_items", {
-  id: serial("id").primaryKey(),
-  code: text("code").notNull().unique(),
-  name: text("name").notNull(),
-  category: text("category").notNull(),
-  unit: text("unit").notNull(),
-  unitPrice: num("unit_price").notNull(),
-  ...priceTracking(),
-});
+/** Non-linear materials and hardware: hinges, wheels, axles, paint, sheets... Owned like `profiles`. */
+export const catalogItems = pgTable(
+  "catalog_items",
+  {
+    id: serial("id").primaryKey(),
+    userId: ownerId(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    category: text("category").notNull(),
+    unit: text("unit").notNull(),
+    unitPrice: num("unit_price").notNull(),
+    ...priceTracking(),
+  },
+  (t) => [unique("catalog_items_user_code").on(t.userId, t.code).nullsNotDistinct()],
+);
 
-export const projects = pgTable("projects", {
-  id: serial("id").primaryKey(),
-  name: text("name").notNull(),
-  description: text("description").notNull().default(""),
-  category: text("category").notNull(),
-  status: projectStatus("status").notNull().default("draft"),
-  /** Template project this one was copied from. */
-  sourceId: integer("source_id"),
-  customerName: text("customer_name").notNull().default(""),
-  /** Key of the parametric generator, or "custom" for hand-built geometry. */
-  generator: text("generator").notNull(),
-  params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
-  laborHours: num("labor_hours").notNull().default(0),
-  /** Per-project overrides; null falls back to settings. */
-  laborRate: num("labor_rate"),
-  overheadPct: num("overhead_pct"),
-  markupPct: num("markup_pct"),
-  extraFee: num("extra_fee").notNull().default(0),
-  notes: text("notes").notNull().default(""),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+/** A user's project, or (without an owner and with status "template") a shared ready-made project. */
+export const projects = pgTable(
+  "projects",
+  {
+    id: serial("id").primaryKey(),
+    userId: ownerId(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    category: text("category").notNull(),
+    status: projectStatus("status").notNull().default("draft"),
+    /** Template project this one was copied from. */
+    sourceId: integer("source_id"),
+    customerName: text("customer_name").notNull().default(""),
+    /** Key of the parametric generator, or "custom" for hand-built geometry. */
+    generator: text("generator").notNull(),
+    params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
+    laborHours: num("labor_hours").notNull().default(0),
+    /** Per-project overrides; null falls back to settings. */
+    laborRate: num("labor_rate"),
+    overheadPct: num("overhead_pct"),
+    markupPct: num("markup_pct"),
+    extraFee: num("extra_fee").notNull().default(0),
+    notes: text("notes").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("projects_user_id_idx").on(t.userId)],
+);
 
 /**
  * One cut piece of linear stock. Endpoints are the piece's cut ends in mm,
@@ -132,8 +203,10 @@ export const projectItems = pgTable("project_items", {
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
+/** Shop settings per user; the row without an owner holds the defaults for new accounts. */
 export const settings = pgTable("settings", {
-  id: integer("id").primaryKey().default(1),
+  id: serial("id").primaryKey(),
+  userId: ownerId().unique("settings_user_id", { nulls: "not distinct" }),
   currency: text("currency").notNull().default("RSD"),
   laborRate: num("labor_rate").notNull(),
   overheadPct: num("overhead_pct").notNull(),

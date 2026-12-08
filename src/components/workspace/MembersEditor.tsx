@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { faceSize, memberLength } from "@/lib/geometry";
-import { number } from "@/lib/format";
+import { number, pieces } from "@/lib/format";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { NumberField } from "./NumberField";
 import { ProfileSelect } from "./ProfileSelect";
@@ -28,6 +28,42 @@ export function MembersEditor({
   const [frame, setFrame] = useState({ w: 1000, h: 1000, profile: defaultCode, x: 0, y: 0, z: 0 });
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   const selSet = new Set(selected);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // A piece picked on the drawing or in the cut list scrolls into view here, inside the table's own scroll area.
+  const first = selected.length ? Math.min(...selected) : null;
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (first === null || !box) return;
+    const row = box.querySelector<HTMLElement>(`tr[data-row="${first}"]`);
+    if (!row) return;
+    const head = box.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+    const top = row.offsetTop - head;
+    if (top < box.scrollTop || row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) {
+      box.scrollTo({ top: Math.max(0, top - 8), behavior: "smooth" });
+    }
+  }, [first]);
+
+  /** Click picks one row; Ctrl/Shift + click adds or removes it, as on the drawing. */
+  function pick(i: number, e: MouseEvent) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) onSelect(selSet.has(i) ? selected.filter((j) => j !== i) : [...selected, i]);
+    else onSelect([i]);
+  }
+
+  function deleteSelected() {
+    onChange(members.filter((_, i) => !selSet.has(i)));
+    onSelect([]);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLElement>) {
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (e.key === "Escape") onSelect([]);
+    else if ((e.key === "Backspace" || e.key === "Delete") && !readOnly && selected.length) {
+      e.preventDefault();
+      deleteSelected();
+    }
+  }
 
   const update = (i: number, patch: Partial<MemberDraft>, key?: string) => onChange(members.map((m, j) => (j === i ? { ...m, ...patch } : m)), key);
   const setCoord = (i: number, end: "a" | "b", axis: number, v: number) => {
@@ -63,17 +99,36 @@ export function MembersEditor({
     onSelect([0, 1, 2, 3].map((k) => members.length + k));
   }
 
-  const rowClass = (i: number) => `${selSet.has(i) ? "bg-spark-500/10" : "hover:bg-steel-850"} cursor-pointer`;
+  const rowClass = (i: number) => `${selSet.has(i) ? "bg-spark-500/20" : "hover:bg-steel-850"} cursor-pointer select-none`;
+  /** Row number; clicking it selects the row (also in edit mode, where the other cells are inputs). */
+  const rowNo = (i: number) => (
+    <td
+      className={`w-10 cursor-pointer text-center text-xs tabular-nums select-none ${selSet.has(i) ? "text-spark-300 shadow-[inset_3px_0_0_#ff8a3d]" : "text-steel-500 hover:text-steel-200"}`}
+      title="Klik bira deo, Ctrl + klik dodaje još"
+      onClick={(e) => {
+        e.stopPropagation();
+        pick(i, e);
+      }}
+    >
+      {i + 1}
+    </td>
+  );
   const coord = (v: number) => number(Math.round(v * 10) / 10);
 
   return (
-    <section className="card">
-      <h2 className="card-title">Tabela delova</h2>
+    <section className="card outline-none" tabIndex={-1} onKeyDown={onKeyDown}>
+      <h2 className="card-title">
+        Tabela delova
+        <span className="font-normal normal-case tracking-normal text-steel-400">
+          · {pieces(members.length)}
+          {selected.length > 0 && ` · izabrano ${selected.length}`}
+        </span>
+      </h2>
       <p className="mb-4 text-xs text-steel-400">
         Svaki deo je ravna šipka zadata krajnjim tačkama A i B (osa profila, u mm): X – širina, Y – visina, Z – dubina.
         {readOnly
-          ? " Klik na red ga označava na crtežu. Za izmene klikni „Uredi crtež“ iznad."
-          : " Izmene ovde se odmah vide na crtežu i ulaze u isto Sačuvaj / Otkaži."}
+          ? " Klik na red ga označava na crtežu (Ctrl + klik dodaje još). Za izmene klikni „Uredi crtež“ iznad."
+          : " Klik na broj reda bira deo (Ctrl + klik dodaje još), Backspace ili Delete briše izabrane. Izmene se odmah vide na crtežu."}
       </p>
 
       {!readOnly && (
@@ -107,10 +162,11 @@ export function MembersEditor({
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className={`table-base ${readOnly ? "min-w-[900px]" : "min-w-[1250px]"}`}>
-          <thead>
+      <div ref={scrollRef} className="relative max-h-[min(60vh,520px)] overflow-auto rounded-md border border-steel-800">
+        <table className={`table-base ${readOnly ? "min-w-[940px]" : "min-w-[1290px]"}`}>
+          <thead className="sticky top-0 z-10 bg-steel-900">
             <tr>
+              <th className="w-10 text-center">#</th>
               <th className="w-36">Grupa</th>
               <th className="w-40">Naziv</th>
               <th className="w-56">Profil</th>
@@ -131,7 +187,8 @@ export function MembersEditor({
           <tbody>
             {members.map((m, i) =>
               readOnly ? (
-                <tr key={i} className={rowClass(i)} onClick={() => onSelect([i])}>
+                <tr key={i} data-row={i} className={rowClass(i)} onClick={(e) => pick(i, e)}>
+                  {rowNo(i)}
                   <td className="text-steel-300">{m.group}</td>
                   <td>{m.label}</td>
                   <td className="text-steel-300">{byCode.get(m.profileCode)?.name ?? m.profileCode}</td>
@@ -145,7 +202,8 @@ export function MembersEditor({
                   <td className="text-right font-mono tabular-nums">{number(memberLength(m))}</td>
                 </tr>
               ) : (
-                <tr key={i} className={selSet.has(i) ? "bg-spark-500/10" : ""} onFocusCapture={() => !selSet.has(i) && onSelect([i])}>
+                <tr key={i} data-row={i} className={selSet.has(i) ? "bg-spark-500/20" : ""} onFocusCapture={() => !selSet.has(i) && onSelect([i])}>
+                  {rowNo(i)}
                   <td>
                     <input className="input" value={m.group} onChange={(e) => update(i, { group: e.target.value }, `row${i}:group`)} />
                   </td>

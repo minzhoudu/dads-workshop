@@ -30,12 +30,16 @@ export function mm(value: number): string {
   return `${number(Math.round(value))} mm`;
 }
 
-/** "1 deo", "3 dela", "5 delova": Serbian plural for counted pieces. */
-export function pieces(n: number): string {
+/** Serbian plural: plural(1, "šipka", "šipke", "šipki") → "šipka"; 3 → "šipke"; 5, 11, 12 → "šipki". */
+export function plural(n: number, one: string, few: string, many: string): string {
   const d = n % 10;
   const dd = n % 100;
-  const word = d === 1 && dd !== 11 ? "deo" : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? "dela" : "delova";
-  return `${n} ${word}`;
+  return d === 1 && dd !== 11 ? one : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? few : many;
+}
+
+/** "1 deo", "3 dela", "5 delova". */
+export function pieces(n: number): string {
+  return `${n} ${plural(n, "deo", "dela", "delova")}`;
 }
 
 export const statusLabels: Record<string, string> = {

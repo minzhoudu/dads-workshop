@@ -1,33 +1,83 @@
 "use client";
 
+import type { KeyboardEvent, MouseEvent } from "react";
 import type { Position, StockPlan } from "@/lib/cutlist";
-import { money, number } from "@/lib/format";
+import { money, number, plural } from "@/lib/format";
 
+/**
+ * Cut list. Clicking a position selects its pieces on the drawing (Ctrl/Shift + click adds or removes
+ * positions), and Backspace/Delete removes the selected pieces while the drawing is being edited.
+ */
 export function CutList({
   positions,
   stock,
   highlight,
   onHighlight,
   currency,
+  memberPos,
+  selected,
+  onSelect,
+  canDelete,
+  onDelete,
 }: {
   positions: Position[];
   stock: StockPlan[];
   highlight: number | null;
   onHighlight: (pos: number | null) => void;
   currency: string;
+  /** Position number of each piece on the drawing. */
+  memberPos: number[];
+  selected: number[];
+  onSelect: (sel: number[]) => void;
+  canDelete: boolean;
+  onDelete: () => void;
 }) {
   if (!positions.length) return null;
   const totalPieces = positions.reduce((s, p) => s + p.quantity, 0);
   const totalKg = positions.reduce((s, p) => s + p.weightKg, 0);
+  const selSet = new Set(selected);
+  /** Positions with at least one selected piece, and how many of their pieces are selected. */
+  const selCount = new Map<number, number>();
+  for (const i of selected) {
+    const pos = memberPos[i];
+    if (pos != null) selCount.set(pos, (selCount.get(pos) ?? 0) + 1);
+  }
+
+  function pick(pos: number, e: MouseEvent) {
+    const pieces = memberPos.flatMap((p, i) => (p === pos ? [i] : []));
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+      const all = pieces.every((i) => selSet.has(i));
+      onSelect(all ? selected.filter((i) => !pieces.includes(i)) : [...selected, ...pieces.filter((i) => !selSet.has(i))]);
+    } else {
+      onSelect(pieces);
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLElement>) {
+    if (e.key === "Escape") onSelect([]);
+    else if ((e.key === "Backspace" || e.key === "Delete") && canDelete && selected.length) {
+      e.preventDefault();
+      onDelete();
+    }
+  }
 
   return (
-    <section className="card">
+    <section className="card outline-none" tabIndex={-1} onKeyDown={onKeyDown}>
       <h2 className="card-title">
         Krojna lista
         <span className="font-normal normal-case tracking-normal text-steel-400">
           · {totalPieces} kom · {number(totalKg, 1)} kg čelika
         </span>
       </h2>
+      <p className="mb-3 text-xs text-steel-400">
+        Klik na poziciju označava njene delove na crtežu, Ctrl + klik dodaje još pozicija.{" "}
+        {selected.length > 0 &&
+          (canDelete ? (
+            <span className="text-steel-300">Backspace ili Delete briše izabrane delove ({selected.length}).</span>
+          ) : (
+            <span>Za brisanje uključi ✎ Uredi crtež.</span>
+          ))}
+      </p>
       <div className="overflow-x-auto">
         <table className="table-base">
           <thead>
@@ -47,9 +97,12 @@ export function CutList({
                 key={p.no}
                 onMouseEnter={() => onHighlight(p.no)}
                 onMouseLeave={() => onHighlight(null)}
-                className={highlight === p.no ? "bg-spark-500/15" : "hover:bg-steel-850"}
+                onClick={(e) => pick(p.no, e)}
+                className={`cursor-pointer select-none ${
+                  selCount.has(p.no) ? "bg-spark-500/25" : highlight === p.no ? "bg-spark-500/15" : "hover:bg-steel-850"
+                }`}
               >
-                <td>
+                <td className={selCount.has(p.no) ? "shadow-[inset_3px_0_0_#ff8a3d]" : undefined}>
                   <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-sky-300/50 bg-[#0c3a66] text-xs font-semibold text-sky-50">
                     {p.no}
                   </span>
@@ -57,7 +110,15 @@ export function CutList({
                 <td className="text-steel-200">{p.labels.join(", ")}</td>
                 <td className="text-steel-300">{p.profile.name}</td>
                 <td className="text-right font-mono tabular-nums font-semibold">{number(p.lengthMm)} mm</td>
-                <td className="text-right tabular-nums">{p.quantity}</td>
+                <td className="text-right tabular-nums">
+                  {selCount.has(p.no) && selCount.get(p.no)! < p.quantity ? (
+                    <span title="Izabrano na crtežu / ukupno">
+                      <span className="text-spark-300">{selCount.get(p.no)}</span>/{p.quantity}
+                    </span>
+                  ) : (
+                    p.quantity
+                  )}
+                </td>
                 <td className="text-right tabular-nums text-steel-300">{number((p.lengthMm * p.quantity) / 1000, 2)} m</td>
                 <td className="text-right tabular-nums text-steel-300">{number(p.weightKg, 1)} kg</td>
               </tr>
@@ -75,7 +136,9 @@ export function CutList({
               <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
                 <span className="font-medium">{s.profile.name}</span>
                 <span className="text-steel-300">
-                  <b className="text-spark-300">{s.barsNeeded} šipki</b> × {number(s.profile.stockLengthMm / 1000)} m ·{" "}
+                  <b className="text-spark-300">
+                    {s.barsNeeded} {plural(s.barsNeeded, "šipka", "šipke", "šipki")}
+                  </b> × {number(s.profile.stockLengthMm / 1000)} m ·{" "}
                   {money(barCost, currency)}/šipka · iskorišćenost {number(s.utilization * 100)}%
                 </span>
               </div>
@@ -89,8 +152,15 @@ export function CutList({
                           key={j}
                           onMouseEnter={() => pos && onHighlight(pos.no)}
                           onMouseLeave={() => onHighlight(null)}
-                          className={`flex items-center justify-center overflow-hidden border-r-2 border-steel-950 text-[10px] font-medium whitespace-nowrap ${
-                            pos && highlight === pos.no ? "bg-spark-500 text-steel-950" : "bg-sky-800/80 text-sky-50"
+                          onClick={(e) => pos && pick(pos.no, e)}
+                          className={`flex cursor-pointer items-center justify-center overflow-hidden border-r-2 border-steel-950 text-[10px] font-medium whitespace-nowrap select-none ${
+                            !pos
+                              ? "bg-sky-800/80 text-sky-50"
+                              : highlight === pos.no || selCount.get(pos.no) === pos.quantity
+                                ? "bg-spark-500 text-steel-950"
+                                : selCount.has(pos.no)
+                                  ? "bg-spark-500/45 text-sky-50"
+                                  : "bg-sky-800/80 text-sky-50"
                           }`}
                           style={{ width: `${(len / s.profile.stockLengthMm) * 100}%` }}
                         >

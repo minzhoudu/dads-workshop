@@ -2,16 +2,17 @@ import type { P2 } from "./views";
 import type { Rect } from "./spacing";
 
 /**
- * Selection rectangle, as in CAD programs:
- * - dragged to the right it picks only pieces lying entirely inside ("window"),
- * - dragged to the left it picks every piece it touches ("crossing").
- * Dragging right inside a gate picks the infill bars without the frame around them;
- * dragging left across the bars picks all of them in one stroke.
+ * Selection rectangle, as when selecting files in Windows: it picks every piece it touches, in
+ * whichever direction it is dragged. With Alt held it picks only pieces lying entirely inside,
+ * e.g. the infill bars of a gate without the frame around them.
+ *
+ * (The first version used the CAD convention, inside to the right and touching to the left; a
+ * left-to-right drag that skipped most pieces looked like a bug, so direction no longer matters.)
  */
 export type MarqueeMode = "inside" | "touch";
 
-export function marqueeMode(a: P2, b: P2): MarqueeMode {
-  return b[0] >= a[0] ? "inside" : "touch";
+export function marqueeMode(insideOnly: boolean): MarqueeMode {
+  return insideOnly ? "inside" : "touch";
 }
 
 export function rectFrom(a: P2, b: P2): Rect {

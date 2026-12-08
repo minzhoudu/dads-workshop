@@ -191,7 +191,7 @@ export function SketchEditor(props: SketchEditorProps) {
   const [clipCount, setClipCount] = useState(() => getClipboard().length);
   const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean } | null>(null);
   const [addAt, setAddAt] = useState<{ p: P2; depth: number } | null>(null);
-  const [marquee, setMarquee] = useState<{ a: P2; b: P2 } | null>(null);
+  const [marquee, setMarquee] = useState<{ a: P2; b: P2; inside: boolean } | null>(null);
   /** Space held: dragging with the mouse pans instead of selecting. */
   const [spaceHeld, setSpaceHeld] = useState(false);
 
@@ -545,10 +545,10 @@ export function SketchEditor(props: SketchEditorProps) {
     setHint(null);
   }
 
-  /** Pieces picked by a selection rectangle from `a` to `b` (see marquee.ts for the two modes). */
-  function boxHits(a: P2, b: P2): number[] {
+  /** Pieces picked by a selection rectangle from `a` to `b`: everything it touches, or with Alt only what lies inside. */
+  function boxHits(a: P2, b: P2, insideOnly: boolean): number[] {
     const r = rectFrom(a, b);
-    const touch = marqueeMode(a, b) === "touch";
+    const touch = marqueeMode(insideOnly) === "touch";
     const hits: number[] = [];
     members.forEach((m, i) => {
       const profile = byCode.get(m.profileCode);
@@ -716,12 +716,11 @@ export function SketchEditor(props: SketchEditorProps) {
     const p = toSvg(e.clientX, e.clientY);
     if (d.kind === "box") {
       // The selection follows the rectangle live, so you see what you are about to pick.
-      const hits = boxHits(d.a, p);
+      const hits = boxHits(d.a, p, e.altKey);
       const next = d.base.length ? [...d.base, ...hits.filter((i) => !d.base.includes(i))] : hits;
       if (next.length !== sel.length || next.some((i, k) => i !== sel[k])) props.onSelect(next);
-      setMarquee({ a: d.a, b: p });
-      const mode = marqueeMode(d.a, p) === "inside" ? "→ samo delovi ceo unutra" : "← sve što dodiruje";
-      setLive({ p, text: `${countPieces(next.length)} · ${mode}` });
+      setMarquee({ a: d.a, b: p, inside: e.altKey });
+      setLive({ p, text: `${countPieces(next.length)}${e.altKey ? " · samo ceo deo unutra (Alt)" : ""}` });
       return;
     }
     if (d.kind === "end") {
@@ -1211,7 +1210,7 @@ export function SketchEditor(props: SketchEditorProps) {
           ))}
 
           {measure && dist2(measure.a, measure.b) > 0 && <Measurement a={measure.a} b={measure.b} fs={fs} px={pxSize} />}
-          {marquee && <MarqueeBox a={marquee.a} b={marquee.b} />}
+          {marquee && <MarqueeBox a={marquee.a} b={marquee.b} inside={marquee.inside} />}
 
           {editing && tool === "select" && single && single.len2d >= 0.5 && (
             <g>
@@ -1464,20 +1463,19 @@ function GapDim({ gap, fs, px }: { gap: Gap; fs: number; px: number }) {
   );
 }
 
-/** Selection rectangle: solid blue picks pieces entirely inside, dashed green picks everything it touches. */
-function MarqueeBox({ a, b }: { a: P2; b: P2 }) {
+/** Selection rectangle: solid blue picks everything it touches; dashed green (Alt) only pieces entirely inside. */
+function MarqueeBox({ a, b, inside }: { a: P2; b: P2; inside: boolean }) {
   const r = rectFrom(a, b);
-  const inside = marqueeMode(a, b) === "inside";
   return (
     <rect
       x={r.minX}
       y={r.minY}
       width={r.maxX - r.minX}
       height={r.maxY - r.minY}
-      fill={inside ? "rgba(96,165,250,0.12)" : "rgba(74,222,128,0.10)"}
-      stroke={inside ? "#60a5fa" : "#4ade80"}
+      fill={inside ? "rgba(74,222,128,0.10)" : "rgba(96,165,250,0.12)"}
+      stroke={inside ? "#4ade80" : "#60a5fa"}
       strokeWidth={1.5}
-      strokeDasharray={inside ? undefined : "6 4"}
+      strokeDasharray={inside ? "6 4" : undefined}
       vectorEffect="non-scaling-stroke"
       pointerEvents="none"
     />
