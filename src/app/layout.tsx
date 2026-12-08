@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Bravarska radionica",
+  title: "Ćaletova radionica",
   description: "Projekti, krojne liste, skice i ponude za bravarske radove.",
 };
 
@@ -28,7 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <span className="flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-spark-400 to-spark-600 text-lg text-steel-950 shadow-[0_0_16px_rgba(255,106,26,0.35)]">
                 ⚒
               </span>
-              <span className="hidden font-semibold tracking-wide sm:inline">Bravarska radionica</span>
+              <span className="hidden font-semibold tracking-wide sm:inline">Ćaletova radionica</span>
             </Link>
             <nav className="flex gap-4 text-sm whitespace-nowrap text-steel-300">
               <Link href="/" className="hover:text-spark-400">

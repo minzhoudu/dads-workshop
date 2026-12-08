@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { catalogItems, profiles } from "@/db/schema";
 import { PriceList, type CatalogRow, type ProfileRow } from "@/components/prices/PriceList";
 
-export const metadata = { title: "Cenovnik · Bravarska radionica" };
+export const metadata = { title: "Cenovnik · Ćaletova radionica" };
 
 export default function PricesPage() {
   return (

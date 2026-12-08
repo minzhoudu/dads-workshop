@@ -1,4 +1,4 @@
-# Dad's Workshop – Bravarska radionica
+# Dad's Workshop – Ćaletova radionica
 
 Web app for a small metal fabrication shop: a library of ready-made projects (gates, fences, railings,
 table frames, car trailers) and custom projects. Every project gets a generated blueprint with dimensions,
