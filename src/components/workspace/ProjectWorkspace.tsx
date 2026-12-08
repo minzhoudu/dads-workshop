@@ -439,6 +439,7 @@ export function ProjectWorkspace({
         <PrintDialog
           initialKind={printing}
           onClose={() => setPrinting(null)}
+          scene={String(project.id)}
           quoteNo={isTemplate ? null : `${project.id}/${new Date().getFullYear() % 100}`}
           description={project.description}
           business={{ name: settings.businessName, details: settings.businessDetails }}

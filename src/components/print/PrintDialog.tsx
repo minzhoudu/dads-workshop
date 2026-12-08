@@ -4,7 +4,10 @@ import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { saveBusinessInfo } from "@/app/actions";
 import { NumberField } from "@/components/workspace/NumberField";
-import { QuoteSheet, ShopSheet, type Business, type QuoteOptions, type SheetData, type ShopOptions } from "./sheets";
+import { recall3D } from "@/lib/sketch/viewState";
+import type { Vec3 } from "@/lib/types";
+import { renderModelImage } from "@/lib/viewer3d/snapshot";
+import { QuoteSheet, ShopSheet, type Business, type ModelImage, type QuoteOptions, type SheetData, type ShopOptions } from "./sheets";
 
 export type PrintKind = "shop" | "quote";
 
@@ -19,9 +22,12 @@ export function PrintDialog({
   quoteNo,
   description,
   business: savedBusiness,
+  scene,
   onClose,
 }: {
   data: SheetData;
+  /** The project's key in the remembered 3D view, so the picture is taken from the user's own angle. */
+  scene: string;
   initialKind: PrintKind;
   quoteNo: string | null;
   description: string;
@@ -29,7 +35,7 @@ export function PrintDialog({
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<PrintKind>(initialKind);
-  const [shop, setShop] = useState<ShopOptions>({ drawing: true, plan: true });
+  const [shop, setShop] = useState<ShopOptions>({ drawing: true, plan: true, model: false });
   const [quote, setQuote] = useState<QuoteOptions>({
     quoteNo,
     business: savedBusiness,
@@ -39,7 +45,27 @@ export function PrintDialog({
     customerNote: "",
     priceMode: "split",
     drawing: true,
+    model: true,
   });
+  const [image, setImage] = useState<ModelImage>(null);
+  const wantImage = kind === "shop" ? shop.model : quote.model;
+
+  // The picture is drawn once, on first need, after the dialog has shown its "making it" placeholder.
+  useEffect(() => {
+    if (!wantImage || image !== null) return;
+    const timer = setTimeout(() => {
+      const cam = recall3D(scene)?.camera;
+      const from: Vec3 | null = cam ? [cam.position[0] - cam.target[0], cam.position[1] - cam.target[1], cam.position[2] - cam.target[2]] : null;
+      let url: string | null = null;
+      try {
+        url = renderModelImage(data.members, data.profiles, { width: 1600, height: 1000, from });
+      } catch {
+        url = null;
+      }
+      setImage(url ?? "none");
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [wantImage, image, scene, data.members, data.profiles]);
   const [infoSaved, setInfoSaved] = useState(savedBusiness);
   const [infoState, setInfoState] = useState<"idle" | "saved" | "error">("idle");
   const [saving, startSaving] = useTransition();
@@ -77,7 +103,7 @@ export function PrintDialog({
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const sheet = kind === "shop" ? <ShopSheet data={data} options={shop} /> : <QuoteSheet data={data} options={quote} />;
+  const sheet = kind === "shop" ? <ShopSheet data={data} options={shop} image={image} /> : <QuoteSheet data={data} options={quote} image={image} />;
   const check = (label: string, value: boolean, set: (v: boolean) => void) => (
     <label className="flex items-center gap-2 text-sm text-steel-200">
       <input type="checkbox" className="h-4 w-4 accent-spark-500" checked={value} onChange={(e) => set(e.target.checked)} />
@@ -123,6 +149,7 @@ export function PrintDialog({
                   <p className="text-xs text-steel-400">
                     Za tezgu: krojna lista sa uglovima testere, plan sečenja po šipkama i crtež. Bez cena.
                   </p>
+                  {check("3D izgled", shop.model, (model) => setShop({ ...shop, model }))}
                   {check("Crtež sa merama", shop.drawing, (drawing) => setShop({ ...shop, drawing }))}
                   {check("Nabavka i plan sečenja", shop.plan, (plan) => setShop({ ...shop, plan }))}
                 </>
@@ -209,7 +236,16 @@ export function PrintDialog({
                       ))}
                     </div>
                   </div>
+                  {check("3D izgled", quote.model, (model) => setQuote({ ...quote, model }))}
                   {check("Skica sa merama", quote.drawing, (drawing) => setQuote({ ...quote, drawing }))}
+                  {wantImage && image === "none" && <p className="text-[11px] text-steel-500">Ovaj uređaj ne može da napravi 3D sliku.</p>}
+                  {wantImage && image !== "none" && (
+                    <p className="text-[11px] text-steel-500">
+                      {recall3D(scene)?.camera
+                        ? "3D slika je iz ugla iz kog je model poslednji put gledan u 3D prikazu."
+                        : "3D slika je iz uobičajenog ugla. Za drugi ugao okreni model u 3D prikazu, pa ponovo otvori štampu."}
+                    </p>
+                  )}
                 </>
               )}
               <p className="rounded-md bg-steel-850 p-3 text-xs leading-relaxed text-steel-400">
