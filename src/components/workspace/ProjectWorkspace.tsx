@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { deleteProject, revalidateProject, saveProject, type SavePayload } from "@/app/actions";
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import { SketchEditor } from "@/components/sketch/SketchEditor";
@@ -74,6 +74,11 @@ export function ProjectWorkspace({
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [sketchTab, setSketchTab] = useState<"editor" | "drawing">("editor");
+  /** Cut list, parts table and hardware share one tabbed area under the drawing, so none of them needs long scrolling. */
+  const [detailTab, setDetailTab] = useState<"cut" | "members" | "items">("cut");
+  const detailsRef = useRef<HTMLDivElement>(null);
+  /** Where the tables were on screen when the user clicked or pressed a key in them, and until when to hold them there. */
+  const detailsPin = useRef<{ top: number; until: number } | null>(null);
   const [manualItems, setManualItems] = useState<ItemDraft[]>(project.items.filter((i) => !i.generated));
   const [name, setName] = useState(project.name);
   const [customerName, setCustomerName] = useState(project.customerName);
@@ -167,6 +172,27 @@ export function ProjectWorkspace({
     [project.id, name, customerName, status, notes, generator, params, customMembers, manualItems, laborHours, laborRate, overheadPct, markupPct, extraFee],
   );
   const nameMissing = !name.trim();
+
+  // Selecting a row changes the selection panel above the drawing, which would push the tables down
+  // under the pointer (and the next click would land on another row). While working in the tables,
+  // scroll by the same amount so they stay where they were on screen.
+  useLayoutEffect(() => {
+    const el = detailsRef.current;
+    const pin = detailsPin.current;
+    if (!el || !pin) return;
+    if (performance.now() > pin.until) {
+      detailsPin.current = null;
+      return;
+    }
+    const shift = el.getBoundingClientRect().top - pin.top;
+    if (Math.abs(shift) > 0.5) window.scrollBy(0, shift);
+  });
+
+  /** Remember where the tables are at the moment of a click or key press in them (see the effect above). */
+  function pinDetailsIfInside(target: EventTarget) {
+    const el = detailsRef.current;
+    detailsPin.current = el?.contains(target as Node) ? { top: el.getBoundingClientRect().top, until: performance.now() + 700 } : null;
+  }
 
   // Warn before closing or reloading the page while something is not saved yet. With autosave
   // that is only the second or so between a change and its save.
@@ -318,6 +344,14 @@ export function ProjectWorkspace({
     });
   }
 
+  /** Backspace/Delete in the cut list or the parts table: only while the drawing is being edited. */
+  function deleteSelectedPieces() {
+    if (!editing || generator !== CUSTOM || !selected.length) return;
+    const remove = new Set(selected);
+    setMembers(customMembers.filter((_, i) => !remove.has(i)));
+    setSelected([]);
+  }
+
   function convertToCustom() {
     history.reset(generated.members);
     setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
@@ -325,12 +359,19 @@ export function ProjectWorkspace({
     setDirty(true);
   }
 
+  // The parts table exists only for custom projects; a generated project shows the cut list instead.
+  const shownDetail = detailTab === "members" && generator !== CUSTOM ? "cut" : detailTab;
+
   const saveStatus = autosave ? (
     <AutosaveStatus state={autoState} dirty={dirty} nameMissing={nameMissing} onRetry={flushAutosave} />
   ) : null;
 
   return (
-    <div className="space-y-5">
+    <div
+      className="space-y-5"
+      onPointerDownCapture={(e) => pinDetailsIfInside(e.target)}
+      onKeyDownCapture={(e) => pinDetailsIfInside(e.target)}
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1 basis-full sm:basis-auto">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-steel-400">
@@ -507,26 +548,63 @@ export function ProjectWorkspace({
             </section>
           )}
 
-          {generator === CUSTOM && (
-            <MembersEditor
-              members={customMembers}
-              profiles={profiles}
-              onChange={setMembers}
-              readOnly={!editing}
-              selected={selected}
-              onSelect={setSelected}
-            />
-          )}
+          <div ref={detailsRef}>
+            <div className="mb-3 inline-flex flex-wrap overflow-hidden rounded-md border border-steel-600" role="tablist">
+              {(
+                [
+                  ["cut", "Krojna lista", `${positions.length} poz.`],
+                  ...(generator === CUSTOM ? ([["members", "Tabela delova", `${customMembers.length}`]] as const) : []),
+                  ["items", "Oprema i materijal", `${allItems.length}`],
+                ] as const
+              ).map(([key, label, count]) => (
+                <button
+                  key={key}
+                  role="tab"
+                  aria-selected={shownDetail === key}
+                  className={`px-3.5 py-2 text-xs font-semibold ${shownDetail === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
+                  onClick={() => setDetailTab(key)}
+                >
+                  {label} <span className="font-normal text-steel-400">· {count}</span>
+                </button>
+              ))}
+            </div>
 
-          <CutList positions={positions} stock={stock} highlight={highlight} onHighlight={setHighlight} currency={settings.currency} />
+            {shownDetail === "members" && (
+              <MembersEditor
+                members={customMembers}
+                profiles={profiles}
+                onChange={setMembers}
+                readOnly={!editing}
+                selected={selected}
+                onSelect={setSelected}
+              />
+            )}
 
-          <ItemsEditor
-            generated={generated.items}
-            manual={manualItems}
-            catalog={catalog}
-            onChange={touch(setManualItems)}
-            currency={settings.currency}
-          />
+            {shownDetail === "cut" && (
+              <CutList
+                positions={positions}
+                stock={stock}
+                highlight={highlight}
+                onHighlight={setHighlight}
+                currency={settings.currency}
+                memberPos={memberPos}
+                selected={selected}
+                onSelect={setSelected}
+                canDelete={!!editing && generator === CUSTOM}
+                onDelete={deleteSelectedPieces}
+              />
+            )}
+
+            {shownDetail === "items" && (
+              <ItemsEditor
+                generated={generated.items}
+                manual={manualItems}
+                catalog={catalog}
+                onChange={touch(setManualItems)}
+                currency={settings.currency}
+              />
+            )}
+          </div>
 
           <section className="card">
             <h2 className="card-title">Napomene</h2>
