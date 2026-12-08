@@ -16,6 +16,7 @@ import { distance, faceSize } from "@/lib/geometry";
 import { resolveCuts } from "@/lib/joints";
 import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
+import { placeBalloons } from "@/lib/sketch/balloons";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { boundsOf, depthRange, mirrorDepth, outline, toDepth, translate } from "@/lib/sketch/ops";
 import { grid, measureFree, polar, segments, snapMeasure, snapPoint, snapToPoints, type Seg, type Snap } from "@/lib/sketch/snap";
@@ -157,6 +158,8 @@ let keySeq = 0;
 const nextKey = () => `sketch-${++keySeq}`;
 
 const PASTE_OFFSET = 100;
+/** Whether position numbers are shown; kept across re-mounts, like the view. */
+let showPositions = false;
 
 /** Arrow key → screen direction (SVG y grows downward). */
 const ARROWS: Record<string, P2> = {
@@ -185,6 +188,11 @@ export function SketchEditor(props: SketchEditorProps) {
   const [plane, setPlane] = useState<number | null>(null);
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
   const [snapOn, setSnapOn] = useState(true);
+  const [posOn, setPosOnState] = useState(showPositions);
+  const setPosOn = (on: boolean) => {
+    showPositions = on;
+    setPosOnState(on);
+  };
   const [drawProfile, setDrawProfile] = useState(
     () => members[members.length - 1]?.profileCode ?? profiles.find((p) => p.code === "KV-40x40x1.8")?.code ?? profiles[0]?.code ?? "",
   );
@@ -1029,6 +1037,14 @@ export function SketchEditor(props: SketchEditorProps) {
             </div>
           </>
         )}
+        <button
+          className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${posOn ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 text-steel-400 hover:border-steel-400"}`}
+          onClick={() => setPosOn(!posOn)}
+          aria-pressed={posOn}
+          title="Brojevi pozicija iz krojne liste na delovima"
+        >
+          # Pozicije
+        </button>
         <div className="flex">
           <IconBtn label="Umanji" onClick={() => zoomCenter(1.25)}>
             −
@@ -1185,6 +1201,30 @@ export function SketchEditor(props: SketchEditorProps) {
               </g>
             );
           })}
+
+          {posOn &&
+            placeBalloons(
+              shapes.filter((s) => !s.dim && memberPos[s.i] != null).map((s) => ({ pos: memberPos[s.i], a: s.a, b: s.b })),
+              9 * pxSize,
+            ).map((b) => {
+              const hi = highlight === b.pos;
+              return (
+                <g key={`pos${b.pos}`} pointerEvents="none">
+                  <circle
+                    cx={b.x}
+                    cy={b.y}
+                    r={9 * pxSize}
+                    fill={hi ? "#ff8a3d" : "#0c3a66"}
+                    stroke="#e0f2fe"
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <text x={b.x} y={b.y} fontSize={b.pos > 99 ? fs * 0.75 : fs * 0.95} fill="#f0f9ff" textAnchor="middle" dominantBaseline="central" fontWeight={600}>
+                    {b.pos}
+                  </text>
+                </g>
+              );
+            })}
 
           {/* cut length of selected pieces, along the piece */}
           {shapes
