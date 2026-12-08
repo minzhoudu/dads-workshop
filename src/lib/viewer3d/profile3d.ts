@@ -1,0 +1,151 @@
+import { type BufferGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
+import { sectionFrame, type MemberCut } from "@/lib/joints";
+import type { ProfileLite, Vec3 } from "@/lib/types";
+
+/**
+ * Cross-section of a profile in its own plane, centred on the bar's centreline, in mm.
+ * The larger side lies along local X and the smaller along local Y (see `memberMatrix`).
+ */
+export function profileShape(p: Pick<ProfileLite, "kind" | "widthMm" | "heightMm" | "thicknessMm">): Shape {
+  const big = Math.max(p.widthMm, p.heightMm, 1);
+  const small = Math.max(Math.min(p.widthMm, p.heightMm), 1);
+  const w = big / 2;
+  const h = small / 2;
+  // Wall thickness, kept inside the section so a hole never closes up or turns inside out.
+  const t = Math.min(Math.max(p.thicknessMm, 0.5), small / 2 - 0.25);
+
+  const rect = <T extends Path>(s: T, hw: number, hh: number): T => {
+    s.moveTo(-hw, -hh);
+    s.lineTo(hw, -hh);
+    s.lineTo(hw, hh);
+    s.lineTo(-hw, hh);
+    s.closePath();
+    return s;
+  };
+  const poly = (pts: [number, number][]) => {
+    const s = new Shape();
+    pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
+    s.closePath();
+    return s;
+  };
+
+  switch (p.kind) {
+    case "square_tube":
+    case "rect_tube": {
+      const s = rect(new Shape(), w, h);
+      if (t > 0 && t < h) s.holes.push(rect(new Path(), w - t, h - t));
+      return s;
+    }
+    case "round_tube": {
+      const s = new Shape().absarc(0, 0, w, 0, Math.PI * 2, false);
+      if (t < w) s.holes.push(new Path().absarc(0, 0, w - t, 0, Math.PI * 2, true));
+      return s;
+    }
+    case "round_bar":
+      return new Shape().absarc(0, 0, w, 0, Math.PI * 2, false);
+    case "angle":
+      return poly([
+        [-w, -h],
+        [w, -h],
+        [w, -h + t],
+        [-w + t, -h + t],
+        [-w + t, h],
+        [-w, h],
+      ]);
+    case "u_channel":
+      return poly([
+        [-w, -h],
+        [w, -h],
+        [w, h],
+        [w - t, h],
+        [w - t, -h + t],
+        [-w + t, -h + t],
+        [-w + t, h],
+        [-w, h],
+      ]);
+    case "flat_bar":
+    case "square_bar":
+    default:
+      return rect(new Shape(), w, h);
+  }
+}
+
+/** The profile extruded over a length of 1 mm; `memberMatrix` stretches it to the bar's length. */
+export function profileGeometry(p: Pick<ProfileLite, "kind" | "widthMm" | "heightMm" | "thicknessMm">): ExtrudeGeometry {
+  return new ExtrudeGeometry(profileShape(p), { depth: 1, bevelEnabled: false, steps: 1, curveSegments: 20 });
+}
+
+/**
+ * Places a unit-length profile on the bar from `a` to `b`: local Z runs along the bar and is
+ * scaled to its length, local X/Y follow `sectionFrame` (the larger side along the model's depth).
+ * Returns null for a bar of no length.
+ */
+export function memberMatrix(a: Vec3, b: Vec3): Matrix4 | null {
+  const f = sectionFrame(a, b);
+  if (!f) return null;
+  const v = (p: Vec3) => new Vector3(p[0], p[1], p[2]);
+  return new Matrix4()
+    .makeBasis(v(f.ex), v(f.ey), v(f.dir))
+    .multiply(new Matrix4().makeScale(1, 1, f.length))
+    .setPosition(a[0], a[1], a[2]);
+}
+
+/**
+ * The unit-length profile with its ends cut as `cut` says, for a bar placed by `memberMatrix(a, b)`:
+ * each end face is tilted so the bar reaches `k·s` past its centreline end at section point s.
+ */
+export function cutGeometry(base: BufferGeometry, a: Vec3, b: Vec3, cut: MemberCut): BufferGeometry {
+  const f = sectionFrame(a, b);
+  const g = base.clone();
+  if (!f) return g;
+  const dot = (u: Vec3, w: Vec3) => u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
+  const ka = [dot(cut.a.k, f.ex), dot(cut.a.k, f.ey)];
+  const kb = [dot(cut.b.k, f.ex), dot(cut.b.k, f.ey)];
+  const pos = g.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    pos.setZ(i, z < 0.5 ? -(ka[0] * x + ka[1] * y) / f.length : 1 + (kb[0] * x + kb[1] * y) / f.length);
+  }
+  pos.needsUpdate = true;
+
+  // The sides stay in their planes; only the end faces (group 0 of an extrusion) turn, so they get new normals.
+  const normal = g.getAttribute("normal");
+  const cap = g.groups.find((gr) => gr.materialIndex === 0);
+  if (normal && cap) {
+    const p0 = new Vector3();
+    const p1 = new Vector3();
+    const p2 = new Vector3();
+    const scale = new Vector3(1, 1, f.length);
+    for (let t = cap.start; t + 2 < cap.start + cap.count; t += 3) {
+      p0.fromBufferAttribute(pos, t).multiply(scale);
+      p1.fromBufferAttribute(pos, t + 1).multiply(scale);
+      p2.fromBufferAttribute(pos, t + 2).multiply(scale);
+      // Normal in the stretched (world-sized) space, taken back to the unit geometry's space.
+      const n = p1.sub(p0).cross(p2.sub(p0)).multiply(scale).normalize();
+      for (let k = 0; k < 3; k++) normal.setXYZ(t + k, n.x, n.y, n.z);
+    }
+    normal.needsUpdate = true;
+  }
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Bounding box of all bar ends, padded by the largest profile, as [min, max]. */
+export function modelBounds(points: Vec3[], pad: number): [Vec3, Vec3] {
+  if (!points.length)
+    return [
+      [-500, -500, -500],
+      [500, 500, 500],
+    ];
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], p[k] - pad);
+      max[k] = Math.max(max[k], p[k] + pad);
+    }
+  }
+  return [min, max];
+}

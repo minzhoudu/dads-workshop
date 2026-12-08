@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
-import { projects } from "@/db/schema";
+import { projects, settings } from "@/db/schema";
 import { CUSTOM, getGenerator } from "@/lib/generators";
 import { materialize } from "@/lib/materialize";
 import { requireUserId } from "@/lib/session";
@@ -20,6 +20,8 @@ const memberSchema = z.object({
   profileCode: z.string().min(1),
   a: vec3,
   b: vec3,
+  miterA: z.boolean().optional(),
+  miterB: z.boolean().optional(),
 });
 
 const itemSchema = z.object({
@@ -171,4 +173,18 @@ export async function createCustomProject() {
 
   revalidatePath("/");
   redirect(`/projekti/${row.id}`);
+}
+
+const businessSchema = z.object({ name: z.string().max(120), details: z.string().max(600) });
+
+/** Saves the workshop name and details printed at the top of customer quotes. */
+export async function saveBusinessInfo(input: z.infer<typeof businessSchema>): Promise<{ ok: true } | { error: string }> {
+  const userId = await requireUserId();
+  const parsed = businessSchema.safeParse(input);
+  if (!parsed.success) return { error: "Tekst je predugačak." };
+  await db
+    .update(settings)
+    .set({ businessName: parsed.data.name.trim(), businessDetails: parsed.data.details.trim() })
+    .where(eq(settings.userId, userId));
+  return { ok: true };
 }

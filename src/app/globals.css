@@ -72,3 +72,28 @@ body {
     font-family: var(--font-geist-mono), monospace;
   }
 }
+
+/* Printing: only the sheet prepared by the print dialog goes to paper (see PrintDialog). */
+.print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #111827 !important;
+  }
+  body > *:not(.print-root) {
+    display: none !important;
+  }
+  .print-root {
+    display: block;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

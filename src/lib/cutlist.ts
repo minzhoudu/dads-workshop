@@ -1,43 +1,50 @@
-import { memberLength } from "./geometry";
+import { resolveCuts } from "./joints";
 import type { MemberDraft, ProfileLite } from "./types";
 
 export interface Position {
   no: number;
   profile: ProfileLite;
+  /** Length to cut, mm: at the longest edge, so for a mitered piece the outer edge. */
   lengthMm: number;
+  /** Length at the shortest (inner) edge, mm; equals `lengthMm` for square ends. */
+  shortMm: number;
+  /** Saw angle from square at each end, degrees, larger first: [0, 0] for square ends, [45, 45] for a frame side. */
+  angles: [number, number];
   quantity: number;
   labels: string[];
   weightKg: number;
 }
 
-/** Groups identical pieces (same profile and length) into numbered positions, like a shop cut list. */
+const angle = (deg: number) => Math.round(deg * 10) / 10;
+
+/** Groups identical pieces (same profile, length and end cuts) into numbered positions, like a shop cut list. */
 export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) {
   const byCode = new Map(profiles.map((p) => [p.code, p]));
+  const cuts = resolveCuts(members, byCode);
   const map = new Map<string, Omit<Position, "no">>();
   const memberPos: number[] = [];
   const keys: string[] = [];
 
-  for (const m of members) {
+  members.forEach((m, i) => {
     const profile = byCode.get(m.profileCode);
-    if (!profile) continue;
-    const len = memberLength(m);
-    const key = `${m.profileCode}|${len}`;
+    if (!profile) return;
+    const cut = cuts[i];
+    const len = Math.round(cut.longMm);
+    const shortMm = Math.round(cut.shortMm);
+    const angles = [angle(cut.a.angle), angle(cut.b.angle)].sort((x, y) => y - x) as [number, number];
+    // Steel weight follows the centreline: what a miter adds on the outside it takes from the inside.
+    const kg = (cut.centreMm / 1000) * profile.weightKgPerM;
+    const key = `${m.profileCode}|${len}|${shortMm}|${angles.join("/")}`;
     keys.push(key);
     const existing = map.get(key);
     if (existing) {
       existing.quantity++;
-      existing.weightKg += (len / 1000) * profile.weightKgPerM;
+      existing.weightKg += kg;
       if (!existing.labels.includes(m.label)) existing.labels.push(m.label);
     } else {
-      map.set(key, {
-        profile,
-        lengthMm: len,
-        quantity: 1,
-        labels: [m.label],
-        weightKg: (len / 1000) * profile.weightKgPerM,
-      });
+      map.set(key, { profile, lengthMm: len, shortMm, angles, quantity: 1, labels: [m.label], weightKg: kg });
     }
-  }
+  });
 
   const ordered = [...map.entries()].sort(
     ([, a], [, b]) => b.profile.widthMm * b.profile.heightMm - a.profile.widthMm * a.profile.heightMm || b.lengthMm - a.lengthMm,
@@ -49,10 +56,16 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
   return { positions, memberPos };
 }
 
+export interface StockPiece {
+  lengthMm: number;
+  /** Cut-list position the piece belongs to. */
+  no: number;
+}
+
 export interface StockPlan {
   profile: ProfileLite;
   totalLengthMm: number;
-  bars: number[][];
+  bars: StockPiece[][];
   barsNeeded: number;
   /** Pieces longer than a stock bar; they must be spliced. */
   oversize: number[];
@@ -61,29 +74,29 @@ export interface StockPlan {
 
 /** First-fit decreasing: how many stock bars to buy per profile, accounting for saw kerf. */
 export function planStock(positions: Position[], kerfMm: number): StockPlan[] {
-  const byProfile = new Map<string, { profile: ProfileLite; pieces: number[] }>();
+  const byProfile = new Map<string, { profile: ProfileLite; pieces: StockPiece[] }>();
   for (const pos of positions) {
     const entry = byProfile.get(pos.profile.code) ?? { profile: pos.profile, pieces: [] };
-    for (let i = 0; i < pos.quantity; i++) entry.pieces.push(pos.lengthMm);
+    for (let i = 0; i < pos.quantity; i++) entry.pieces.push({ lengthMm: pos.lengthMm, no: pos.no });
     byProfile.set(pos.profile.code, entry);
   }
 
   return [...byProfile.values()].map(({ profile, pieces }) => {
     const stock = profile.stockLengthMm;
-    const sorted = [...pieces].sort((a, b) => b - a);
-    const bars: number[][] = [];
+    const sorted = [...pieces].sort((a, b) => b.lengthMm - a.lengthMm);
+    const bars: StockPiece[][] = [];
     const free: number[] = [];
     const oversize: number[] = [];
     let extraBars = 0;
 
     for (const piece of sorted) {
-      if (piece > stock) {
-        oversize.push(piece);
-        extraBars += Math.ceil(piece / stock);
+      if (piece.lengthMm > stock) {
+        oversize.push(piece.lengthMm);
+        extraBars += Math.ceil(piece.lengthMm / stock);
         continue;
       }
-      const need = piece + kerfMm;
-      const idx = free.findIndex((f) => f >= piece);
+      const need = piece.lengthMm + kerfMm;
+      const idx = free.findIndex((f) => f >= piece.lengthMm);
       if (idx >= 0) {
         bars[idx].push(piece);
         free[idx] -= need;
@@ -93,7 +106,7 @@ export function planStock(positions: Position[], kerfMm: number): StockPlan[] {
       }
     }
 
-    const totalLengthMm = pieces.reduce((s, p) => s + p, 0);
+    const totalLengthMm = pieces.reduce((s, p) => s + p.lengthMm, 0);
     const barsNeeded = bars.length + extraBars;
     return {
       profile,

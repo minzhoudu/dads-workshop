@@ -13,6 +13,7 @@ import {
 import { DimH, DimV } from "@/components/blueprint/dims";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance, faceSize } from "@/lib/geometry";
+import { resolveCuts } from "@/lib/joints";
 import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
@@ -35,7 +36,7 @@ import {
 import { recallBox, recallView, rememberView } from "@/lib/sketch/viewState";
 import {
   angleOf,
-  AXIS_NAMES,
+  AXIS_DIMS,
   dist2,
   getView,
   pointAt,
@@ -69,7 +70,8 @@ interface Box {
 }
 
 type Drag =
-  | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" }
+  /** `tap` is what a touch without movement does: clear the selection, nothing, or select that piece. */
+  | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" | number }
   | { kind: "draw"; startX: number; startY: number; moved: boolean; startP: P2; depth: number }
   | { kind: "end"; startX: number; startY: number; moved: boolean; i: number; end: "a" | "b"; fixed: P2; start: MemberDraft[]; key: string }
   | {
@@ -167,6 +169,8 @@ const ARROWS: Record<string, P2> = {
 export function SketchEditor(props: SketchEditorProps) {
   const { members, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
   const byCode = new Map(profiles.map((p) => [p.code, p]));
+  /** How each piece's ends are cut: mitered ends are drawn slanted and lengths are taken at the long edge. */
+  const cuts = resolveCuts(members, byCode);
   const sel = props.selected.filter((i) => i < members.length);
   const selSet = new Set(sel);
 
@@ -223,10 +227,18 @@ export function SketchEditor(props: SketchEditorProps) {
       const f = Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.002);
       setVb((v) => zoomBox(v, c, f));
     };
+    // Two fingers always belong to the drawing (pinch and pan), even where one finger scrolls the page.
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches.length >= 2) e.preventDefault();
+    };
     el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("touchstart", onTouch, { passive: false });
+    el.addEventListener("touchmove", onTouch, { passive: false });
     return () => {
       ro.disconnect();
       el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouch);
+      el.removeEventListener("touchmove", onTouch);
     };
   }, []);
 
@@ -258,7 +270,7 @@ export function SketchEditor(props: SketchEditorProps) {
       if (plane < lo - planeTol(m) || plane > hi + planeTol(m)) offPlane.add(i);
     });
   }
-  const planeLabel = (depth: number) => planes.find((p) => Math.abs(p.depth - depth) < 0.5)?.label ?? `${AXIS_NAMES[view.depth]} = ${number(depth)}`;
+  const planeLabel = (depth: number) => planes.find((p) => Math.abs(p.depth - depth) < 0.5)?.label ?? `${AXIS_DIMS[view.depth]} ${number(depth)} mm`;
 
   /** Boxes of the visible pieces, except `exclude`, for spacing guides. */
   function placed(list: MemberDraft[], exclude: Set<number>): Placed[] {
@@ -302,7 +314,7 @@ export function SketchEditor(props: SketchEditorProps) {
     if (free) return { p: measureFree(from, raw), snap: null };
     const outlines = members.flatMap((m, i) => {
       const prof = byCode.get(m.profileCode);
-      return prof && !offPlane.has(i) ? [outline(view, m, prof)] : [];
+      return prof && !offPlane.has(i) ? [outline(view, m, prof, cuts[i])] : [];
     });
     const s = snapMeasure(raw, allSegs(), outlines, tol, from);
     return s ? { p: s.p, snap: s } : { p: measureFree(from, raw), snap: null };
@@ -506,7 +518,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const others = r ? placed(members, selSet) : [];
     const canCenter = (axis: Axis2) => !!r && !!centerShift(r, others, axis);
     const n = sel.length;
-    const depthAxis = AXIS_NAMES[view.depth];
+    const depthAxis = AXIS_DIMS[view.depth];
     return [
       { label: n > 1 ? `Kopiraj (${n})` : "Kopiraj", shortcut: "Ctrl+C", onClick: copySelection },
       { label: "Iseci", shortcut: "Ctrl+X", onClick: cutSelection },
@@ -553,7 +565,7 @@ export function SketchEditor(props: SketchEditorProps) {
     members.forEach((m, i) => {
       const profile = byCode.get(m.profileCode);
       if (!profile || offPlane.has(i)) return;
-      const poly = outline(view, m, profile);
+      const poly = outline(view, m, profile, cuts[i]);
       if (touch ? polygonTouches(poly, r) : polygonInside(poly, r)) hits.push(i);
     });
     return hits;
@@ -617,30 +629,35 @@ export function SketchEditor(props: SketchEditorProps) {
         drag.current = null;
         return;
       }
+      // A finger on a piece while viewing may be the start of scrolling the page, so the piece is
+      // selected only once the finger lifts without moving.
+      if (!editing && !mouse) {
+        drag.current = { kind: "pan", ...base, startVb: vb, tap: i };
+        return;
+      }
       const indices = selSet.has(i) ? sel : [i];
       if (!selSet.has(i)) props.onSelect([i]);
       // In view mode nothing can move, so dragging from a piece with the mouse draws a selection rectangle.
-      if (!editing && mouse) {
+      if (!editing) {
         drag.current = { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: [], tap: "none" };
         return;
       }
-      drag.current = editing
-        ? {
-            kind: "move",
-            ...base,
-            indices,
-            startP: toSvg(e.clientX, e.clientY),
-            start: members,
-            key: nextKey(),
-            tap: i,
-            rect: selRect(members, indices) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
-            others: placed(members, new Set(indices)),
-          }
-        : { kind: "pan", ...base, startVb: vb, tap: "none" };
+      drag.current = {
+        kind: "move",
+        ...base,
+        indices,
+        startP: toSvg(e.clientX, e.clientY),
+        start: members,
+        key: nextKey(),
+        tap: i,
+        rect: selRect(members, indices) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+        others: placed(members, new Set(indices)),
+      };
       return;
     }
     // Empty space: the mouse draws a selection rectangle (like selecting files in Windows);
-    // a finger keeps panning, because touch has no other way to move the drawing.
+    // a finger pans. While viewing, the browser takes a one-finger drag to scroll the page and
+    // cancels this pointer, so only a tap (clear the selection) or two fingers reach the drawing.
     drag.current = mouse
       ? { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: additive ? sel : [], tap: additive ? "none" : "clear" }
       : { kind: "pan", ...base, startVb: vb, tap: "clear" };
@@ -837,6 +854,7 @@ export function SketchEditor(props: SketchEditorProps) {
     if (d.moved || e.type === "pointercancel") return;
     if (d.kind === "pan") {
       if (d.tap === "clear") props.onSelect([]);
+      else if (typeof d.tap === "number") props.onSelect([d.tap]);
     } else if (d.kind === "move" && sel.length > 1) {
       props.onSelect([d.tap]);
     }
@@ -935,7 +953,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const len2d = Math.hypot(dx, dy);
       const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
       const round = profile.kind === "round_tube" || profile.kind === "round_bar";
-      const points = outline(view, m, profile);
+      const points = outline(view, m, profile, cuts[i]);
       return { i, m, a, b, t, len2d, depth, round, points, dim: offPlane.has(i) };
     })
     .filter((s) => s !== null)
@@ -1044,7 +1062,7 @@ export function SketchEditor(props: SketchEditorProps) {
 
       {(planes.length >= 2 || plane !== null) && (
         <PlaneBar
-          axis={AXIS_NAMES[view.depth]}
+          axis={AXIS_DIMS[view.depth]}
           planes={planes}
           value={plane}
           onChange={(v) => {
@@ -1083,7 +1101,9 @@ export function SketchEditor(props: SketchEditorProps) {
         <svg
           ref={svgRef}
           viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
-          className="block h-full w-full touch-none select-none"
+          // While viewing, one finger scrolls the page (the drawing is most of a phone screen) and two
+          // fingers move the drawing, like an embedded map; editing and measuring take every touch.
+          className={`block h-full w-full select-none ${editing || tool !== "select" ? "touch-none" : "touch-pan-x touch-pan-y"}`}
           style={{
             cursor: spaceHeld ? "grab" : drawing || tool === "measure" ? "crosshair" : "default",
             fontFamily: "var(--font-geist-mono), monospace",
@@ -1193,7 +1213,7 @@ export function SketchEditor(props: SketchEditorProps) {
                   strokeWidth={fs * 0.3}
                   paintOrder="stroke"
                 >
-                  {number(Math.round(distance(s.m.a, s.m.b)))}
+                  {number(Math.round(cuts[s.i].longMm))}
                 </text>
               );
             })}
@@ -1334,7 +1354,7 @@ export function SketchEditor(props: SketchEditorProps) {
         onDistribute={distributeSelection}
         onOpposite={oppositeSide}
         onNewGroup={() => setGroupFor(sel)}
-        depthAxis={AXIS_NAMES[view.depth]}
+        depthAxis={AXIS_DIMS[view.depth]}
       />
     </div>
   );
@@ -1367,10 +1387,10 @@ function planesOf(view: ViewDef, members: MemberDraft[], byCode: Map<string, Pro
   }
   const depths = clusters.map((c) => round1(c.best.d)).sort((x, y) => x - y);
   const names = PLANE_NAMES[view.key];
-  const axis = AXIS_NAMES[view.depth];
+  const axis = AXIS_DIMS[view.depth];
   return depths.map((depth, k) => {
     const name = names && depths.length >= 2 ? (k === 0 ? names[0] : k === depths.length - 1 ? names[1] : null) : null;
-    return { depth, label: `${name ? `${name} · ` : ""}${axis} = ${number(depth)}` };
+    return { depth, label: `${name ? `${name} · ` : ""}${axis} ${number(depth)} mm` };
   });
 }
 
@@ -1409,7 +1429,7 @@ function PlaneBar({ axis, planes, value, onChange }: { axis: string; planes: Pla
       <span className="ml-1 flex items-center gap-1">
         <input
           className="input w-24 py-1 text-xs"
-          placeholder={`${axis} = … mm`}
+          placeholder={`${axis}, mm`}
           inputMode="decimal"
           value={custom}
           onChange={(e) => setCustom(e.target.value)}

@@ -185,6 +185,9 @@ export const projectMembers = pgTable("project_members", {
   x2: num("x2").notNull(),
   y2: num("y2").notNull(),
   z2: num("z2").notNull().default(0),
+  /** The end is cut at an angle to meet another piece (miter); otherwise it is cut square. */
+  miterA: boolean("miter_a").notNull().default(false),
+  miterB: boolean("miter_b").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
@@ -212,6 +215,9 @@ export const settings = pgTable("settings", {
   overheadPct: num("overhead_pct").notNull(),
   markupPct: num("markup_pct").notNull(),
   kerfMm: num("kerf_mm").notNull().default(3),
+  /** Workshop name, and its other details (phone, address, …), printed at the top of a customer quote. */
+  businessName: text("business_name").notNull().default(""),
+  businessDetails: text("business_details").notNull().default(""),
 });
 
 export const projectsRelations = relations(projects, ({ many }) => ({

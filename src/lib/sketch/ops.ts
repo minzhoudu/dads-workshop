@@ -1,4 +1,5 @@
 import { distance, faceSize } from "@/lib/geometry";
+import { isMitered, type MemberCut } from "@/lib/joints";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { angleOf, project, roundVec, unproject, worldDelta, type P2, type ViewDef } from "./views";
 
@@ -84,8 +85,11 @@ export function mirrorCopies(
   }));
 }
 
-/** Corners of the piece's outline as drawn in the view (a square for a piece seen end-on). */
-export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite): P2[] {
+/**
+ * Corners of the piece's outline as drawn in the view (a square for a piece seen end-on). With `cut`,
+ * a mitered end is drawn slanted, as the saw cuts it.
+ */
+export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite, cut?: MemberCut): P2[] {
   const t = faceSize(profile);
   const a = project(view, m.a);
   const b = project(view, m.b);
@@ -101,6 +105,7 @@ export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite): P2
       [a[0] - h, a[1] + h],
     ];
   }
+  if (cut && isMitered(cut)) return slanted(view, m, t, cut);
   const nx = (-dy / len) * (t / 2);
   const ny = (dx / len) * (t / 2);
   return [
@@ -109,6 +114,27 @@ export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite): P2
     [b[0] - nx, b[1] - ny],
     [a[0] - nx, a[1] - ny],
   ];
+}
+
+/**
+ * The outline of a mitered piece, built in 3D and projected: the drawn edges lie t/2 to either side
+ * of the centreline, across the piece and the view's line of sight, and each reaches as far past its
+ * end as the cut there does.
+ */
+function slanted(view: ViewDef, m: MemberDraft, t: number, cut: MemberCut): P2[] {
+  const len3 = distance(m.a, m.b);
+  const dir: Vec3 = [(m.b[0] - m.a[0]) / len3, (m.b[1] - m.a[1]) / len3, (m.b[2] - m.a[2]) / len3];
+  const look: Vec3 = [0, 0, 0];
+  look[view.depth] = 1;
+  const n: Vec3 = [dir[1] * look[2] - dir[2] * look[1], dir[2] * look[0] - dir[0] * look[2], dir[0] * look[1] - dir[1] * look[0]];
+  const nl = Math.hypot(n[0], n[1], n[2]) || 1;
+  const at = (p: Vec3, side: number, end: "a" | "b"): P2 => {
+    const s: Vec3 = [(n[0] / nl) * side * (t / 2), (n[1] / nl) * side * (t / 2), (n[2] / nl) * side * (t / 2)];
+    const k = cut[end].k;
+    const reach = (k[0] * s[0] + k[1] * s[1] + k[2] * s[2]) * (end === "a" ? -1 : 1);
+    return project(view, [p[0] + s[0] + dir[0] * reach, p[1] + s[1] + dir[1] * reach, p[2] + s[2] + dir[2] * reach]);
+  };
+  return [at(m.a, 1, "a"), at(m.b, 1, "b"), at(m.b, -1, "b"), at(m.a, -1, "a")];
 }
 
 /** Lowest and highest depth (the axis the view looks along) of the piece's centreline. */

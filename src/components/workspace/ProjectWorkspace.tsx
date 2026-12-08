@@ -1,10 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { deleteProject, revalidateProject, saveProject, type SavePayload } from "@/app/actions";
 import { Blueprint } from "@/components/blueprint/Blueprint";
+import { PrintDialog, type PrintKind } from "@/components/print/PrintDialog";
 import { SketchEditor } from "@/components/sketch/SketchEditor";
+
 import { moveViewState } from "@/lib/sketch/viewState";
 import { buildPositions, planStock } from "@/lib/cutlist";
 import { statusLabels } from "@/lib/format";
@@ -18,6 +21,12 @@ import { ItemsEditor } from "./ItemsEditor";
 import { MembersEditor } from "./MembersEditor";
 import { ParamsForm } from "./ParamsForm";
 import { PricePanel } from "./PricePanel";
+
+// three.js is large; it loads only when the 3D tab is first opened, and only in the browser.
+const Viewer3D = dynamic(() => import("@/components/viewer3d/Viewer3D"), {
+  ssr: false,
+  loading: () => <div className="animate-pulse rounded-lg bg-steel-850" style={{ height: "min(68vh, 560px)" }} />,
+});
 
 export interface WorkspaceProject {
   id: number;
@@ -73,7 +82,7 @@ export function ProjectWorkspace({
   const customMembers = history.value;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  const [sketchTab, setSketchTab] = useState<"editor" | "drawing">("editor");
+  const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">("editor");
   /** Cut list, parts table and hardware share one tabbed area under the drawing, so none of them needs long scrolling. */
   const [detailTab, setDetailTab] = useState<"cut" | "members" | "items">("cut");
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -91,6 +100,8 @@ export function ProjectWorkspace({
   const [extraFee, setExtraFee] = useState(project.extraFee);
   const [steelPricing, setSteelPricing] = useState<SteelPricing>("bars");
   const [highlight, setHighlight] = useState<number | null>(null);
+  /** Which printed sheet the print dialog is preparing, or null when it is closed. */
+  const [printing, setPrinting] = useState<PrintKind | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -393,6 +404,9 @@ export function ProjectWorkspace({
           <p className="mt-1 max-w-3xl text-sm text-steel-400">{project.description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button className="btn btn-ghost" disabled={!positions.length} onClick={() => setPrinting("shop")} title="Radionički list ili ponuda za kupca, za štampu ili kao PDF">
+            🖨 Štampa / PDF
+          </button>
           {isTemplate ? (
             <>
               {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
@@ -411,6 +425,34 @@ export function ProjectWorkspace({
           )}
         </div>
       </div>
+
+      {printing && (
+        <PrintDialog
+          initialKind={printing}
+          onClose={() => setPrinting(null)}
+          quoteNo={isTemplate ? null : `${project.id}/${new Date().getFullYear() % 100}`}
+          description={project.description}
+          business={{ name: settings.businessName, details: settings.businessDetails }}
+          data={{
+            name,
+            customerName,
+            notes,
+            members: generated.members,
+            profiles,
+            memberPos,
+            positions,
+            stock,
+            items: allItems,
+            kerfMm: settings.kerfMm,
+            price,
+            extraFee,
+            overheadPct: effective.overheadPct,
+            markupPct: effective.markupPct,
+            currency: settings.currency,
+            today: new Date(),
+          }}
+        />
+      )}
 
       {isTemplate && (
         <div className="rounded-lg border border-spark-500/30 bg-spark-500/5 px-4 py-2.5 text-sm text-spark-200">
@@ -479,6 +521,7 @@ export function ProjectWorkspace({
             quoteTitle={customerName ? `${name} – ${customerName}` : name}
             positions={positions}
             items={allItems}
+            onPrintQuote={() => setPrinting("quote")}
           />
         </aside>
 
@@ -494,6 +537,7 @@ export function ProjectWorkspace({
                     [
                       ["editor", "Interaktivni crtež"],
                       ["drawing", "Crtež sa merama"],
+                      ["3d", "3D"],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -535,6 +579,16 @@ export function ProjectWorkspace({
                   saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo"}
                   saveStatus={saveStatus}
                   editHint={generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined}
+                />
+              ) : sketchTab === "3d" ? (
+                <Viewer3D
+                  members={generated.members}
+                  profiles={profiles}
+                  memberPos={memberPos}
+                  highlight={highlight}
+                  onHighlight={setHighlight}
+                  selected={selected}
+                  onSelect={setSelected}
                 />
               ) : (
                 <Blueprint

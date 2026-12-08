@@ -4,6 +4,7 @@ import { useState } from "react";
 import { money, number } from "@/lib/format";
 import type { CatalogItemLite, ItemDraft } from "@/lib/types";
 import { NumberField } from "./NumberField";
+import { stacked } from "@/components/stackedTable";
 
 export function ItemsEditor({
   generated,
@@ -40,9 +41,9 @@ export function ItemsEditor({
         Oprema i ostali materijal
         <span className="font-normal normal-case tracking-normal text-steel-400">· {money(total, currency)}</span>
       </h2>
-      <div className="overflow-x-auto">
-        <table className="table-base">
-          <thead>
+      <div className="md:overflow-x-auto">
+        <table className={`table-base ${stacked.table}`}>
+          <thead className="max-md:hidden">
             <tr>
               <th>Stavka</th>
               <th className="w-28 text-right">Količina</th>
@@ -54,41 +55,46 @@ export function ItemsEditor({
           </thead>
           <tbody>
             {generated.map((it, i) => (
-              <tr key={`g${i}`}>
-                <td>
+              <tr key={`g${i}`} className={`${stacked.row} max-md:grid-cols-3`}>
+                <td className={stacked.title}>
                   {it.name}
                   <span className="ml-2 rounded bg-steel-800 px-1.5 py-0.5 text-[10px] text-steel-400" title="Automatski izračunato iz mera projekta">
                     auto
                   </span>
                 </td>
-                <td className="text-right tabular-nums">{number(it.quantity)}</td>
-                <td className="text-steel-400">{it.unit}</td>
-                <td className="text-right tabular-nums text-steel-300">{money(it.unitPrice, currency)}</td>
-                <td className="text-right tabular-nums">{money(it.quantity * it.unitPrice, currency)}</td>
-                <td />
+                <td data-label="Količina" className={`text-right tabular-nums max-md:text-left ${stacked.cell}`}>
+                  {number(it.quantity)}
+                  <span className="text-steel-400 md:hidden"> {it.unit}</span>
+                </td>
+                <td className="text-steel-400 max-md:hidden">{it.unit}</td>
+                <td data-label="Cena" className={`text-right text-steel-300 tabular-nums max-md:text-left ${stacked.cell}`}>
+                  {money(it.unitPrice, currency)}
+                </td>
+                <td data-label="Ukupno" className={`text-right tabular-nums max-md:text-left ${stacked.cell}`}>
+                  {money(it.quantity * it.unitPrice, currency)}
+                </td>
+                <td className="max-md:hidden" />
               </tr>
             ))}
             {manual.map((it, i) => (
-              <tr key={`m${i}`}>
-                <td>
+              <tr key={`m${i}`} className={`${stacked.row} max-md:grid-cols-[3.5rem_3.5rem_1fr_auto]`}>
+                <td className={stacked.title}>
                   <input className="input" value={it.name} onChange={(e) => update(i, { name: e.target.value })} />
                 </td>
-                <td>
+                <td data-label="Količina" className={stacked.cell}>
                   <NumberField value={it.quantity} min={0} onChange={(v) => update(i, { quantity: v })} className="text-right" />
                 </td>
-                <td>
+                <td data-label="Jed." className={stacked.cell}>
                   <input className="input" value={it.unit} onChange={(e) => update(i, { unit: e.target.value })} />
                 </td>
-                <td>
+                <td data-label="Cena" className={stacked.cell}>
                   <NumberField value={it.unitPrice} min={0} onChange={(v) => update(i, { unitPrice: v })} />
                 </td>
-                <td className="text-right tabular-nums">{money(it.quantity * it.unitPrice, currency)}</td>
-                <td>
-                  <button
-                    className="text-steel-500 hover:text-red-400"
-                    title="Ukloni"
-                    onClick={() => onChange(manual.filter((_, j) => j !== i))}
-                  >
+                <td data-label="Ukupno" className={`text-right tabular-nums max-md:self-end max-md:py-1.5 max-md:text-left ${stacked.cell}`}>
+                  {money(it.quantity * it.unitPrice, currency)}
+                </td>
+                <td className={stacked.corner}>
+                  <button className="text-steel-500 hover:text-red-400" title="Ukloni" onClick={() => onChange(manual.filter((_, j) => j !== i))}>
                     ✕
                   </button>
                 </td>

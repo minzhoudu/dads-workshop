@@ -4,6 +4,13 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { money, number, plural } from "@/lib/format";
 
+/** The end cuts of a position, e.g. "gerung 45° / 45° · unutra 920". */
+function cutLabel(p: Position): string {
+  const [a, b] = p.angles;
+  const ends = b > 0 ? `gerung ${number(a)}° / ${number(b)}°` : `gerung ${number(a)}° / ravno`;
+  return p.shortMm < p.lengthMm ? `${ends} · unutra ${number(p.shortMm)}` : ends;
+}
+
 /**
  * Cut list. Clicking a position selects its pieces on the drawing (Ctrl/Shift + click adds or removes
  * positions), and Backspace/Delete removes the selected pieces while the drawing is being edited.
@@ -84,11 +91,12 @@ export function CutList({
             <tr>
               <th className="w-12">Poz.</th>
               <th>Deo</th>
-              <th>Profil</th>
+              <th className="max-sm:hidden">Profil</th>
               <th className="text-right">Dužina</th>
               <th className="text-right">Kom</th>
-              <th className="text-right">Ukupno</th>
-              <th className="text-right">Masa</th>
+              {/* On a phone the totals stay in the heading, so the table fits without scrolling sideways. */}
+              <th className="text-right max-sm:hidden">Ukupno</th>
+              <th className="text-right max-sm:hidden">Masa</th>
             </tr>
           </thead>
           <tbody>
@@ -107,9 +115,19 @@ export function CutList({
                     {p.no}
                   </span>
                 </td>
-                <td className="text-steel-200">{p.labels.join(", ")}</td>
-                <td className="text-steel-300">{p.profile.name}</td>
-                <td className="text-right font-mono tabular-nums font-semibold">{number(p.lengthMm)} mm</td>
+                <td className="text-steel-200">
+                  {p.labels.join(", ")}
+                  <div className="text-xs text-steel-400 sm:hidden">{p.profile.name}</div>
+                </td>
+                <td className="text-steel-300 max-sm:hidden">{p.profile.name}</td>
+                <td className="text-right whitespace-nowrap">
+                  <div className="font-mono font-semibold tabular-nums">{number(p.lengthMm)} mm</div>
+                  {p.angles[0] > 0 && (
+                    <div className="text-xs text-spark-300" title="Ugao testere od pravog reza na svakom kraju; dužina gore je mera na dužoj (spoljnoj) ivici">
+                      {cutLabel(p)}
+                    </div>
+                  )}
+                </td>
                 <td className="text-right tabular-nums">
                   {selCount.has(p.no) && selCount.get(p.no)! < p.quantity ? (
                     <span title="Izabrano na crtežu / ukupno">
@@ -119,8 +137,8 @@ export function CutList({
                     p.quantity
                   )}
                 </td>
-                <td className="text-right tabular-nums text-steel-300">{number((p.lengthMm * p.quantity) / 1000, 2)} m</td>
-                <td className="text-right tabular-nums text-steel-300">{number(p.weightKg, 1)} kg</td>
+                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number((p.lengthMm * p.quantity) / 1000, 2)} m</td>
+                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(p.weightKg, 1)} kg</td>
               </tr>
             ))}
           </tbody>
@@ -138,15 +156,15 @@ export function CutList({
                 <span className="text-steel-300">
                   <b className="text-spark-300">
                     {s.barsNeeded} {plural(s.barsNeeded, "šipka", "šipke", "šipki")}
-                  </b> × {number(s.profile.stockLengthMm / 1000)} m ·{" "}
-                  {money(barCost, currency)}/šipka · iskorišćenost {number(s.utilization * 100)}%
+                  </b>{" "}
+                  × {number(s.profile.stockLengthMm / 1000)} m · {money(barCost, currency)}/šipka · iskorišćenost {number(s.utilization * 100)}%
                 </span>
               </div>
               <div className="space-y-1">
                 {s.bars.map((bar, i) => (
                   <div key={i} className="flex h-5 overflow-hidden rounded-sm bg-steel-800" title={`Šipka ${i + 1}`}>
-                    {bar.map((len, j) => {
-                      const pos = positions.find((p) => p.profile.code === s.profile.code && p.lengthMm === len);
+                    {bar.map(({ lengthMm: len, no }, j) => {
+                      const pos = positions.find((p) => p.no === no);
                       return (
                         <div
                           key={j}

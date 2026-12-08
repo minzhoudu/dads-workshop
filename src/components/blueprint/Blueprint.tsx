@@ -1,8 +1,10 @@
 import { faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
+import { resolveCuts, type MemberCut } from "@/lib/joints";
+import { outline } from "@/lib/sketch/ops";
 import { VIEWS, type Axis, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
-import { DimH, DimV } from "./dims";
+import { DimH, DimV, PAPER_DIMS, SCREEN_DIMS, type DimColors } from "./dims";
 
 const MIN_VIEW_EXTENT = 150;
 const MAX_CHAIN = 14;
@@ -13,17 +15,59 @@ interface Props {
   memberPos: number[];
   highlight?: number | null;
   onHighlight?: (pos: number | null) => void;
+  /** Black on white for printing, instead of the blue blueprint look. */
+  paper?: boolean;
 }
 
-export function Blueprint({ members, profiles, memberPos, highlight, onHighlight }: Props) {
+interface Palette {
+  figure: string;
+  caption: string;
+  captionNote: string;
+  fill: string;
+  stroke: string;
+  balloonFill: string;
+  balloonStroke: string;
+  balloonText: string;
+  dims: DimColors;
+  maxHeight: number;
+}
+
+const SCREEN: Palette = {
+  figure: "blueprint overflow-hidden rounded-lg",
+  caption: "border-sky-200/15 text-sky-100/80",
+  captionNote: "text-sky-100/50",
+  fill: "rgba(186,230,253,0.10)",
+  stroke: "#e0f2fe",
+  balloonFill: "#0c3a66",
+  balloonStroke: "#e0f2fe",
+  balloonText: "#f0f9ff",
+  dims: SCREEN_DIMS,
+  maxHeight: 560,
+};
+
+const PAPER: Palette = {
+  figure: "overflow-hidden rounded border border-gray-400 bg-white break-inside-avoid",
+  caption: "border-gray-300 text-gray-700",
+  captionNote: "text-gray-500",
+  fill: "#e5e7eb",
+  stroke: "#111827",
+  balloonFill: "#ffffff",
+  balloonStroke: "#111827",
+  balloonText: "#111827",
+  dims: PAPER_DIMS,
+  maxHeight: 330,
+};
+
+export function Blueprint({ members, profiles, memberPos, highlight, onHighlight, paper }: Props) {
   const byCode = new Map(profiles.map((p) => [p.code, p]));
+  const cuts = resolveCuts(members, byCode);
   const drawable = members
-    .map((m, i) => ({ m, pos: memberPos[i], profile: byCode.get(m.profileCode) }))
-    .filter((d): d is { m: MemberDraft; pos: number; profile: ProfileLite } => !!d.profile);
+    .map((m, i) => ({ m, pos: memberPos[i], profile: byCode.get(m.profileCode), cut: cuts[i] }))
+    .filter((d): d is Drawable => !!d.profile);
 
   if (!drawable.length) {
     return (
-      <div className="blueprint flex h-64 items-center justify-center rounded-lg text-sm text-sky-200/70">
+      <div className={`flex h-64 items-center justify-center rounded-lg text-sm ${paper ? "border border-gray-400 text-gray-500" : "blueprint text-sky-200/70"}`}>
         Projekat još nema delova za crtanje.
       </div>
     );
@@ -37,14 +81,27 @@ export function Blueprint({ members, profiles, memberPos, highlight, onHighlight
   if (!views.length) views = [VIEWS[0]];
 
   return (
-    <div className={`grid gap-4 ${views.length > 1 ? "lg:grid-cols-2" : ""}`}>
+    <div className={`grid gap-4 ${views.length > 1 ? (paper ? "grid-cols-2" : "lg:grid-cols-2") : ""}`}>
       {views.map((view) => (
-        <div key={view.key} className={extent(view.u) > 3.2 * extent(view.v) ? "lg:col-span-2" : ""}>
-          <BlueprintView view={view} drawable={drawable} highlight={highlight ?? null} onHighlight={onHighlight} />
+        <div key={view.key} className={extent(view.u) > 3.2 * extent(view.v) ? (paper ? "col-span-2" : "lg:col-span-2") : ""}>
+          <BlueprintView
+            view={view}
+            drawable={drawable}
+            highlight={highlight ?? null}
+            onHighlight={onHighlight}
+            palette={paper ? PAPER : SCREEN}
+          />
         </div>
       ))}
     </div>
   );
+}
+
+interface Drawable {
+  m: MemberDraft;
+  pos: number;
+  profile: ProfileLite;
+  cut: MemberCut;
 }
 
 interface Shape {
@@ -63,15 +120,17 @@ function BlueprintView({
   drawable,
   highlight,
   onHighlight,
+  palette: pal,
 }: {
   view: ViewDef;
-  drawable: { m: MemberDraft; pos: number; profile: ProfileLite }[];
+  drawable: Drawable[];
   highlight: number | null;
   onHighlight?: (pos: number | null) => void;
+  palette: Palette;
 }) {
   const project = (p: [number, number, number]): [number, number] => [p[view.u], view.flipV ? -p[view.v] : p[view.v]];
 
-  const shapes: Shape[] = drawable.map(({ m, pos, profile }) => {
+  const shapes: Shape[] = drawable.map(({ m, pos, profile, cut }) => {
     const t = faceSize(profile);
     const round = profile.kind === "round_tube" || profile.kind === "round_bar";
     const a = project(m.a);
@@ -98,23 +157,8 @@ function BlueprintView({
         ],
       };
     }
-    const nx = (-dy / len2d) * (t / 2);
-    const ny = (dx / len2d) * (t / 2);
     const dir = Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
-    return {
-      pos,
-      depth,
-      round: false,
-      center,
-      len2d,
-      dir,
-      points: [
-        [a[0] + nx, a[1] + ny],
-        [b[0] + nx, b[1] + ny],
-        [b[0] - nx, b[1] - ny],
-        [a[0] - nx, a[1] - ny],
-      ],
-    };
+    return { pos, depth, round: false, center, len2d, dir, points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
@@ -146,18 +190,18 @@ function BlueprintView({
   }
 
   return (
-    <figure className="blueprint overflow-hidden rounded-lg">
-      <figcaption className="flex items-center justify-between border-b border-sky-200/15 px-3 py-1.5 text-xs uppercase tracking-widest text-sky-100/80">
+    <figure className={pal.figure}>
+      <figcaption className={`flex items-center justify-between border-b px-3 py-1.5 text-xs uppercase tracking-widest ${pal.caption}`}>
         <span>{view.title}</span>
-        <span className="text-sky-100/50">mere u mm</span>
+        <span className={pal.captionNote}>mere u mm</span>
       </figcaption>
-      <svg viewBox={vb.join(" ")} className="block h-auto w-full" style={{ maxHeight: 560 }}>
+      <svg viewBox={vb.join(" ")} className="block h-auto w-full" style={{ maxHeight: pal.maxHeight }}>
         <g>
           {shapes.map((s, i) => {
             const active = highlight === s.pos;
             const common = {
-              fill: active ? "rgba(255,138,61,0.55)" : "rgba(186,230,253,0.10)",
-              stroke: active ? "#ff8a3d" : "#e0f2fe",
+              fill: active ? "rgba(255,138,61,0.55)" : pal.fill,
+              stroke: active ? "#ff8a3d" : pal.stroke,
               strokeWidth: active ? 2 : 1,
               vectorEffect: "non-scaling-stroke" as const,
               onMouseEnter: onHighlight ? () => onHighlight(s.pos) : undefined,
@@ -172,15 +216,15 @@ function BlueprintView({
           })}
         </g>
 
-        <DimH x1={minX} x2={maxX} y={maxY + gap} fs={fs} label={number(w)} />
-        <DimV y1={minY} y2={maxY} x={minX - gap} fs={fs} label={number(h)} />
+        <DimH x1={minX} x2={maxX} y={maxY + gap} fs={fs} label={number(w)} colors={pal.dims} />
+        <DimV y1={minY} y2={maxY} x={minX - gap} fs={fs} label={number(h)} colors={pal.dims} />
         {showChainU &&
           chainU.slice(1).map((x, i) => (
-            <DimH key={`cu${i}`} x1={chainU[i]} x2={x} y={minY - gap} fs={fs * 0.8} label={number(x - chainU[i])} light />
+            <DimH key={`cu${i}`} x1={chainU[i]} x2={x} y={minY - gap} fs={fs * 0.8} label={number(x - chainU[i])} light colors={pal.dims} />
           ))}
         {showChainV &&
           chainV.slice(1).map((y, i) => (
-            <DimV key={`cv${i}`} y1={chainV[i]} y2={y} x={maxX + gap} fs={fs * 0.8} label={number(y - chainV[i])} light />
+            <DimV key={`cv${i}`} y1={chainV[i]} y2={y} x={maxX + gap} fs={fs * 0.8} label={number(y - chainV[i])} light colors={pal.dims} />
           ))}
 
         {[...balloons.values()].map((s) => (
@@ -193,8 +237,8 @@ function BlueprintView({
               cx={s.center[0]}
               cy={s.center[1]}
               r={fs * 0.85}
-              fill={highlight === s.pos ? "#ff8a3d" : "#0c3a66"}
-              stroke="#e0f2fe"
+              fill={highlight === s.pos ? "#ff8a3d" : pal.balloonFill}
+              stroke={pal.balloonStroke}
               strokeWidth={1}
               vectorEffect="non-scaling-stroke"
             />
@@ -202,7 +246,7 @@ function BlueprintView({
               x={s.center[0]}
               y={s.center[1]}
               fontSize={fs}
-              fill="#f0f9ff"
+              fill={pal.balloonText}
               textAnchor="middle"
               dominantBaseline="central"
               fontWeight={600}

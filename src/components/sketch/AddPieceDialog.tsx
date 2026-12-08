@@ -5,7 +5,7 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
-import { AXIS_NAMES, pointAt, round1, roundVec, type P2, type ViewDef } from "@/lib/sketch/views";
+import { AXIS_ARROWS, formatPoint, pointAt, round1, roundVec, type P2, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 
 const ANGLES: [number, string][] = [
@@ -79,7 +79,7 @@ export function AddPieceDialog({
     });
   };
 
-  const fmt = (p: Vec3) => p.map((v, k) => `${AXIS_NAMES[k]} ${number(round1(v))}`).join(" · ");
+  const fmt = (p: Vec3) => formatPoint(p, (v) => number(round1(v)));
 
   return (
     <div
@@ -127,10 +127,10 @@ export function AddPieceDialog({
         </div>
 
         <div className="mt-3">
-          <div className="label">Kraj A (početak), mm</div>
+          <div className="label">Početak šipke (A), mm: ↔ desno · ↕ gore · ⤢ dubina</div>
           <div className="grid grid-cols-3 gap-2">
             {[0, 1, 2].map((axis) => (
-              <NumberField key={axis} value={a[axis]} unit={AXIS_NAMES[axis]} onChange={(v) => setCoord("a", axis, v)} />
+              <NumberField key={axis} value={a[axis]} unit={AXIS_ARROWS[axis]} onChange={(v) => setCoord("a", axis, v)} />
             ))}
           </div>
         </div>
@@ -160,10 +160,10 @@ export function AddPieceDialog({
           </div>
         ) : (
           <div className="mt-3">
-            <div className="label">Kraj B (kraj), mm</div>
+            <div className="label">Kraj šipke (B), mm: ↔ desno · ↕ gore · ⤢ dubina</div>
             <div className="grid grid-cols-3 gap-2">
               {[0, 1, 2].map((axis) => (
-                <NumberField key={axis} value={b[axis]} unit={AXIS_NAMES[axis]} onChange={(v) => setCoord("b", axis, v)} />
+                <NumberField key={axis} value={b[axis]} unit={AXIS_ARROWS[axis]} onChange={(v) => setCoord("b", axis, v)} />
               ))}
             </div>
           </div>

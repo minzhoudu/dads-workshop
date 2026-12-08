@@ -21,7 +21,17 @@ export const VIEWS: ViewDef[] = [
   { key: "side", title: "Bočni izgled", short: "Sa strane", u: 2, v: 1, depth: 0, flipV: true },
 ];
 
-export const AXIS_NAMES = ["X", "Y", "Z"] as const;
+/**
+ * How the three model axes are shown to the user: X runs left–right (width), Y up (height), Z front–back (depth).
+ * Arrows label a point's three measures; words name the direction a view looks along.
+ */
+export const AXIS_ARROWS = ["↔", "↕", "⤢"] as const;
+export const AXIS_DIMS = ["širina", "visina", "dubina"] as const;
+
+/** A point as "↔ 0 · ↕ 1000 · ⤢ 0" (mm right, up and front–back from the model's zero point). */
+export function formatPoint(p: Vec3, fmt: (v: number) => string): string {
+  return p.map((v, k) => `${AXIS_ARROWS[k]} ${fmt(v)}`).join(" · ");
+}
 
 export function getView(key: ViewKey): ViewDef {
   return VIEWS.find((v) => v.key === key) ?? VIEWS[0];

@@ -33,7 +33,7 @@ export function NumberField({
       <input
         type="text"
         inputMode="decimal"
-        className={`input pr-10 tabular-nums ${valid ? "" : "border-red-600 focus:border-red-500"}`}
+        className={`input tabular-nums ${unit ? "pr-10" : ""} ${valid ? "" : "border-red-600 focus:border-red-500"}`}
         value={text}
         onChange={(e) => {
           const t = e.target.value;
