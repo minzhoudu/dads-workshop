@@ -1,23 +1,8 @@
 import { faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
+import { VIEWS, type Axis, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
-
-type Axis = 0 | 1 | 2;
-
-interface ViewDef {
-  key: string;
-  title: string;
-  u: Axis;
-  v: Axis;
-  depth: Axis;
-  flipV: boolean;
-}
-
-const VIEWS: ViewDef[] = [
-  { key: "front", title: "Izgled spreda", u: 0, v: 1, depth: 2, flipV: true },
-  { key: "top", title: "Pogled odozgo", u: 0, v: 2, depth: 1, flipV: false },
-  { key: "side", title: "Bočni izgled", u: 2, v: 1, depth: 0, flipV: true },
-];
+import { DimH, DimV } from "./dims";
 
 const MIN_VIEW_EXTENT = 150;
 const MAX_CHAIN = 14;
@@ -234,57 +219,4 @@ function BlueprintView({
 function uniqueSorted(values: number[]): number[] {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted.filter((v, i) => i === 0 || v - sorted[i - 1] > 0.5);
-}
-
-const DIM = "#7dd3fc";
-const DIM_LIGHT = "rgba(125,211,252,0.65)";
-
-function Tick({ x, y, size }: { x: number; y: number; size: number }) {
-  return (
-    <line
-      x1={x - size}
-      y1={y + size}
-      x2={x + size}
-      y2={y - size}
-      stroke={DIM}
-      strokeWidth={1.4}
-      vectorEffect="non-scaling-stroke"
-    />
-  );
-}
-
-function DimH({ x1, x2, y, fs, label, light }: { x1: number; x2: number; y: number; fs: number; label: string; light?: boolean }) {
-  const color = light ? DIM_LIGHT : DIM;
-  const fits = Math.abs(x2 - x1) > fs * label.length * 0.55;
-  return (
-    <g>
-      <line x1={x1} y1={y} x2={x2} y2={y} stroke={color} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-      <Tick x={x1} y={y} size={fs * 0.3} />
-      <Tick x={x2} y={y} size={fs * 0.3} />
-      {fits && (
-        <text x={(x1 + x2) / 2} y={y - fs * 0.35} fontSize={fs} fill={color} textAnchor="middle">
-          {label}
-        </text>
-      )}
-    </g>
-  );
-}
-
-function DimV({ y1, y2, x, fs, label, light }: { y1: number; y2: number; x: number; fs: number; label: string; light?: boolean }) {
-  const color = light ? DIM_LIGHT : DIM;
-  const cy = (y1 + y2) / 2;
-  const tx = light ? x + fs * 1.05 : x - fs * 0.35;
-  const fits = Math.abs(y2 - y1) > fs * label.length * 0.55;
-  return (
-    <g>
-      <line x1={x} y1={y1} x2={x} y2={y2} stroke={color} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-      <Tick x={x} y={y1} size={fs * 0.3} />
-      <Tick x={x} y={y2} size={fs * 0.3} />
-      {fits && (
-        <text x={tx} y={cy} fontSize={fs} fill={color} textAnchor="middle" transform={`rotate(-90 ${tx} ${cy})`}>
-          {label}
-        </text>
-      )}
-    </g>
-  );
 }

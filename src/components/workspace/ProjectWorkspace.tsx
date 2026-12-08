@@ -1,15 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { deleteProject, saveProject, type SavePayload } from "@/app/actions";
 import { Blueprint } from "@/components/blueprint/Blueprint";
+import { SketchEditor } from "@/components/sketch/SketchEditor";
 import { buildPositions, planStock } from "@/lib/cutlist";
 import { statusLabels } from "@/lib/format";
 import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generators";
 import { generatedItems } from "@/lib/materialize";
 import { computePrice, type SteelPricing } from "@/lib/pricing";
 import type { CatalogItemLite, ItemDraft, MemberDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
+import { useHistory } from "@/lib/useHistory";
 import { CutList } from "./CutList";
 import { ItemsEditor } from "./ItemsEditor";
 import { MembersEditor } from "./MembersEditor";
@@ -37,6 +39,14 @@ export interface WorkspaceProject {
 
 type EditableStatus = SavePayload["status"];
 
+/** State before "Uredi crtež", restored by "Otkaži". */
+interface EditSnapshot {
+  generator: string;
+  members: MemberDraft[];
+  manualItems: ItemDraft[];
+  dirty: boolean;
+}
+
 export function ProjectWorkspace({
   project,
   profiles,
@@ -53,7 +63,11 @@ export function ProjectWorkspace({
   const [generator, setGenerator] = useState(project.generator);
   const gen = getGenerator(generator);
   const [params, setParams] = useState<Params>(() => (gen ? withDefaults(gen, project.params) : {}));
-  const [customMembers, setCustomMembers] = useState<MemberDraft[]>(project.members);
+  const history = useHistory<MemberDraft[]>(project.members);
+  const customMembers = history.value;
+  const [editing, setEditing] = useState<EditSnapshot | null>(null);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [sketchTab, setSketchTab] = useState<"editor" | "drawing">("editor");
   const [manualItems, setManualItems] = useState<ItemDraft[]>(project.items.filter((i) => !i.generated));
   const [name, setName] = useState(project.name);
   const [customerName, setCustomerName] = useState(project.customerName);
@@ -110,7 +124,55 @@ export function ProjectWorkspace({
     ...effective,
   });
 
-  function save(asNew: boolean) {
+  // Warn before closing or reloading the page in the middle of editing, so changes are not lost by accident.
+  useEffect(() => {
+    if (!editing && !dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [editing, dirty]);
+
+  const markDirty = () => {
+    setDirty(true);
+    setSaved(false);
+  };
+  const setMembers = (members: MemberDraft[], mergeKey?: string) => {
+    history.set(members, mergeKey);
+    markDirty();
+  };
+
+  function startEditing() {
+    const snapshot: EditSnapshot = { generator, members: customMembers, manualItems, dirty };
+    if (generator !== CUSTOM) {
+      const ok = window.confirm(
+        "Za slobodno uređivanje crteža projekat se pretvara u ručni: svaki deo postaje nezavisan, a mere iz forme „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži u editoru, sve se vraća kako je bilo. Nastaviti?",
+      );
+      if (!ok) return;
+      history.reset(generated.members);
+      setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
+      setGenerator(CUSTOM);
+    } else {
+      history.reset(customMembers);
+    }
+    setEditing(snapshot);
+    setSketchTab("editor");
+  }
+
+  function cancelEditing() {
+    if (!editing) return;
+    setGenerator(editing.generator);
+    history.reset(editing.members);
+    setManualItems(editing.manualItems);
+    setDirty(editing.dirty);
+    setSelected([]);
+    setEditing(null);
+  }
+
+  function finishEditing() {
+    save(isTemplate, () => setEditing(null));
+  }
+
+  function save(asNew: boolean, onSaved?: () => void) {
     setError(null);
     const payload: SavePayload = {
       id: project.id,
@@ -143,12 +205,13 @@ export function ProjectWorkspace({
       }
       setDirty(false);
       setSaved(true);
+      onSaved?.();
       if (res.id !== project.id) router.push(`/projekti/${res.id}`);
     });
   }
 
   function convertToCustom() {
-    setCustomMembers(generated.members);
+    history.reset(generated.members);
     setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
     setGenerator(CUSTOM);
     setDirty(true);
@@ -178,16 +241,17 @@ export function ProjectWorkspace({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
+          {editing && <span className="text-xs text-spark-300">Završi uređivanje crteža (Sačuvaj ili Otkaži)</span>}
           {isTemplate ? (
-            <button className="btn btn-primary" disabled={pending} onClick={() => save(true)}>
+            <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
               {pending ? "Čuvam…" : "Sačuvaj kao moj projekat"}
             </button>
           ) : (
             <>
-              <button className="btn btn-ghost" disabled={pending} onClick={() => save(true)}>
+              <button className="btn btn-ghost" disabled={pending || !!editing} onClick={() => save(true)}>
                 Napravi kopiju
               </button>
-              <button className="btn btn-primary" disabled={pending || !dirty} onClick={() => save(false)}>
+              <button className="btn btn-primary" disabled={pending || !dirty || !!editing} onClick={() => save(false)}>
                 {pending ? "Čuvam…" : "Sačuvaj"}
               </button>
             </>
@@ -270,19 +334,74 @@ export function ProjectWorkspace({
             <div className="rounded-lg border border-red-800 bg-red-950/40 p-4 text-sm text-red-300">{generated.error}</div>
           ) : (
             <section>
-              <h2 className="card-title">Skica (blueprint)</h2>
-              <Blueprint
-                members={generated.members}
-                profiles={profiles}
-                memberPos={memberPos}
-                highlight={highlight}
-                onHighlight={setHighlight}
-              />
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">Skica (blueprint)</h2>
+                <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
+                  {(
+                    [
+                      ["editor", "Interaktivni crtež"],
+                      ["drawing", "Crtež sa merama"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      className={`px-3 py-1.5 text-xs font-semibold ${sketchTab === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
+                      onClick={() => setSketchTab(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {sketchTab === "editor" ? (
+                <SketchEditor
+                  members={generated.members}
+                  profiles={profiles}
+                  memberPos={memberPos}
+                  highlight={highlight}
+                  onHighlight={setHighlight}
+                  selected={selected}
+                  onSelect={setSelected}
+                  editing={!!editing}
+                  onChange={setMembers}
+                  onUndo={() => {
+                    history.undo();
+                    markDirty();
+                  }}
+                  onRedo={() => {
+                    history.redo();
+                    markDirty();
+                  }}
+                  canUndo={history.canUndo}
+                  canRedo={history.canRedo}
+                  onStartEdit={startEditing}
+                  onSave={finishEditing}
+                  onCancel={cancelEditing}
+                  saving={pending}
+                  saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Sačuvaj"}
+                  editHint={generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined}
+                />
+              ) : (
+                <Blueprint
+                  members={generated.members}
+                  profiles={profiles}
+                  memberPos={memberPos}
+                  highlight={highlight}
+                  onHighlight={setHighlight}
+                />
+              )}
             </section>
           )}
 
           {generator === CUSTOM && (
-            <MembersEditor members={customMembers} profiles={profiles} onChange={touch(setCustomMembers)} />
+            <MembersEditor
+              members={customMembers}
+              profiles={profiles}
+              onChange={setMembers}
+              readOnly={!editing}
+              selected={selected}
+              onSelect={setSelected}
+            />
           )}
 
           <CutList positions={positions} stock={stock} highlight={highlight} onHighlight={setHighlight} currency={settings.currency} />

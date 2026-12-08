@@ -18,17 +18,24 @@ export function ProfileSelect({
   value,
   onChange,
   className = "input",
+  placeholder,
 }: {
   profiles: ProfileLite[];
   value: string;
   onChange: (code: string) => void;
   className?: string;
+  placeholder?: string;
 }) {
   const groups = new Map<ProfileKind, ProfileLite[]>();
   for (const p of profiles) groups.set(p.kind, [...(groups.get(p.kind) ?? []), p]);
 
   return (
-    <select className={className} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select className={className} value={value} onChange={(e) => e.target.value && onChange(e.target.value)}>
+      {placeholder && (
+        <option value="" disabled>
+          {placeholder}
+        </option>
+      )}
       {[...groups.entries()].map(([kind, list]) => (
         <optgroup key={kind} label={KIND_LABELS[kind]}>
           {list.map((p) => (
