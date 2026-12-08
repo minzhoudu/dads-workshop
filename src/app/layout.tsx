@@ -37,6 +37,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/novi" className="hover:text-spark-400">
                 Novi projekat
               </Link>
+              <Link href="/cenovnik" className="hover:text-spark-400">
+                Cenovnik
+              </Link>
             </nav>
           </div>
         </header>

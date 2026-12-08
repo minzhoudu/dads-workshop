@@ -24,6 +24,19 @@ export const profileKind = pgEnum("profile_kind", [
   "u_channel",
 ]);
 
+/** Where a price list entry's current price came from. */
+export const priceSource = pgEnum("price_source", ["estimate", "manual", "shop"]);
+
+/** Columns shared by every price list entry: provenance, shop link and lock. */
+const priceTracking = () => ({
+  priceSource: priceSource("price_source").notNull().default("estimate"),
+  priceUpdatedAt: timestamp("price_updated_at", { withTimezone: true }),
+  /** Product page in an online shop; "Povuci cene" reads the price from it. */
+  sourceUrl: text("source_url"),
+  /** Locked prices are never changed by "Povuci cene". */
+  priceLocked: boolean("price_locked").notNull().default(false),
+});
+
 export const projectStatus = pgEnum("project_status", [
   "template",
   "draft",
@@ -44,6 +57,7 @@ export const profiles = pgTable("profiles", {
   weightKgPerM: num("weight_kg_per_m").notNull(),
   pricePerKg: num("price_per_kg").notNull(),
   stockLengthMm: integer("stock_length_mm").notNull().default(6000),
+  ...priceTracking(),
 });
 
 /** Non-linear materials and hardware: hinges, wheels, axles, paint, sheets... */
@@ -54,6 +68,7 @@ export const catalogItems = pgTable("catalog_items", {
   category: text("category").notNull(),
   unit: text("unit").notNull(),
   unitPrice: num("unit_price").notNull(),
+  ...priceTracking(),
 });
 
 export const projects = pgTable("projects", {

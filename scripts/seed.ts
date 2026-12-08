@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
 import { catalogItems, profiles, projects, settings } from "@/db/schema";
@@ -10,6 +10,22 @@ async function main() {
   await db.insert(profiles).values(profileSeeds).onConflictDoNothing({ target: profiles.code });
   await db.insert(catalogItems).values(catalogSeeds).onConflictDoNothing({ target: catalogItems.code });
   await db.insert(settings).values({ id: 1, ...settingsSeed }).onConflictDoNothing({ target: settings.id });
+
+  // Rows seeded before price tracking existed get their shop link, without touching the price;
+  // a price still equal to the seeded shop price is marked as coming from the shop.
+  for (const p of profileSeeds) {
+    if (!p.sourceUrl) continue;
+    await db
+      .update(profiles)
+      .set({ sourceUrl: p.sourceUrl })
+      .where(and(eq(profiles.code, p.code), isNull(profiles.sourceUrl)));
+    if (p.priceSource === "shop") {
+      await db
+        .update(profiles)
+        .set({ priceSource: "shop", priceUpdatedAt: p.priceUpdatedAt })
+        .where(and(eq(profiles.code, p.code), isNull(profiles.priceUpdatedAt), eq(profiles.pricePerKg, p.pricePerKg)));
+    }
+  }
 
   const { profiles: profileList, catalog } = await loadCatalog();
 

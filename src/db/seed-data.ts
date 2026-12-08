@@ -9,7 +9,16 @@ interface ProfileSeed {
   thicknessMm: number;
   weightKgPerM: number;
   pricePerKg: number;
+  sourceUrl?: string;
+  priceSource?: "estimate" | "shop";
+  priceUpdatedAt?: Date;
 }
+
+const SHOP = "https://www.celiksoko.rs/product/";
+/** When the shop prices below were read. */
+const SHOP_PRICES_DATE = new Date("2026-12-01T00:00:00Z");
+/** "1.8" → "18", as in the shop's product slugs. */
+const slugNum = (v: number) => String(v).replace(".", "");
 
 /** Bar weight and price per 6 m bar, from the Čelik Soko web shop (celiksoko.rs), Dec 2026. */
 const shopBars: [ProfileKind, number, number, number, number, number][] = [
@@ -50,16 +59,20 @@ export const profileSeeds: ProfileSeed[] = [
     thicknessMm: t,
     weightKgPerM: r3(kg / 6),
     pricePerKg: r3(price / kg),
+    sourceUrl: `${SHOP}${kind === "square_tube" ? "kvadratni" : "pravokutni"}-profil-${w}-x-${h}-mm-${slugNum(t)}-mm-6-m`,
+    priceSource: "shop" as const,
+    priceUpdatedAt: SHOP_PRICES_DATE,
   })),
-  // Not listed by the shop: theoretical weights (steel 7,85 kg/dm³) at ~150 din/kg.
+  // Theoretical weights (steel 7,85 kg/dm³) at an estimated ~150 din/kg. The shop sells the
+  // flat and square bars, so "Povuci cene" replaces those estimates with real prices.
   { code: "OC-42.4x2", name: "Okrugla cev Ø42,4×2", kind: "round_tube", widthMm: 42.4, heightMm: 42.4, thicknessMm: 2, weightKgPerM: 1.993, pricePerKg: 150 },
   { code: "OC-33.7x2", name: "Okrugla cev Ø33,7×2", kind: "round_tube", widthMm: 33.7, heightMm: 33.7, thicknessMm: 2, weightKgPerM: 1.563, pricePerKg: 150 },
   { code: "L-40x40x4", name: "Ugaonik L 40×40×4", kind: "angle", widthMm: 40, heightMm: 40, thicknessMm: 4, weightKgPerM: 2.42, pricePerKg: 150 },
   { code: "L-50x50x5", name: "Ugaonik L 50×50×5", kind: "angle", widthMm: 50, heightMm: 50, thicknessMm: 5, weightKgPerM: 3.77, pricePerKg: 150 },
-  { code: "PL-30x5", name: "Pljosnato gvožđe 30×5", kind: "flat_bar", widthMm: 30, heightMm: 5, thicknessMm: 5, weightKgPerM: 1.178, pricePerKg: 150 },
-  { code: "PL-40x5", name: "Pljosnato gvožđe 40×5", kind: "flat_bar", widthMm: 40, heightMm: 5, thicknessMm: 5, weightKgPerM: 1.57, pricePerKg: 150 },
+  { code: "PL-30x5", name: "Pljosnato gvožđe 30×5", kind: "flat_bar", widthMm: 30, heightMm: 5, thicknessMm: 5, weightKgPerM: 1.178, pricePerKg: 150, sourceUrl: `${SHOP}flah-pljosnati-elik-30x5mm-6-m` },
+  { code: "PL-40x5", name: "Pljosnato gvožđe 40×5", kind: "flat_bar", widthMm: 40, heightMm: 5, thicknessMm: 5, weightKgPerM: 1.57, pricePerKg: 150, sourceUrl: `${SHOP}flah-pljosnati-elik-40x5mm-6-m` },
   { code: "OK-12", name: "Okruglo gvožđe Ø12", kind: "round_bar", widthMm: 12, heightMm: 12, thicknessMm: 12, weightKgPerM: 0.888, pricePerKg: 150 },
-  { code: "KVS-12", name: "Kvadratno gvožđe 12×12", kind: "square_bar", widthMm: 12, heightMm: 12, thicknessMm: 12, weightKgPerM: 1.13, pricePerKg: 150 },
+  { code: "KVS-12", name: "Kvadratno gvožđe 12×12", kind: "square_bar", widthMm: 12, heightMm: 12, thicknessMm: 12, weightKgPerM: 1.13, pricePerKg: 150, sourceUrl: `${SHOP}firiket-kvadratni-elik-12x12mm-6-m` },
 ];
 
 /** Approximate retail prices in RSD; meant to be adjusted in the catalog. */

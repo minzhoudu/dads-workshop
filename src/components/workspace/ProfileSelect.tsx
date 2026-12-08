@@ -1,17 +1,7 @@
 "use client";
 
+import { KIND_LABELS } from "@/lib/format";
 import type { ProfileKind, ProfileLite } from "@/lib/types";
-
-const KIND_LABELS: Record<ProfileKind, string> = {
-  square_tube: "Kvadratne cevi",
-  rect_tube: "Pravougaone cevi",
-  round_tube: "Okrugle cevi",
-  angle: "Ugaonici",
-  flat_bar: "Pljosnato gvožđe",
-  round_bar: "Okruglo gvožđe",
-  square_bar: "Kvadratno gvožđe",
-  u_channel: "U profili",
-};
 
 export function ProfileSelect({
   profiles,
