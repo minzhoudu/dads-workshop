@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-steel-950: #0e1215;
+  --color-steel-900: #14191d;
+  --color-steel-850: #192026;
+  --color-steel-800: #1e262d;
+  --color-steel-700: #29333b;
+  --color-steel-600: #36424b;
+  --color-steel-500: #4f5d67;
+  --color-steel-400: #75838d;
+  --color-steel-300: #9aa7b0;
+  --color-steel-200: #c6d0d6;
+  --color-steel-100: #e3e8eb;
+  --color-spark-300: #ffb27d;
+  --color-spark-400: #ff8a3d;
+  --color-spark-500: #ff6a1a;
+  --color-spark-600: #d9530d;
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background:
+    radial-gradient(1200px 500px at 10% -10%, rgba(255, 106, 26, 0.07), transparent 60%),
+    var(--color-steel-950);
+  color: var(--color-steel-100);
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-steel-700 bg-steel-900/80 p-5;
+  }
+  .card-title {
+    @apply mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-spark-400;
+  }
+  .label {
+    @apply mb-1 block text-xs text-steel-300;
+  }
+  .input {
+    @apply w-full rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-sm text-steel-100 outline-none transition-colors placeholder:text-steel-500 focus:border-spark-500 disabled:opacity-60;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-spark-500 text-steel-950 hover:bg-spark-400;
+  }
+  .btn-ghost {
+    @apply border border-steel-600 bg-steel-800 text-steel-100 hover:border-steel-400;
+  }
+  .btn-danger {
+    @apply border border-red-900/70 bg-red-950/40 text-red-300 hover:bg-red-900/40;
+  }
+  .table-base {
+    @apply w-full text-left text-sm;
+  }
+  .table-base th {
+    @apply border-b border-steel-700 px-2 py-2 text-xs font-medium uppercase tracking-wide text-steel-400;
+  }
+  .table-base td {
+    @apply border-b border-steel-800 px-2 py-1.5 align-middle;
+  }
+  .blueprint {
+    background-color: #0c3a66;
+    background-image:
+      linear-gradient(rgba(186, 230, 253, 0.09) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(186, 230, 253, 0.09) 1px, transparent 1px),
+      linear-gradient(rgba(186, 230, 253, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(186, 230, 253, 0.04) 1px, transparent 1px);
+    background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px;
+    font-family: var(--font-geist-mono), monospace;
+  }
+}

@@ -1,0 +1,105 @@
+import { memberLength } from "../geometry";
+import type { MemberDraft, Params, ProfileLite, Vec3 } from "../types";
+import type { GeneratedItem, GeneratorContext, ParamField } from "./types";
+
+export function bar(
+  group: string,
+  label: string,
+  profileCode: string,
+  a: Vec3,
+  b: Vec3,
+): MemberDraft {
+  return { group, label, profileCode, a, b };
+}
+
+export function num(params: Params, key: string): number {
+  const v = Number(params[key]);
+  if (!Number.isFinite(v)) throw new Error(`Parametar "${key}" nije broj`);
+  return v;
+}
+
+export function str(params: Params, key: string): string {
+  return String(params[key]);
+}
+
+export function bool(params: Params, key: string): boolean {
+  return params[key] === true || params[key] === "true";
+}
+
+/**
+ * Spreads bars of width `barW` evenly across a clear opening so no gap exceeds `maxGap`.
+ * Returns bar center offsets measured from the start of the opening.
+ */
+export function spread(clear: number, barW: number, maxGap: number) {
+  if (clear <= maxGap) return { count: 0, gap: clear, centers: [] as number[] };
+  const count = Math.max(0, Math.ceil((clear - maxGap) / (barW + maxGap)));
+  const gap = (clear - count * barW) / (count + 1);
+  const centers = Array.from({ length: count }, (_, i) => gap * (i + 1) + barW * i + barW / 2);
+  return { count, gap, centers };
+}
+
+/** Evenly spaced post centers from `start` to `end` with spacing no larger than `maxSpan`. */
+export function posts(start: number, end: number, maxSpan: number): number[] {
+  const spans = Math.max(1, Math.ceil((end - start) / maxSpan));
+  return Array.from({ length: spans + 1 }, (_, i) => start + ((end - start) * i) / spans);
+}
+
+/**
+ * Rough fabrication time: setup, 30 min per distinct cut (measuring, jig) and
+ * ~9 min per piece (cut, deburr, fit, weld both ends), since identical pieces are cut in batches.
+ */
+export function estimateLabor(members: MemberDraft[], extraHours = 0): number {
+  const distinct = new Set(members.map((m) => `${m.profileCode}|${memberLength(m)}`)).size;
+  const hours = 1 + distinct * 0.5 + members.length * 0.15 + extraHours;
+  return Math.round(hours * 2) / 2;
+}
+
+/** Surface area of all members in m² (outer perimeter × length). */
+export function surfaceArea(members: MemberDraft[], ctx: GeneratorContext): number {
+  return members.reduce((sum, m) => {
+    const p = ctx.profile(m.profileCode);
+    const perimeter = perimeterMm(p);
+    return sum + (memberLength(m) / 1000) * (perimeter / 1000);
+  }, 0);
+}
+
+function perimeterMm(p: ProfileLite): number {
+  switch (p.kind) {
+    case "round_tube":
+    case "round_bar":
+      return Math.PI * p.widthMm;
+    case "angle":
+      return 2 * (p.widthMm + p.heightMm);
+    case "flat_bar":
+      return 2 * (p.widthMm + p.thicknessMm);
+    default:
+      return 2 * (p.widthMm + p.heightMm);
+  }
+}
+
+/** Primer (1 coat, ~10 m²/L) and topcoat (2 coats, ~5 m²/L) in 0.75 L cans. */
+export function paintItems(areaM2: number): GeneratedItem[] {
+  if (areaM2 <= 0) return [];
+  const primerCans = Math.ceil(areaM2 / 10 / 0.75);
+  const paintCans = Math.ceil(areaM2 / 5 / 0.75);
+  return [
+    { catalogCode: "PRIMER_075", quantity: primerCans },
+    { catalogCode: "FARBA_075", quantity: paintCans },
+    { catalogCode: "RAZREDJIVAC_1L", quantity: Math.ceil((primerCans + paintCans) / 4) },
+  ];
+}
+
+export const paintField: ParamField = {
+  key: "paint",
+  label: "Farbanje (osnovna + završna boja)",
+  type: "boolean",
+  default: true,
+};
+
+export function defaultsOf(fields: ParamField[]): Params {
+  return Object.fromEntries(fields.map((f) => [f.key, f.default]));
+}
+
+export function fmtMm(v: number): string {
+  return `${Math.round(v)} mm`;
+}

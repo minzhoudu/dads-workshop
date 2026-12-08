@@ -1,0 +1,167 @@
+"use client";
+
+import { useState } from "react";
+import type { Position } from "@/lib/cutlist";
+import { money, number } from "@/lib/format";
+import type { PriceBreakdown, SteelPricing } from "@/lib/pricing";
+import type { ItemDraft, SettingsLite } from "@/lib/types";
+import { NumberField } from "./NumberField";
+
+interface Props {
+  price: PriceBreakdown;
+  currency: string;
+  laborHours: number;
+  laborEstimate: number | null;
+  onLaborHours: (v: number) => void;
+  laborRate: number | null;
+  overheadPct: number | null;
+  markupPct: number | null;
+  defaults: SettingsLite;
+  onLaborRate: (v: number | null) => void;
+  onOverheadPct: (v: number | null) => void;
+  onMarkupPct: (v: number | null) => void;
+  extraFee: number;
+  onExtraFee: (v: number) => void;
+  steelPricing: SteelPricing;
+  onSteelPricing: (v: SteelPricing) => void;
+  quoteTitle: string;
+  positions: Position[];
+  items: ItemDraft[];
+}
+
+export function PricePanel(props: Props) {
+  const { price, currency: cur } = props;
+  const [copied, setCopied] = useState(false);
+  const rate = props.laborRate ?? props.defaults.laborRate;
+  const overhead = props.overheadPct ?? props.defaults.overheadPct;
+  const markup = props.markupPct ?? props.defaults.markupPct;
+
+  async function copyQuote() {
+    const lines = [
+      `PONUDA – ${props.quoteTitle}`,
+      new Date().toLocaleDateString("sr-Latn-RS"),
+      "",
+      `Čelik (${number(price.steelWeightKg, 1)} kg): ${money(price.steel, cur)}`,
+      ...props.items.map((i) => `  ${i.name}: ${number(i.quantity)} ${i.unit} × ${money(i.unitPrice, cur)} = ${money(i.quantity * i.unitPrice, cur)}`),
+      `Materijal ukupno: ${money(price.materials, cur)}`,
+      `Rad: ${number(props.laborHours, 1)} h × ${money(rate, cur)} = ${money(price.labor, cur)}`,
+      `Režijski troškovi (${number(overhead, 1)}%): ${money(price.overhead, cur)}`,
+      ...(props.extraFee ? [`Dostava / montaža: ${money(props.extraFee, cur)}`] : []),
+      `Marža (${number(markup, 1)}%): ${money(price.markup, cur)}`,
+      "",
+      `UKUPNO: ${money(price.total, cur)}`,
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2 className="card-title">Cena</h2>
+
+      <div className="mb-4 rounded-lg bg-steel-850 p-4 text-center">
+        <div className="text-xs uppercase tracking-widest text-steel-400">Ukupno za kupca</div>
+        <div className="mt-1 text-3xl font-bold text-spark-400 tabular-nums">{money(price.total, cur)}</div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="label">Sati rada</label>
+          <NumberField value={props.laborHours} min={0} max={2000} unit="h" onChange={props.onLaborHours} />
+          {props.laborEstimate !== null && props.laborEstimate !== props.laborHours && (
+            <button className="mt-1 text-[11px] text-spark-300 underline" onClick={() => props.onLaborHours(props.laborEstimate!)}>
+              Procena: {number(props.laborEstimate, 1)} h
+            </button>
+          )}
+        </div>
+        <Override label="Cena sata" unit="din" value={rate} isDefault={props.laborRate === null} onChange={props.onLaborRate} />
+        <Override label="Režija" unit="%" value={overhead} isDefault={props.overheadPct === null} onChange={props.onOverheadPct} />
+        <Override label="Marža" unit="%" value={markup} isDefault={props.markupPct === null} onChange={props.onMarkupPct} />
+        <div className="col-span-2">
+          <label className="label">Dostava / montaža (fiksno)</label>
+          <NumberField value={props.extraFee} min={0} unit="din" onChange={props.onExtraFee} />
+        </div>
+      </div>
+
+      <div className="mt-4">
+        <label className="label">Cena čelika</label>
+        <div className="flex rounded-md border border-steel-700 p-0.5 text-xs">
+          {(
+            [
+              ["bars", "Cele šipke (kupovina)"],
+              ["net", "Samo utrošeno"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => props.onSteelPricing(key)}
+              className={`flex-1 rounded px-2 py-1 ${props.steelPricing === key ? "bg-steel-700 text-steel-100" : "text-steel-400"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <dl className="mt-4 space-y-1.5 text-sm">
+        <Row label={`Čelik (${number(price.steelWeightKg, 1)} kg)`} value={money(price.steel, cur)} />
+        <Row label="Oprema i ostalo" value={money(price.itemsTotal, cur)} />
+        <Row label={`Rad (${number(props.laborHours, 1)} h)`} value={money(price.labor, cur)} />
+        <Row label={`Režija (${number(overhead, 1)}%)`} value={money(price.overhead, cur)} />
+        {props.extraFee > 0 && <Row label="Dostava / montaža" value={money(props.extraFee, cur)} />}
+        <Row label={`Marža (${number(markup, 1)}%)`} value={money(price.markup, cur)} />
+        <div className="flex justify-between border-t border-spark-500/60 pt-2 text-base font-semibold text-spark-300">
+          <dt>Ukupno</dt>
+          <dd className="tabular-nums">{money(price.total, cur)}</dd>
+        </div>
+        <p className="pt-1 text-[11px] text-steel-500">
+          Trošak bez marže: {money(price.subtotal, cur)} · vaša zarada (rad + marža): {money(price.markup + price.labor, cur)}
+        </p>
+      </dl>
+
+      <button className="btn btn-ghost mt-4 w-full" onClick={copyQuote}>
+        {copied ? "Kopirano ✓" : "Kopiraj ponudu kao tekst"}
+      </button>
+    </section>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-2">
+      <dt className="text-steel-300">{label}</dt>
+      <dd className="tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+function Override({
+  label,
+  unit,
+  value,
+  isDefault,
+  onChange,
+}: {
+  label: string;
+  unit: string;
+  value: number;
+  isDefault: boolean;
+  onChange: (v: number | null) => void;
+}) {
+  return (
+    <div>
+      <label className="label">{label}</label>
+      <NumberField value={value} min={0} unit={unit} onChange={onChange} />
+      {!isDefault && (
+        <button className="mt-1 text-[11px] text-steel-400 underline" onClick={() => onChange(null)}>
+          vrati podrazumevano
+        </button>
+      )}
+    </div>
+  );
+}
