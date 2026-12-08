@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { refreshPrices, setLocked, setPrice, setSourceUrl, type PriceKind, type RefreshReport, type RefreshRow } from "@/app/cenovnik/actions";
-import { KIND_LABELS, date, money, number } from "@/lib/format";
+import { KIND_LABELS, date, money, number, plural } from "@/lib/format";
 import type { ProfileKind } from "@/lib/types";
 import { stacked } from "@/components/stackedTable";
+import { CatalogEditor, ProfileEditor } from "./PriceEditors";
 
 interface Tracked {
   id: number;
@@ -15,10 +16,15 @@ interface Tracked {
   priceUpdatedAt: string | null;
   sourceUrl: string | null;
   priceLocked: boolean;
+  /** Added by the user: can be edited and deleted. */
+  custom: boolean;
 }
 
 export interface ProfileRow extends Tracked {
   kind: ProfileKind;
+  widthMm: number;
+  heightMm: number;
+  thicknessMm: number;
   weightKgPerM: number;
   stockLengthMm: number;
 }
@@ -31,18 +37,44 @@ export interface CatalogRow extends Tracked {
 /** Prices older than this get a warning colour. */
 const STALE_DAYS = 60;
 
+type Tab = "profiles" | "catalog";
+type Editing = { type: "profile"; row?: ProfileRow } | { type: "catalog"; row?: CatalogRow } | null;
+
+/** Chip value that shows only the user's own entries. */
+const MINE = "__mine";
+
+function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const r of rows) out.set(key(r), [...(out.get(key(r)) ?? []), r]);
+  return out;
+}
+
 export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catalog: CatalogRow[] }) {
+  const [tab, setTab] = useState<Tab>("profiles");
+  const [chip, setChip] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<Editing>(null);
+  const [flash, setFlash] = useState<string | null>(null);
   const [report, setReport] = useState<RefreshReport | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [refreshing, startRefresh] = useTransition();
 
   const q = query.trim().toLowerCase();
   const match = (r: { name: string; code: string }) => !q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q);
+  const profileHits = profiles.filter(match);
+  const catalogHits = catalog.filter(match);
 
   const all = [...profiles, ...catalog];
   const linked = all.filter((r) => r.sourceUrl && !r.priceLocked).length;
   const locked = all.filter((r) => r.priceLocked).length;
+
+  // A saved entry is scrolled to and highlighted once the list has re-rendered with it.
+  useEffect(() => {
+    if (!flash) return;
+    document.querySelector(`[data-row="${flash}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const t = setTimeout(() => setFlash(null), 2500);
+    return () => clearTimeout(t);
+  }, [flash, profiles, catalog]);
 
   function refresh() {
     setRefreshError(null);
@@ -55,143 +87,307 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
     });
   }
 
-  const profileGroups = new Map<ProfileKind, ProfileRow[]>();
-  for (const p of profiles.filter(match)) profileGroups.set(p.kind, [...(profileGroups.get(p.kind) ?? []), p]);
-  const catalogGroups = new Map<string, CatalogRow[]>();
-  for (const c of catalog.filter(match)) catalogGroups.set(c.category, [...(catalogGroups.get(c.category) ?? []), c]);
+  function switchTab(t: Tab) {
+    setTab(t);
+    setChip(null);
+  }
+
+  function saved(t: Tab, id: number) {
+    setEditing(null);
+    setTab(t);
+    setChip(null);
+    setQuery("");
+    setFlash(`${t}-${id}`);
+  }
+
+  const groups =
+    tab === "profiles"
+      ? groupBy(profileHits, (p) => KIND_LABELS[p.kind])
+      : groupBy(catalogHits, (c) => c.category);
+  const hits: Tracked[] = tab === "profiles" ? profileHits : catalogHits;
+  const mine = hits.filter((r) => r.custom).length;
+  const current = chip === MINE ? MINE : chip && groups.has(chip) ? chip : null;
+  const shown = new Map(
+    [...groups.entries()]
+      .filter(([g]) => !current || current === MINE || g === current)
+      .map(([g, rows]) => [g, current === MINE ? rows.filter((r) => r.custom) : rows] as const)
+      .filter(([, rows]) => rows.length > 0),
+  );
+  const otherHits = tab === "profiles" ? catalogHits.length : profileHits.length;
+  const categories = [...new Set(catalog.map((c) => c.category))].sort((x, y) => x.localeCompare(y, "sr"));
 
   return (
-    <div className="space-y-6">
-      <div className="card flex flex-wrap items-center gap-4">
-        <div className="min-w-64 flex-1">
-          <button className="btn btn-primary" onClick={refresh} disabled={refreshing || linked === 0}>
-            {refreshing ? "Povlačim cene… (do ~1 min)" : "⟳ Povuci trenutne cene"}
-          </button>
-          <p className="mt-2 text-xs text-steel-400">
-            Izvor: Čelik Soko (celiksoko.rs), maloprodajne cene sa PDV-om. Proverava se {linked} {linked === 1 ? "stavka" : "stavki"} sa linkom
-            {locked > 0 && <>, {locked} zaključanih se preskače</>}. Prodavnica traži pauzu između zahteva, pa povlačenje traje do minut.
-          </p>
-        </div>
-        <input className="input max-w-64" placeholder="Pretraži materijal…" value={query} onChange={(e) => setQuery(e.target.value)} />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <button className="btn btn-primary py-1.5" onClick={refresh} disabled={refreshing || linked === 0}>
+          {refreshing ? "Povlačim cene… (do ~1 min)" : "⟳ Povuci trenutne cene"}
+        </button>
+        <p className="min-w-60 flex-1 text-xs text-steel-400">
+          Iz prodavnice Čelik Soko (sa PDV-om): {linked} {plural(linked, "stavka", "stavke", "stavki")} sa linkom
+          {locked > 0 && <>, {locked} {plural(locked, "zaključana se preskače", "zaključane se preskaču", "zaključanih se preskače")} 🔒</>}. Traje do minut.
+        </p>
       </div>
 
       {refreshError && <div className="rounded-lg border border-red-900/70 bg-red-950/40 px-4 py-3 text-sm text-red-300">{refreshError}</div>}
       {report && <Report report={report} onClose={() => setReport(null)} />}
 
-      <section className="card md:overflow-x-auto">
-        <h2 className="card-title">Profili i šipke · cena po kg</h2>
-        <table className={`table-base md:min-w-[860px] ${stacked.table}`}>
-          <thead className="max-md:hidden">
-            <tr>
-              <th>Materijal</th>
-              <th className="text-right">kg/m</th>
-              <th className="w-32 text-right">din/kg</th>
-              <th className="w-36 text-right">Šipka</th>
-              <th>Izvor</th>
-              <th>Ažurirano</th>
-              <th className="w-12 text-center">🔒</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...profileGroups.entries()].map(([kind, rows]) => (
-              <Group key={kind} title={KIND_LABELS[kind]} cols={7}>
-                {rows.map((p) => {
-                  const kgPerBar = (p.weightKgPerM * p.stockLengthMm) / 1000;
-                  return (
-                    <tr key={p.id} className={`${p.priceLocked ? "bg-steel-850/60" : ""} ${stacked.row} max-md:grid-cols-2`}>
-                      <td className={stacked.title}>
-                        <div className="text-steel-100">{p.name}</div>
-                        <div className="font-mono text-[11px] text-steel-500">
-                          {p.code}
-                          <span className="md:hidden"> · {number(p.weightKgPerM, 3)} kg/m</span>
-                        </div>
-                      </td>
-                      <td className="text-right font-mono text-steel-300 max-md:hidden">{number(p.weightKgPerM, 3)}</td>
-                      <td data-label="din/kg" className={stacked.cell}>
-                        <PriceInput kind="profile" id={p.id} value={p.price} digits={1} />
-                      </td>
-                      <td data-label="Šipka" className={stacked.cell}>
-                        <PriceInput
-                          kind="profile"
-                          id={p.id}
-                          value={p.price * kgPerBar}
-                          digits={0}
-                          toStored={(bar) => bar / kgPerBar}
-                          suffix={`/ ${number(p.stockLengthMm / 1000)} m`}
-                        />
-                      </td>
-                      <td data-label="Izvor" className={stacked.cell}>
-                        <Source kind="profile" row={p} />
-                      </td>
-                      <td data-label="Ažurirano" className={stacked.cell}>
-                        <Updated at={p.priceUpdatedAt} />
-                      </td>
-                      <td className={`text-center ${stacked.corner}`}>
-                        <LockToggle kind="profile" row={p} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </Group>
+      <section className="card !p-0">
+        <div className="flex flex-wrap items-center gap-2 border-b border-steel-700 px-3 pt-3 sm:px-4">
+          <div className="flex gap-1" role="tablist">
+            {(
+              [
+                ["profiles", "Profili i šipke", profileHits.length],
+                ["catalog", "Okov, oprema i ostalo", catalogHits.length],
+              ] as const
+            ).map(([t, label, n]) => (
+              <button
+                key={t}
+                role="tab"
+                aria-selected={tab === t}
+                className={`-mb-px rounded-t-md border border-b-0 px-3 py-2 text-sm font-medium ${tab === t ? "border-steel-700 bg-steel-850 text-spark-400" : "border-transparent text-steel-400 hover:text-steel-100"}`}
+                onClick={() => switchTab(t)}
+              >
+                {label} <span className="ml-1 text-xs text-steel-500">{n}</span>
+              </button>
             ))}
-          </tbody>
-        </table>
+          </div>
+          <span className="flex-1 max-sm:hidden" />
+          <input className="input mb-2 min-w-0 flex-1 py-1 sm:max-w-56" placeholder="Pretraži…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <button className="btn btn-ghost mb-2 py-1" onClick={() => setEditing({ type: tab === "profiles" ? "profile" : "catalog" })}>
+            + {tab === "profiles" ? "Dodaj profil" : "Dodaj stavku"}
+          </button>
+        </div>
+
+        <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 sm:flex-wrap sm:px-4">
+          <Chip active={!current} onClick={() => setChip(null)} label="Sve" n={hits.length} />
+          {[...groups.entries()].map(([g, rows]) => (
+            <Chip key={g} active={current === g} onClick={() => setChip(g)} label={g} n={rows.length} />
+          ))}
+          {mine > 0 && <Chip active={current === MINE} onClick={() => setChip(MINE)} label="★ Moje" n={mine} />}
+        </div>
+
+        {shown.size === 0 ? (
+          <div className="px-4 pb-6 text-sm text-steel-400">
+            Nema rezultata{q && <> za „{query.trim()}“</>}.
+            {otherHits > 0 && (
+              <button className="ml-2 text-spark-400 hover:underline" onClick={() => switchTab(tab === "profiles" ? "catalog" : "profiles")}>
+                {otherHits} u drugoj kartici →
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="md:max-h-[calc(100dvh-21.5rem)] md:min-h-80 md:overflow-auto">
+            {tab === "profiles" ? (
+              <ProfileTable
+                groups={shown as Map<string, ProfileRow[]>}
+                headers={!current || current === MINE}
+                flash={flash}
+                onEdit={(row) => setEditing({ type: "profile", row })}
+              />
+            ) : (
+              <CatalogTable
+                groups={shown as Map<string, CatalogRow[]>}
+                headers={!current || current === MINE}
+                flash={flash}
+                onEdit={(row) => setEditing({ type: "catalog", row })}
+              />
+            )}
+          </div>
+        )}
       </section>
 
-      <section className="card md:overflow-x-auto">
-        <h2 className="card-title">Okov, oprema i ostalo · cena po komadu</h2>
-        <table className={`table-base md:min-w-[860px] ${stacked.table}`}>
-          <thead className="max-md:hidden">
-            <tr>
-              <th>Stavka</th>
-              <th>Jed.</th>
-              <th className="w-36 text-right">Cena</th>
-              <th>Izvor</th>
-              <th>Ažurirano</th>
-              <th className="w-12 text-center">🔒</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...catalogGroups.entries()].map(([category, rows]) => (
-              <Group key={category} title={category} cols={6}>
-                {rows.map((c) => (
-                  <tr key={c.id} className={`${c.priceLocked ? "bg-steel-850/60" : ""} ${stacked.row} max-md:grid-cols-2`}>
-                    <td className={`text-steel-100 ${stacked.title}`}>{c.name}</td>
-                    <td className="text-steel-400 max-md:hidden">{c.unit}</td>
-                    <td data-label={`Cena / ${c.unit}`} className={stacked.cell}>
-                      <PriceInput kind="catalog" id={c.id} value={c.price} digits={0} />
-                    </td>
-                    <td data-label="Ažurirano" className={stacked.cell}>
-                      <Updated at={c.priceUpdatedAt} />
-                    </td>
-                    <td data-label="Izvor" className={stacked.cell}>
-                      <Source kind="catalog" row={c} />
-                    </td>
-                    <td className={`text-center ${stacked.corner}`}>
-                      <LockToggle kind="catalog" row={c} />
-                    </td>
-                  </tr>
-                ))}
-              </Group>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      {editing?.type === "profile" && <ProfileEditor row={editing.row} onClose={() => setEditing(null)} onSaved={(id) => saved("profiles", id)} />}
+      {editing?.type === "catalog" && (
+        <CatalogEditor
+          row={editing.row}
+          categories={categories}
+          defaultCategory={current && current !== MINE ? current : undefined}
+          onClose={() => setEditing(null)}
+          onSaved={(id) => saved("catalog", id)}
+        />
+      )}
     </div>
   );
 }
 
-function Group({ title, cols, children }: { title: string; cols: number; children: ReactNode }) {
+function Chip({ active, onClick, label, n }: { active: boolean; onClick: () => void; label: string; n: number }) {
+  return (
+    <button
+      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs whitespace-nowrap transition-colors ${active ? "border-spark-500/70 bg-spark-500/15 text-spark-300" : "border-steel-700 text-steel-300 hover:border-steel-500"}`}
+      onClick={onClick}
+    >
+      {label} <span className="text-steel-500">{n}</span>
+    </button>
+  );
+}
+
+/** Sticky column titles while the table scrolls inside its box (not on phones, where rows are cards). */
+const STICKY_HEAD = "max-md:hidden md:[&_th]:sticky md:[&_th]:top-0 md:[&_th]:z-10 md:[&_th]:bg-steel-900";
+
+const rowClass = (r: Tracked, key: string, flash: string | null) =>
+  `${key === flash ? "bg-spark-500/15" : r.priceLocked ? "bg-steel-850/60" : ""} transition-colors ${stacked.row} max-md:grid-cols-2`;
+
+function NameCell({ row, sub, onEdit }: { row: Tracked; sub?: ReactNode; onEdit: () => void }) {
+  return (
+    <td className={stacked.title}>
+      <div className="flex items-center gap-2 text-steel-100">
+        <span>{row.name}</span>
+        {row.custom && (
+          <>
+            <span className="rounded border border-sky-700/60 bg-sky-950/40 px-1 text-[10px] text-sky-300">moje</span>
+            <button className="text-xs text-steel-500 hover:text-spark-400" title="Izmeni ili obriši" onClick={onEdit}>
+              ✎
+            </button>
+          </>
+        )}
+      </div>
+      {sub}
+    </td>
+  );
+}
+
+function ProfileTable({
+  groups,
+  headers,
+  flash,
+  onEdit,
+}: {
+  groups: Map<string, ProfileRow[]>;
+  headers: boolean;
+  flash: string | null;
+  onEdit: (row: ProfileRow) => void;
+}) {
+  return (
+    <table className={`table-base md:min-w-[860px] ${stacked.table} max-md:px-3`}>
+      <thead className={STICKY_HEAD}>
+        <tr>
+          <th className="pl-4">Materijal</th>
+          <th className="text-right">kg/m</th>
+          <th className="w-32 text-right">din/kg</th>
+          <th className="w-36 text-right">Šipka</th>
+          <th>Izvor</th>
+          <th>Ažurirano</th>
+          <th className="w-12 pr-4 text-center">🔒</th>
+        </tr>
+      </thead>
+      <tbody>
+        {[...groups.entries()].map(([title, rows]) => (
+          <Group key={title} title={headers ? title : null} cols={7}>
+            {rows.map((p) => {
+              const kgPerBar = (p.weightKgPerM * p.stockLengthMm) / 1000;
+              const key = `profiles-${p.id}`;
+              return (
+                <tr key={p.id} data-row={key} className={rowClass(p, key, flash)}>
+                  <NameCell
+                    row={p}
+                    onEdit={() => onEdit(p)}
+                    sub={
+                      <div className="font-mono text-[11px] text-steel-500">
+                        {p.code}
+                        <span className="md:hidden"> · {number(p.weightKgPerM, 3)} kg/m</span>
+                      </div>
+                    }
+                  />
+                  <td className="text-right font-mono text-steel-300 max-md:hidden">{number(p.weightKgPerM, 3)}</td>
+                  <td data-label="din/kg" className={stacked.cell}>
+                    <PriceInput kind="profile" id={p.id} value={p.price} digits={1} />
+                  </td>
+                  <td data-label="Šipka" className={stacked.cell}>
+                    <PriceInput
+                      kind="profile"
+                      id={p.id}
+                      value={p.price * kgPerBar}
+                      digits={0}
+                      toStored={(bar) => bar / kgPerBar}
+                      suffix={`/ ${number(p.stockLengthMm / 1000)} m`}
+                    />
+                  </td>
+                  <td data-label="Izvor" className={stacked.cell}>
+                    <Source kind="profile" row={p} />
+                  </td>
+                  <td data-label="Ažurirano" className={stacked.cell}>
+                    <Updated at={p.priceUpdatedAt} />
+                  </td>
+                  <td className={`text-center md:pr-4 ${stacked.corner}`}>
+                    <LockToggle kind="profile" row={p} />
+                  </td>
+                </tr>
+              );
+            })}
+          </Group>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function CatalogTable({
+  groups,
+  headers,
+  flash,
+  onEdit,
+}: {
+  groups: Map<string, CatalogRow[]>;
+  headers: boolean;
+  flash: string | null;
+  onEdit: (row: CatalogRow) => void;
+}) {
+  return (
+    <table className={`table-base md:min-w-[860px] ${stacked.table} max-md:px-3`}>
+      <thead className={STICKY_HEAD}>
+        <tr>
+          <th className="pl-4">Stavka</th>
+          <th>Jed.</th>
+          <th className="w-36 text-right">Cena</th>
+          <th>Izvor</th>
+          <th>Ažurirano</th>
+          <th className="w-12 pr-4 text-center">🔒</th>
+        </tr>
+      </thead>
+      <tbody>
+        {[...groups.entries()].map(([title, rows]) => (
+          <Group key={title} title={headers ? title : null} cols={6}>
+            {rows.map((c) => {
+              const key = `catalog-${c.id}`;
+              return (
+                <tr key={c.id} data-row={key} className={rowClass(c, key, flash)}>
+                  <NameCell row={c} onEdit={() => onEdit(c)} />
+                  <td className="text-steel-400 max-md:hidden">{c.unit}</td>
+                  <td data-label={`Cena / ${c.unit}`} className={stacked.cell}>
+                    <PriceInput kind="catalog" id={c.id} value={c.price} digits={0} />
+                  </td>
+                  <td data-label="Izvor" className={stacked.cell}>
+                    <Source kind="catalog" row={c} />
+                  </td>
+                  <td data-label="Ažurirano" className={stacked.cell}>
+                    <Updated at={c.priceUpdatedAt} />
+                  </td>
+                  <td className={`text-center md:pr-4 ${stacked.corner}`}>
+                    <LockToggle kind="catalog" row={c} />
+                  </td>
+                </tr>
+              );
+            })}
+          </Group>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Group({ title, cols, children }: { title: string | null; cols: number; children: ReactNode }) {
   return (
     <>
-      <tr className="max-md:block">
-        <td
-          colSpan={cols}
-          className="!border-b-steel-700 bg-steel-850 pt-3 text-xs font-semibold tracking-wide text-steel-300 uppercase max-md:block max-md:rounded max-md:py-2"
-        >
-          {title}
-        </td>
-      </tr>
+      {title && (
+        <tr className="max-md:block">
+          <td
+            colSpan={cols}
+            className="!border-b-steel-700 bg-steel-850 pt-3 pl-4 text-xs font-semibold tracking-wide text-steel-300 uppercase max-md:block max-md:rounded max-md:py-2"
+          >
+            {title}
+          </td>
+        </tr>
+      )}
       {children}
     </>
   );

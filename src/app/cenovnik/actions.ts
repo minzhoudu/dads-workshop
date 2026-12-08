@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { catalogItems, profiles } from "@/db/schema";
+import { catalogItems, profileKind, profiles, projectItems, projectMembers, projects } from "@/db/schema";
+import { dimsError, profileCode, storedSize } from "@/lib/prices/profileSpec";
 import { lookupPrices } from "@/lib/prices/shop";
 import { requireUserId } from "@/lib/session";
 
@@ -68,6 +69,156 @@ export async function setSourceUrl(kind: PriceKind, id: number, url: string) {
     .where(ownRow(t, id, userId));
   refreshAll();
   return { ok: true as const };
+}
+
+const urlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((v) => !v || z.url({ protocol: /^https?$/ }).safeParse(v).success, "Link mora počinjati sa http:// ili https://");
+
+const profileSchema = z.object({
+  kind: z.enum(profileKind.enumValues),
+  a: z.number(),
+  b: z.number(),
+  t: z.number(),
+  name: z.string().trim().min(1, "Upišite naziv.").max(120),
+  weightKgPerM: z.number().positive("Težina mora biti veća od nule.").max(1000),
+  stockLengthMm: z.number().int().min(500, "Dužina šipke je najmanje 500 mm.").max(24000),
+  pricePerKg: z.number().positive("Upišite cenu.").max(1_000_000),
+  sourceUrl: urlSchema,
+});
+export type ProfileInput = z.input<typeof profileSchema>;
+
+const catalogSchema = z.object({
+  name: z.string().trim().min(1, "Upišite naziv.").max(120),
+  category: z.string().trim().min(1, "Upišite kategoriju.").max(60),
+  unit: z.string().trim().min(1, "Upišite jedinicu.").max(12),
+  price: z.number().positive("Upišite cenu.").max(10_000_000),
+  sourceUrl: urlSchema,
+});
+export type CatalogInput = z.input<typeof catalogSchema>;
+
+type Saved = { ok: true; id: number } | { error: string };
+
+const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Neispravan unos.";
+const manual = () => ({ priceSource: "manual" as const, priceUpdatedAt: new Date() });
+
+/** Adds a profile of the user's own (`id` absent) or changes one; default rows cannot be changed. */
+export async function saveProfile(input: ProfileInput, id?: number): Promise<Saved> {
+  const p = profileSchema.safeParse(input);
+  if (!p.success) return { error: firstIssue(p.error) };
+  const d = p.data;
+  const dims = { a: d.a, b: d.b, t: d.t };
+  const bad = dimsError(d.kind, dims);
+  if (bad) return { error: bad };
+  const userId = await requireUserId();
+  const code = profileCode(d.kind, dims);
+  const [clash] = await db
+    .select({ id: profiles.id, name: profiles.name })
+    .from(profiles)
+    .where(and(eq(profiles.userId, userId), eq(profiles.code, code)));
+  if (clash && clash.id !== id) return { error: `Ovaj profil već postoji u cenovniku: ${clash.name}.` };
+  const values = {
+    code,
+    name: d.name,
+    kind: d.kind,
+    ...storedSize(d.kind, dims),
+    weightKgPerM: r3(d.weightKgPerM),
+    stockLengthMm: d.stockLengthMm,
+    pricePerKg: r3(d.pricePerKg),
+    sourceUrl: d.sourceUrl || null,
+  };
+  if (id === undefined) {
+    const [row] = await db
+      .insert(profiles)
+      .values({ ...values, ...manual(), userId, custom: true })
+      .returning({ id: profiles.id });
+    refreshAll();
+    return { ok: true, id: row.id };
+  }
+  const [prev] = await db
+    .select({ price: profiles.pricePerKg })
+    .from(profiles)
+    .where(and(ownRow(profiles, id, userId), eq(profiles.custom, true)));
+  if (!prev) return { error: "Menjati se mogu samo profili koje ste sami dodali." };
+  await db
+    .update(profiles)
+    .set({ ...values, ...(prev.price !== values.pricePerKg ? manual() : {}) })
+    .where(ownRow(profiles, id, userId));
+  refreshAll();
+  return { ok: true, id };
+}
+
+/** Deletes a profile the user added, unless a project still has pieces of it. */
+export async function deleteProfile(id: number): Promise<{ ok: true } | { error: string }> {
+  const userId = await requireUserId();
+  const used = await db
+    .selectDistinct({ name: projects.name })
+    .from(projectMembers)
+    .innerJoin(projects, eq(projects.id, projectMembers.projectId))
+    .where(eq(projectMembers.profileId, id));
+  if (used.length) {
+    const names = used.slice(0, 3).map((u) => `„${u.name}“`).join(", ");
+    return { error: `Profil se koristi u projektima: ${names}${used.length > 3 ? ` i još ${used.length - 3}` : ""}. Prvo ga zamenite u njima.` };
+  }
+  const gone = await db
+    .delete(profiles)
+    .where(and(ownRow(profiles, id, userId), eq(profiles.custom, true)))
+    .returning({ id: profiles.id });
+  if (!gone.length) return { error: "Brisati se mogu samo profili koje ste sami dodali." };
+  refreshAll();
+  return { ok: true };
+}
+
+/** Adds an item of the user's own (`id` absent) or changes one; default rows cannot be changed. */
+export async function saveCatalogItem(input: CatalogInput, id?: number): Promise<Saved> {
+  const p = catalogSchema.safeParse(input);
+  if (!p.success) return { error: firstIssue(p.error) };
+  const d = p.data;
+  const userId = await requireUserId();
+  const values = { name: d.name, category: d.category, unit: d.unit, unitPrice: r2(d.price), sourceUrl: d.sourceUrl || null };
+  if (id === undefined) {
+    const code = `MOJ-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const [row] = await db
+      .insert(catalogItems)
+      .values({ ...values, ...manual(), code, userId, custom: true })
+      .returning({ id: catalogItems.id });
+    refreshAll();
+    return { ok: true, id: row.id };
+  }
+  const [prev] = await db
+    .select({ price: catalogItems.unitPrice })
+    .from(catalogItems)
+    .where(and(ownRow(catalogItems, id, userId), eq(catalogItems.custom, true)));
+  if (!prev) return { error: "Menjati se mogu samo stavke koje ste sami dodali." };
+  await db
+    .update(catalogItems)
+    .set({ ...values, ...(prev.price !== values.unitPrice ? manual() : {}) })
+    .where(ownRow(catalogItems, id, userId));
+  refreshAll();
+  return { ok: true, id };
+}
+
+/**
+ * Deletes an item the user added. Projects keep their lines (name, quantity and price are copied
+ * into each project); those lines just stop being linked to the price list.
+ */
+export async function deleteCatalogItem(id: number): Promise<{ ok: true } | { error: string }> {
+  const userId = await requireUserId();
+  const found = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ id: catalogItems.id })
+      .from(catalogItems)
+      .where(and(ownRow(catalogItems, id, userId), eq(catalogItems.custom, true)));
+    if (!row) return false;
+    await tx.update(projectItems).set({ catalogItemId: null }).where(eq(projectItems.catalogItemId, id));
+    await tx.delete(catalogItems).where(eq(catalogItems.id, id));
+    return true;
+  });
+  if (!found) return { error: "Brisati se mogu samo stavke koje ste sami dodali." };
+  refreshAll();
+  return { ok: true };
 }
 
 export type RefreshStatus = "updated" | "unchanged" | "locked" | "suspicious" | "failed";
