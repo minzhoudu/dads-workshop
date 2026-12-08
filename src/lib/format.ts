@@ -30,6 +30,14 @@ export function mm(value: number): string {
   return `${number(Math.round(value))} mm`;
 }
 
+/** "1 deo", "3 dela", "5 delova": Serbian plural for counted pieces. */
+export function pieces(n: number): string {
+  const d = n % 10;
+  const dd = n % 100;
+  const word = d === 1 && dd !== 11 ? "deo" : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? "dela" : "delova";
+  return `${n} ${word}`;
+}
+
 export const statusLabels: Record<string, string> = {
   template: "Gotov projekat",
   draft: "U pripremi",

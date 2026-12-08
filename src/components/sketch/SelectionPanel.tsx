@@ -34,7 +34,9 @@ export function SelectionPanel(props: Props) {
       <div className="mt-3 rounded-lg border border-steel-700 bg-steel-900/80 px-4 py-3 text-xs leading-relaxed text-steel-400">
         {editing ? (
           <>
-            <b className="text-steel-200">Klik</b> na deo ga bira (Shift + klik dodaje još delova). <b className="text-steel-200">Povuci deo</b> da ga
+            <b className="text-steel-200">Klik</b> na deo ga bira (Ctrl + klik dodaje još delova).{" "}
+            <b className="text-steel-200">Prevuci pravougaonik</b> preko praznog prostora da izabereš više delova odjednom: nadesno bira delove koji su
+            ceo unutra, nalevo sve što dodiruje. Crtež pomeraš srednjim točkićem ili sa Space + prevlačenje. <b className="text-steel-200">Povuci deo</b> da ga
             pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu promeniš dužinu i ugao. Krajevi se sami lepe za krajeve i
             sredine drugih delova. Pomoću <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju. <b className="text-steel-200">Strelice</b> pomeraju
             izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo, <span className="text-pink-300">roze kote</span> pokazuju čist
@@ -45,7 +47,8 @@ export function SelectionPanel(props: Props) {
         ) : (
           <>
             Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere i razmake do susednih delova, točkićem ili sa
-            dva prsta zumiraš, a prevlačenjem praznog prostora pomeraš crtež. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Za
+            dva prsta zumiraš. Prevlačenjem pravougaonika biraš više delova odjednom (nadesno: ceo deo unutra, nalevo: sve što dodiruje), a crtež
+            pomeraš srednjim točkićem, sa Space + prevlačenje ili prstom. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Za
             izmene klikni <b className="text-steel-200">✎ Uredi crtež</b>.
           </>
         )}

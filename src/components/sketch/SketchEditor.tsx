@@ -13,7 +13,8 @@ import {
 import { DimH, DimV } from "@/components/blueprint/dims";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance, faceSize } from "@/lib/geometry";
-import { number } from "@/lib/format";
+import { number, pieces as countPieces } from "@/lib/format";
+import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { boundsOf, depthRange, mirrorDepth, outline, toDepth, translate } from "@/lib/sketch/ops";
 import { grid, measureFree, polar, segments, snapMeasure, snapPoint, snapToPoints, type Seg, type Snap } from "@/lib/sketch/snap";
@@ -86,6 +87,8 @@ type Drag =
       others: Placed[];
     }
   | { kind: "measure"; startX: number; startY: number; moved: boolean; a: P2 }
+  /** Selection rectangle; `base` is kept when Ctrl/Shift was held, `tap` decides what a plain click does. */
+  | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none" }
   | { kind: "pinch"; lastDist: number; lastMid: P2 };
 
 type Tool = "select" | "draw" | "measure";
@@ -188,6 +191,9 @@ export function SketchEditor(props: SketchEditorProps) {
   const [clipCount, setClipCount] = useState(() => getClipboard().length);
   const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean } | null>(null);
   const [addAt, setAddAt] = useState<{ p: P2; depth: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ a: P2; b: P2 } | null>(null);
+  /** Space held: dragging with the mouse pans instead of selecting. */
+  const [spaceHeld, setSpaceHeld] = useState(false);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -539,19 +545,43 @@ export function SketchEditor(props: SketchEditorProps) {
     setHint(null);
   }
 
+  /** Pieces picked by a selection rectangle from `a` to `b` (see marquee.ts for the two modes). */
+  function boxHits(a: P2, b: P2): number[] {
+    const r = rectFrom(a, b);
+    const touch = marqueeMode(a, b) === "touch";
+    const hits: number[] = [];
+    members.forEach((m, i) => {
+      const profile = byCode.get(m.profileCode);
+      if (!profile || offPlane.has(i)) return;
+      const poly = outline(view, m, profile);
+      if (touch ? polygonTouches(poly, r) : polygonInside(poly, r)) hits.push(i);
+    });
+    return hits;
+  }
+
   function onPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const mouse = e.pointerType === "mouse";
+    // Middle button, or Space + left button, pans the drawing with the mouse.
+    const panButton = mouse && (e.button === 1 || (e.button === 0 && spaceHeld));
+    if (mouse && e.button !== 0 && !panButton) return;
+    if (panButton) e.preventDefault();
     wrapRef.current?.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.current.size >= 2) {
       // A second finger means zoom/pan, so a bar that was being drawn is dropped.
       if (drag.current?.kind === "draw") cancelDraw();
+      if (drag.current?.kind === "box") setMarquee(null);
       const [p1, p2] = [...pointers.current.values()];
       drag.current = { kind: "pinch", lastDist: dist2(p1, p2), lastMid: [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2] };
       return;
     }
     const base = { startX: e.clientX, startY: e.clientY, moved: false };
+    if (panButton) {
+      drag.current = { kind: "pan", ...base, startVb: vb, tap: "none" };
+      return;
+    }
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     if (drawing) {
       const t = drawTarget(toSvg(e.clientX, e.clientY), null, !snapOn || e.shiftKey);
       const depth = defaultDepth();
@@ -582,13 +612,18 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     if (!drawing && memberAttr != null) {
       const i = Number(memberAttr);
-      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      if (additive) {
         props.onSelect(selSet.has(i) ? sel.filter((j) => j !== i) : [...sel, i]);
         drag.current = null;
         return;
       }
       const indices = selSet.has(i) ? sel : [i];
       if (!selSet.has(i)) props.onSelect([i]);
+      // In view mode nothing can move, so dragging from a piece with the mouse draws a selection rectangle.
+      if (!editing && mouse) {
+        drag.current = { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: [], tap: "none" };
+        return;
+      }
       drag.current = editing
         ? {
             kind: "move",
@@ -604,7 +639,11 @@ export function SketchEditor(props: SketchEditorProps) {
         : { kind: "pan", ...base, startVb: vb, tap: "none" };
       return;
     }
-    drag.current = { kind: "pan", ...base, startVb: vb, tap: "clear" };
+    // Empty space: the mouse draws a selection rectangle (like selecting files in Windows);
+    // a finger keeps panning, because touch has no other way to move the drawing.
+    drag.current = mouse
+      ? { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: additive ? sel : [], tap: additive ? "none" : "clear" }
+      : { kind: "pan", ...base, startVb: vb, tap: "clear" };
   }
 
   function onPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
@@ -675,6 +714,16 @@ export function SketchEditor(props: SketchEditorProps) {
     }
 
     const p = toSvg(e.clientX, e.clientY);
+    if (d.kind === "box") {
+      // The selection follows the rectangle live, so you see what you are about to pick.
+      const hits = boxHits(d.a, p);
+      const next = d.base.length ? [...d.base, ...hits.filter((i) => !d.base.includes(i))] : hits;
+      if (next.length !== sel.length || next.some((i, k) => i !== sel[k])) props.onSelect(next);
+      setMarquee({ a: d.a, b: p });
+      const mode = marqueeMode(d.a, p) === "inside" ? "→ samo delovi ceo unutra" : "← sve što dodiruje";
+      setLive({ p, text: `${countPieces(next.length)} · ${mode}` });
+      return;
+    }
     if (d.kind === "end") {
       const segs = segments(view, d.start, new Set([d.i]));
       let target: P2;
@@ -768,6 +817,12 @@ export function SketchEditor(props: SketchEditorProps) {
     drag.current = null;
     setHint(null);
     setLive(null);
+    if (d.kind === "box") {
+      setMarquee(null);
+      if (e.type === "pointercancel") props.onSelect(d.base);
+      else if (!d.moved && d.tap === "clear") props.onSelect([]);
+      return;
+    }
     if (d.kind === "measure") {
       // A click without dragging clears the measurement.
       if (!d.moved) setMeasure(null);
@@ -798,7 +853,22 @@ export function SketchEditor(props: SketchEditorProps) {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
     const mod = e.ctrlKey || e.metaKey;
+    if (e.key === " ") {
+      // Space + drag pans with the mouse; keep the page from scrolling.
+      e.preventDefault();
+      if (!spaceHeld) setSpaceHeld(true);
+      return;
+    }
     if (e.key === "Escape") {
+      const d = drag.current;
+      if (d?.kind === "box") {
+        // Escape while dragging a selection rectangle puts the previous selection back.
+        drag.current = null;
+        setMarquee(null);
+        setLive(null);
+        props.onSelect(d.base);
+        return;
+      }
       if (drawStart) cancelDraw();
       else if (measure) setMeasure(null);
       else if (tool !== "select") setTool("select");
@@ -884,7 +954,16 @@ export function SketchEditor(props: SketchEditorProps) {
   const gaps: Gap[] = selBox && sel.length <= 60 ? neighborGaps(selBox, placed(members, selSet)) : [];
 
   return (
-    <div ref={wrapRef} tabIndex={-1} onKeyDown={onKeyDown} className="outline-none">
+    <div
+      ref={wrapRef}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      onKeyUp={(e) => {
+        if (e.key === " ") setSpaceHeld(false);
+      }}
+      onBlur={() => setSpaceHeld(false)}
+      className="outline-none"
+    >
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <Segmented
           value={viewKey}
@@ -1006,8 +1085,15 @@ export function SketchEditor(props: SketchEditorProps) {
           ref={svgRef}
           viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
           className="block h-full w-full touch-none select-none"
-          style={{ cursor: drawing || tool === "measure" ? "crosshair" : "grab", fontFamily: "var(--font-geist-mono), monospace" }}
+          style={{
+            cursor: spaceHeld ? "grab" : drawing || tool === "measure" ? "crosshair" : "default",
+            fontFamily: "var(--font-geist-mono), monospace",
+          }}
           onPointerDown={onPointerDown}
+          onMouseDown={(e) => {
+            // Middle button pans; stop the browser's auto-scroll.
+            if (e.button === 1) e.preventDefault();
+          }}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
@@ -1125,6 +1211,7 @@ export function SketchEditor(props: SketchEditorProps) {
           ))}
 
           {measure && dist2(measure.a, measure.b) > 0 && <Measurement a={measure.a} b={measure.b} fs={fs} px={pxSize} />}
+          {marquee && <MarqueeBox a={marquee.a} b={marquee.b} />}
 
           {editing && tool === "select" && single && single.len2d >= 0.5 && (
             <g>
@@ -1374,6 +1461,26 @@ function GapDim({ gap, fs, px }: { gap: Gap; fs: number; px: number }) {
         {label}
       </text>
     </g>
+  );
+}
+
+/** Selection rectangle: solid blue picks pieces entirely inside, dashed green picks everything it touches. */
+function MarqueeBox({ a, b }: { a: P2; b: P2 }) {
+  const r = rectFrom(a, b);
+  const inside = marqueeMode(a, b) === "inside";
+  return (
+    <rect
+      x={r.minX}
+      y={r.minY}
+      width={r.maxX - r.minX}
+      height={r.maxY - r.minY}
+      fill={inside ? "rgba(96,165,250,0.12)" : "rgba(74,222,128,0.10)"}
+      stroke={inside ? "#60a5fa" : "#4ade80"}
+      strokeWidth={1.5}
+      strokeDasharray={inside ? undefined : "6 4"}
+      vectorEffect="non-scaling-stroke"
+      pointerEvents="none"
+    />
   );
 }
 
