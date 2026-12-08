@@ -5,11 +5,12 @@ import { catalogItems, profiles, projects, settings } from "@/db/schema";
 import { catalogSeeds, profileSeeds, settingsSeed, templateSeeds } from "@/db/seed-data";
 import { materialize } from "@/lib/materialize";
 
-// Existing rows are kept so prices edited in the app survive a re-seed.
+// Seeds the shared rows (null `user_id`): the defaults each new user copies, and the templates.
+// Existing rows are kept so edited defaults survive a re-seed; users' own copies are never touched.
 async function main() {
-  await db.insert(profiles).values(profileSeeds).onConflictDoNothing({ target: profiles.code });
-  await db.insert(catalogItems).values(catalogSeeds).onConflictDoNothing({ target: catalogItems.code });
-  await db.insert(settings).values({ id: 1, ...settingsSeed }).onConflictDoNothing({ target: settings.id });
+  await db.insert(profiles).values(profileSeeds).onConflictDoNothing();
+  await db.insert(catalogItems).values(catalogSeeds).onConflictDoNothing();
+  await db.insert(settings).values(settingsSeed).onConflictDoNothing();
 
   // Rows seeded before price tracking existed get their shop link, without touching the price;
   // a price still equal to the seeded shop price is marked as coming from the shop.
@@ -18,16 +19,16 @@ async function main() {
     await db
       .update(profiles)
       .set({ sourceUrl: p.sourceUrl })
-      .where(and(eq(profiles.code, p.code), isNull(profiles.sourceUrl)));
+      .where(and(isNull(profiles.userId), eq(profiles.code, p.code), isNull(profiles.sourceUrl)));
     if (p.priceSource === "shop") {
       await db
         .update(profiles)
         .set({ priceSource: "shop", priceUpdatedAt: p.priceUpdatedAt })
-        .where(and(eq(profiles.code, p.code), isNull(profiles.priceUpdatedAt), eq(profiles.pricePerKg, p.pricePerKg)));
+        .where(and(isNull(profiles.userId), eq(profiles.code, p.code), isNull(profiles.priceUpdatedAt), eq(profiles.pricePerKg, p.pricePerKg)));
     }
   }
 
-  const { profiles: profileList, catalog } = await loadCatalog();
+  const { profiles: profileList, catalog } = await loadCatalog(null);
 
   for (const t of templateSeeds) {
     const { members, items, laborHours } = materialize(t.generator, t.params, profileList, catalog);
@@ -35,7 +36,7 @@ async function main() {
       const [existing] = await tx
         .select({ id: projects.id })
         .from(projects)
-        .where(and(eq(projects.status, "template"), eq(projects.name, t.name)));
+        .where(and(eq(projects.status, "template"), isNull(projects.userId), eq(projects.name, t.name)));
       const values = {
         name: t.name,
         description: t.description,
@@ -49,7 +50,7 @@ async function main() {
       const id = existing
         ? (await tx.update(projects).set(values).where(eq(projects.id, existing.id)).returning({ id: projects.id }))[0].id
         : (await tx.insert(projects).values(values).returning({ id: projects.id }))[0].id;
-      await writeProjectContents(tx, id, members, items);
+      await writeProjectContents(tx, id, null, members, items);
     });
     console.log(`✓ ${t.name}: ${members.length} delova, ${items.length} stavki, ${laborHours} h`);
   }

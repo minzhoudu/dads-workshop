@@ -1,16 +1,20 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { catalogItems, profiles } from "@/db/schema";
 import { lookupPrices } from "@/lib/prices/shop";
+import { requireUserId } from "@/lib/session";
 
 const kindSchema = z.enum(["profile", "catalog"]);
 export type PriceKind = z.infer<typeof kindSchema>;
 
 const tableOf = (kind: PriceKind) => (kind === "profile" ? profiles : catalogItems);
+
+/** Matches one price-list row, only when it belongs to the user. */
+const ownRow = (t: ReturnType<typeof tableOf>, id: number, userId: string) => and(eq(t.id, id), eq(t.userId, userId));
 
 /** Prices feed every project's estimate, so everything that shows one is refreshed. */
 function refreshAll() {
@@ -21,18 +25,33 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export async function setPrice(kind: PriceKind, id: number, price: number, source: "manual" | "shop" = "manual") {
-  const p = z.object({ kind: kindSchema, id: z.number().int().positive(), price: z.number().positive().max(10_000_000) }).safeParse({ kind, id, price });
+  const p = z
+    .object({ kind: kindSchema, id: z.number().int().positive(), price: z.number().positive().max(10_000_000) })
+    .safeParse({ kind, id, price });
   if (!p.success) return { error: "Neispravna cena." };
+  const userId = await requireUserId();
   const at = { priceSource: source, priceUpdatedAt: new Date() } as const;
-  if (kind === "profile") await db.update(profiles).set({ pricePerKg: r3(price), ...at }).where(eq(profiles.id, id));
-  else await db.update(catalogItems).set({ unitPrice: r2(price), ...at }).where(eq(catalogItems.id, id));
+  if (kind === "profile")
+    await db
+      .update(profiles)
+      .set({ pricePerKg: r3(price), ...at })
+      .where(ownRow(profiles, id, userId));
+  else
+    await db
+      .update(catalogItems)
+      .set({ unitPrice: r2(price), ...at })
+      .where(ownRow(catalogItems, id, userId));
   refreshAll();
   return { ok: true as const };
 }
 
 export async function setLocked(kind: PriceKind, id: number, locked: boolean) {
+  const userId = await requireUserId();
   const t = tableOf(kindSchema.parse(kind));
-  await db.update(t).set({ priceLocked: locked }).where(eq(t.id, id));
+  await db
+    .update(t)
+    .set({ priceLocked: locked === true })
+    .where(ownRow(t, id, userId));
   refreshAll();
 }
 
@@ -41,8 +60,12 @@ export async function setSourceUrl(kind: PriceKind, id: number, url: string) {
   if (trimmed && !z.url({ protocol: /^https?$/ }).safeParse(trimmed).success) {
     return { error: "Link mora počinjati sa http:// ili https://" };
   }
+  const userId = await requireUserId();
   const t = tableOf(kindSchema.parse(kind));
-  await db.update(t).set({ sourceUrl: trimmed || null }).where(eq(t.id, id));
+  await db
+    .update(t)
+    .set({ sourceUrl: trimmed || null })
+    .where(ownRow(t, id, userId));
   refreshAll();
   return { ok: true as const };
 }
@@ -74,7 +97,11 @@ export interface RefreshReport {
 const SUSPICIOUS_CHANGE = 0.4;
 
 export async function refreshPrices(): Promise<RefreshReport> {
-  const [profileRows, catalogRows] = await Promise.all([db.select().from(profiles), db.select().from(catalogItems)]);
+  const userId = await requireUserId();
+  const [profileRows, catalogRows] = await Promise.all([
+    db.select().from(profiles).where(eq(profiles.userId, userId)),
+    db.select().from(catalogItems).where(eq(catalogItems.userId, userId)),
+  ]);
 
   type Entry = {
     kind: PriceKind;
@@ -97,7 +124,15 @@ export async function refreshPrices(): Promise<RefreshReport> {
       wasEstimate: p.priceSource === "estimate",
       kgPerBar: (barM: number | null) => p.weightKgPerM * (barM ?? p.stockLengthMm / 1000),
     })),
-    ...catalogRows.map((c) => ({ kind: "catalog" as const, id: c.id, name: c.name, url: c.sourceUrl, locked: c.priceLocked, price: c.unitPrice, wasEstimate: c.priceSource === "estimate" })),
+    ...catalogRows.map((c) => ({
+      kind: "catalog" as const,
+      id: c.id,
+      name: c.name,
+      url: c.sourceUrl,
+      locked: c.priceLocked,
+      price: c.unitPrice,
+      wasEstimate: c.priceSource === "estimate",
+    })),
   ];
 
   const linked = entries.filter((e) => e.url);
@@ -124,7 +159,10 @@ export async function refreshPrices(): Promise<RefreshReport> {
     const oldShopPrice = kgPerBar ? e.price * kgPerBar : e.price;
     const t = tableOf(e.kind);
     if (Math.abs(oldShopPrice - item.price) < 0.5) {
-      await db.update(t).set({ priceSource: "shop", priceUpdatedAt: now }).where(eq(t.id, e.id));
+      await db
+        .update(t)
+        .set({ priceSource: "shop", priceUpdatedAt: now })
+        .where(ownRow(t, e.id, userId));
       rows.push({ ...base, ...shop, status: "unchanged", newPrice: e.price });
       continue;
     }
@@ -139,7 +177,7 @@ export async function refreshPrices(): Promise<RefreshReport> {
     await db
       .update(t)
       .set({ ...set, priceSource: "shop", priceUpdatedAt: now })
-      .where(eq(t.id, e.id));
+      .where(ownRow(t, e.id, userId));
     rows.push({ ...base, ...shop, status: "updated", newPrice });
   }
 

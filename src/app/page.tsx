@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { listProjects } from "@/db/queries";
+import { getCurrentUser } from "@/lib/session";
 import { GridSkeleton } from "@/components/GridSkeleton";
 import { ProjectGrid } from "@/components/ProjectGrid";
 
@@ -24,7 +25,7 @@ export default function HomePage() {
 }
 
 async function MyProjects() {
-  const rows = await listProjects("mine");
+  const rows = await listProjects("mine", (await getCurrentUser()).id);
   return (
     <ProjectGrid
       projects={rows}

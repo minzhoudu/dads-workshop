@@ -1,21 +1,41 @@
-import { asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, or, type Column } from "drizzle-orm";
 import type { CatalogItemLite, ItemDraft, MemberDraft, ProfileLite, SettingsLite } from "@/lib/types";
 import { db } from "./index";
+import { provisionUser } from "./provision";
 import { catalogItems, profiles, projectItems, projectMembers, projects, settings } from "./schema";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export async function loadCatalog(): Promise<{
+/**
+ * Rows belonging to `owner`. A null owner means the shared rows: the defaults new users copy,
+ * and the price list the shared templates were built from.
+ */
+const ownedBy = (col: Column, owner: string | null) => (owner ? eq(col, owner) : isNull(col));
+
+/** A user's price list and settings, or the shared ones with a null owner. */
+export async function loadCatalog(
+  owner: string | null,
+  retry = true,
+): Promise<{
   profiles: ProfileLite[];
   catalog: CatalogItemLite[];
   settings: SettingsLite;
 }> {
   const [profileRows, catalogRows, settingsRows] = await Promise.all([
-    db.select().from(profiles).orderBy(asc(profiles.kind), asc(profiles.widthMm), asc(profiles.heightMm), asc(profiles.thicknessMm)),
-    db.select().from(catalogItems).orderBy(asc(catalogItems.category), asc(catalogItems.name)),
-    db.select().from(settings).where(eq(settings.id, 1)),
+    db
+      .select()
+      .from(profiles)
+      .where(ownedBy(profiles.userId, owner))
+      .orderBy(asc(profiles.kind), asc(profiles.widthMm), asc(profiles.heightMm), asc(profiles.thicknessMm)),
+    db.select().from(catalogItems).where(ownedBy(catalogItems.userId, owner)).orderBy(asc(catalogItems.category), asc(catalogItems.name)),
+    db.select().from(settings).where(ownedBy(settings.userId, owner)),
   ]);
   const s = settingsRows[0];
+  // Provisioning runs right after sign-up; should it ever have failed, it is finished here.
+  if (!s && owner && retry) {
+    await provisionUser(owner);
+    return loadCatalog(owner, false);
+  }
   if (!s) throw new Error("Podešavanja nisu inicijalizovana – pokrenite `npm run db:seed`.");
   return {
     profiles: profileRows,
@@ -24,7 +44,8 @@ export async function loadCatalog(): Promise<{
   };
 }
 
-export async function listProjects(kind: "templates" | "mine") {
+/** The shared templates, or the user's own projects. */
+export async function listProjects(kind: "templates" | "mine", userId: string) {
   return db
     .select({
       id: projects.id,
@@ -37,13 +58,14 @@ export async function listProjects(kind: "templates" | "mine") {
       updatedAt: projects.updatedAt,
     })
     .from(projects)
-    .where(kind === "templates" ? eq(projects.status, "template") : ne(projects.status, "template"))
+    .where(kind === "templates" ? eq(projects.status, "template") : and(eq(projects.userId, userId), ne(projects.status, "template")))
     .orderBy(kind === "templates" ? asc(projects.name) : desc(projects.updatedAt));
 }
 
-export async function getProject(id: number) {
+/** A project the user may open: one of their own, or a shared template. */
+export async function getProject(id: number, userId: string) {
   const project = await db.query.projects.findFirst({
-    where: eq(projects.id, id),
+    where: and(eq(projects.id, id), or(eq(projects.userId, userId), eq(projects.status, "template"))),
     with: {
       members: { with: { profile: true }, orderBy: [asc(projectMembers.sortOrder)] },
       items: { with: { catalogItem: true }, orderBy: [asc(projectItems.sortOrder)] },
@@ -71,11 +93,11 @@ export async function getProject(id: number) {
 
 export type ProjectDetail = NonNullable<Awaited<ReturnType<typeof getProject>>>;
 
-/** Replaces a project's members and items. */
-export async function writeProjectContents(tx: Tx, projectId: number, members: MemberDraft[], items: ItemDraft[]) {
+/** Replaces a project's members and items, linking them to the owner's profiles and catalog entries. */
+export async function writeProjectContents(tx: Tx, projectId: number, owner: string | null, members: MemberDraft[], items: ItemDraft[]) {
   const [profileRows, catalogRows] = await Promise.all([
-    tx.select({ id: profiles.id, code: profiles.code }).from(profiles),
-    tx.select({ id: catalogItems.id, code: catalogItems.code }).from(catalogItems),
+    tx.select({ id: profiles.id, code: profiles.code }).from(profiles).where(ownedBy(profiles.userId, owner)),
+    tx.select({ id: catalogItems.id, code: catalogItems.code }).from(catalogItems).where(ownedBy(catalogItems.userId, owner)),
   ]);
   const profileId = new Map(profileRows.map((p) => [p.code, p.id]));
   const catalogId = new Map(catalogRows.map((c) => [c.code, c.id]));

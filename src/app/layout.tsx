@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
+import { Suspense } from "react";
+import { HeaderNav } from "@/components/auth/HeaderNav";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -30,17 +32,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </span>
               <span className="hidden font-semibold tracking-wide sm:inline">Ćaletova radionica</span>
             </Link>
-            <nav className="flex gap-4 text-sm whitespace-nowrap text-steel-300">
-              <Link href="/" className="hover:text-spark-400">
-                Moji projekti
-              </Link>
-              <Link href="/novi" className="hover:text-spark-400">
-                Novi projekat
-              </Link>
-              <Link href="/cenovnik" className="hover:text-spark-400">
-                Cenovnik
-              </Link>
-            </nav>
+            <Suspense fallback={null}>
+              <HeaderNav />
+            </Suspense>
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>

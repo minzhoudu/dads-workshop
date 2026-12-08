@@ -1,7 +1,8 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { db } from "@/db";
 import { catalogItems, profiles } from "@/db/schema";
+import { getCurrentUser } from "@/lib/session";
 import { PriceList, type CatalogRow, type ProfileRow } from "@/components/prices/PriceList";
 
 export const metadata = { title: "Cenovnik · Ćaletova radionica" };
@@ -12,8 +13,8 @@ export default function PricesPage() {
       <div>
         <h1 className="text-2xl font-semibold">Cenovnik</h1>
         <p className="mt-1 max-w-3xl text-sm text-steel-300">
-          Cene materijala iz kojih se računaju svi projekti. Promena cene ovde odmah menja procene u projektima. Zaključane cene (🔒) dugme
-          „Povuci trenutne cene“ nikad ne menja.
+          Cene materijala iz kojih se računaju svi projekti. Promena cene ovde odmah menja procene u projektima. Zaključane cene (🔒) dugme „Povuci
+          trenutne cene“ nikad ne menja.
         </p>
       </div>
       <Suspense fallback={<div className="card h-96 animate-pulse" />}>
@@ -24,11 +25,21 @@ export default function PricesPage() {
 }
 
 async function PriceLoader() {
+  const { id: userId } = await getCurrentUser();
   const [profileRows, catalogRows] = await Promise.all([
-    db.select().from(profiles).orderBy(asc(profiles.kind), asc(profiles.widthMm), asc(profiles.heightMm), asc(profiles.thicknessMm)),
-    db.select().from(catalogItems).orderBy(asc(catalogItems.category), asc(catalogItems.name)),
+    db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.userId, userId))
+      .orderBy(asc(profiles.kind), asc(profiles.widthMm), asc(profiles.heightMm), asc(profiles.thicknessMm)),
+    db.select().from(catalogItems).where(eq(catalogItems.userId, userId)).orderBy(asc(catalogItems.category), asc(catalogItems.name)),
   ]);
-  const track = (r: { priceSource: "estimate" | "manual" | "shop"; priceUpdatedAt: Date | null; sourceUrl: string | null; priceLocked: boolean }) => ({
+  const track = (r: {
+    priceSource: "estimate" | "manual" | "shop";
+    priceUpdatedAt: Date | null;
+    sourceUrl: string | null;
+    priceLocked: boolean;
+  }) => ({
     priceSource: r.priceSource,
     priceUpdatedAt: r.priceUpdatedAt?.toISOString() ?? null,
     sourceUrl: r.sourceUrl,
