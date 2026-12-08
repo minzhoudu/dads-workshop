@@ -1,10 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { deleteProject, revalidateProject, saveProject, type SavePayload } from "@/app/actions";
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import { SketchEditor } from "@/components/sketch/SketchEditor";
+
 import { moveViewState } from "@/lib/sketch/viewState";
 import { buildPositions, planStock } from "@/lib/cutlist";
 import { statusLabels } from "@/lib/format";
@@ -18,6 +20,12 @@ import { ItemsEditor } from "./ItemsEditor";
 import { MembersEditor } from "./MembersEditor";
 import { ParamsForm } from "./ParamsForm";
 import { PricePanel } from "./PricePanel";
+
+// three.js is large; it loads only when the 3D tab is first opened, and only in the browser.
+const Viewer3D = dynamic(() => import("@/components/viewer3d/Viewer3D"), {
+  ssr: false,
+  loading: () => <div className="animate-pulse rounded-lg bg-steel-850" style={{ height: "min(68vh, 560px)" }} />,
+});
 
 export interface WorkspaceProject {
   id: number;
@@ -73,7 +81,7 @@ export function ProjectWorkspace({
   const customMembers = history.value;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  const [sketchTab, setSketchTab] = useState<"editor" | "drawing">("editor");
+  const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">("editor");
   /** Cut list, parts table and hardware share one tabbed area under the drawing, so none of them needs long scrolling. */
   const [detailTab, setDetailTab] = useState<"cut" | "members" | "items">("cut");
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -494,6 +502,7 @@ export function ProjectWorkspace({
                     [
                       ["editor", "Interaktivni crtež"],
                       ["drawing", "Crtež sa merama"],
+                      ["3d", "3D"],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -535,6 +544,16 @@ export function ProjectWorkspace({
                   saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo"}
                   saveStatus={saveStatus}
                   editHint={generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined}
+                />
+              ) : sketchTab === "3d" ? (
+                <Viewer3D
+                  members={generated.members}
+                  profiles={profiles}
+                  memberPos={memberPos}
+                  highlight={highlight}
+                  onHighlight={setHighlight}
+                  selected={selected}
+                  onSelect={setSelected}
                 />
               ) : (
                 <Blueprint

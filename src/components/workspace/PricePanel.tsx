@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Position } from "@/lib/cutlist";
 import { money, number } from "@/lib/format";
 import type { PriceBreakdown, SteelPricing } from "@/lib/pricing";
 import type { ItemDraft, SettingsLite } from "@/lib/types";
+import { InfoTip } from "@/components/InfoTip";
 import { NumberField } from "./NumberField";
 
 interface Props {
@@ -80,8 +81,35 @@ export function PricePanel(props: Props) {
           )}
         </div>
         <Override label="Cena sata" unit="din" value={rate} isDefault={props.laborRate === null} onChange={props.onLaborRate} />
-        <Override label="Režija" unit="%" value={overhead} isDefault={props.overheadPct === null} onChange={props.onOverheadPct} />
-        <Override label="Marža" unit="%" value={markup} isDefault={props.markupPct === null} onChange={props.onMarkupPct} />
+        <Override
+          label="Režija"
+          unit="%"
+          value={overhead}
+          isDefault={props.overheadPct === null}
+          onChange={props.onOverheadPct}
+          hint={
+            <>
+              <b className="text-steel-100">Opšti troškovi radionice</b> koji se ne vide ni u jednom projektu posebno: struja, gas, žica i elektrode,
+              rezne i brusne ploče, habanje alata, kirija. Računa se od <b className="text-steel-100">materijala + rada</b>: 10 % znači još 10 din na
+              svakih 100 din. Režija vraća ono što radionica već troši – to nije zarada.
+            </>
+          }
+        />
+        <Override
+          label="Marža"
+          unit="%"
+          value={markup}
+          isDefault={props.markupPct === null}
+          onChange={props.onMarkupPct}
+          hintAlign="right"
+          hint={
+            <>
+              <b className="text-steel-100">Zarada povrh svih troškova</b> i rezerva ako posao potraje duže ili nešto mora da se prepravi. Računa se na
+              kraju, od <b className="text-steel-100">materijala + rada + režije + dostave</b>: 20 % znači još 20 din na svakih 100 din troška. Za
+              stalnog kupca može da se spusti samo u ovom projektu.
+            </>
+          }
+        />
         <div className="col-span-2">
           <label className="label">Dostava / montaža (fiksno)</label>
           <NumberField value={props.extraFee} min={0} unit="din" onChange={props.onExtraFee} />
@@ -146,16 +174,28 @@ function Override({
   value,
   isDefault,
   onChange,
+  hint,
+  hintAlign,
 }: {
   label: string;
   unit: string;
   value: number;
   isDefault: boolean;
   onChange: (v: number | null) => void;
+  /** Explanation behind a "?" next to the label. */
+  hint?: ReactNode;
+  hintAlign?: "left" | "right";
 }) {
   return (
     <div>
-      <label className="label">{label}</label>
+      <div className="mb-1 flex items-center gap-1.5">
+        <label className="label !mb-0">{label}</label>
+        {hint && (
+          <InfoTip align={hintAlign} label={`Šta je ${label.toLowerCase()}?`}>
+            {hint}
+          </InfoTip>
+        )}
+      </div>
       <NumberField value={value} min={0} unit={unit} onChange={onChange} />
       {!isDefault && (
         <button className="mt-1 text-[11px] text-steel-400 underline" onClick={() => onChange(null)}>
