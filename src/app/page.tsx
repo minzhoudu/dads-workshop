@@ -1,46 +1,42 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { listProjects } from "@/db/queries";
-import { ProjectsBrowser } from "@/components/ProjectsBrowser";
+import { GridSkeleton } from "@/components/GridSkeleton";
+import { ProjectGrid } from "@/components/ProjectGrid";
 
 export default function HomePage() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Projekti</h1>
-        <p className="mt-1 text-sm text-steel-300">
-          Izaberite gotov projekat i prilagodite mere, ili otvorite neki od svojih projekata.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Moji projekti</h1>
+          <p className="mt-1 text-sm text-steel-300">Poslovi za kupce, ponude i projekti u izradi.</p>
+        </div>
+        <Link href="/novi" className="btn btn-primary">
+          + Novi projekat
+        </Link>
       </div>
-      <Suspense fallback={<ListSkeleton />}>
-        <ProjectList />
+      <Suspense fallback={<GridSkeleton />}>
+        <MyProjects />
       </Suspense>
     </div>
   );
 }
 
-async function ProjectList() {
-  const rows = await listProjects();
+async function MyProjects() {
+  const rows = await listProjects("mine");
   return (
-    <ProjectsBrowser
-      projects={rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        description: r.description,
-        category: r.category,
-        status: r.status,
-        customerName: r.customerName,
-        generator: r.generator,
-      }))}
+    <ProjectGrid
+      projects={rows}
+      emptyMessage={
+        <>
+          Još nemate projekata.{" "}
+          <Link href="/novi" className="text-spark-400 underline">
+            Napravite prvi
+          </Link>{" "}
+          – izaberite najsličniji gotov projekat i prilagodite mere.
+        </>
+      }
     />
-  );
-}
-
-function ListSkeleton() {
-  return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="card h-32 animate-pulse" />
-      ))}
-    </div>
   );
 }

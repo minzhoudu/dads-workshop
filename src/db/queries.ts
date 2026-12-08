@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, ne } from "drizzle-orm";
 import type { CatalogItemLite, ItemDraft, MemberDraft, ProfileLite, SettingsLite } from "@/lib/types";
 import { db } from "./index";
 import { catalogItems, profiles, projectItems, projectMembers, projects, settings } from "./schema";
@@ -24,7 +24,7 @@ export async function loadCatalog(): Promise<{
   };
 }
 
-export async function listProjects() {
+export async function listProjects(kind: "templates" | "mine") {
   return db
     .select({
       id: projects.id,
@@ -37,7 +37,8 @@ export async function listProjects() {
       updatedAt: projects.updatedAt,
     })
     .from(projects)
-    .orderBy(desc(projects.updatedAt));
+    .where(kind === "templates" ? eq(projects.status, "template") : ne(projects.status, "template"))
+    .orderBy(kind === "templates" ? asc(projects.name) : desc(projects.updatedAt));
 }
 
 export async function getProject(id: number) {

@@ -1,37 +1,51 @@
-import { createProject } from "@/app/actions";
-import { CUSTOM, generators } from "@/lib/generators";
+import { Suspense } from "react";
+import { createCustomProject } from "@/app/actions";
+import { GridSkeleton } from "@/components/GridSkeleton";
+import { ProjectGrid } from "@/components/ProjectGrid";
+import { listProjects } from "@/db/queries";
 
 export default function NewProjectPage() {
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Novi projekat</h1>
-        <p className="mt-1 text-sm text-steel-400">
-          Izaberite tip – aplikacija pravi delove, skicu i cenu iz mera koje unesete. Za nešto sasvim drugačije
-          izaberite ručni projekat.
+        <p className="mt-1 text-sm text-steel-300">
+          Izaberite najsličniji gotov projekat i prilagodite mere, pa ga sačuvajte kao svoj. Za nešto sasvim drugačije
+          počnite od praznog projekta.
         </p>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {generators.map((g) => (
-          <form key={g.key} action={createProject} className="card flex flex-col gap-2">
-            <input type="hidden" name="generator" value={g.key} />
-            <span className="text-xs text-steel-400">{g.category}</span>
-            <h3 className="font-semibold">{g.name}</h3>
-            <p className="flex-1 text-sm text-steel-400">{g.description}</p>
-            <button className="btn btn-primary mt-2 self-start">Napravi</button>
-          </form>
-        ))}
-        <form action={createProject} className="card flex flex-col gap-2 border-dashed">
-          <input type="hidden" name="generator" value={CUSTOM} />
-          <span className="text-xs text-steel-400">Ostalo</span>
-          <h3 className="font-semibold">Ručni projekat</h3>
-          <p className="flex-1 text-sm text-steel-400">
-            Prazan projekat: sami dodajete šipke i ramove sa tačnim koordinatama. Skica, krojna lista i cena se računaju
-            isto kao kod gotovih tipova.
+
+      <form
+        action={createCustomProject}
+        className="card flex flex-wrap items-center justify-between gap-4 border-dashed"
+      >
+        <div>
+          <h2 className="font-semibold">Prazan ručni projekat</h2>
+          <p className="mt-1 max-w-2xl text-sm text-steel-400">
+            Sami dodajete šipke i ramove sa tačnim koordinatama. Skica, krojna lista i cena se računaju isto kao kod
+            gotovih projekata.
           </p>
-          <button className="btn btn-ghost mt-2 self-start">Napravi prazan</button>
-        </form>
+        </div>
+        <button className="btn btn-ghost">Napravi prazan projekat</button>
+      </form>
+
+      <div>
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-spark-400">Kreni od gotovog projekta</h2>
+        <Suspense fallback={<GridSkeleton />}>
+          <Templates />
+        </Suspense>
       </div>
     </div>
+  );
+}
+
+async function Templates() {
+  const rows = await listProjects("templates");
+  return (
+    <ProjectGrid
+      projects={rows}
+      grouped
+      emptyMessage="Nema gotovih projekata – pokrenite `npm run db:seed`."
+    />
   );
 }

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
 import { projects } from "@/db/schema";
-import { CUSTOM, defaultsOf, getGenerator } from "@/lib/generators";
+import { CUSTOM } from "@/lib/generators";
 import { materialize } from "@/lib/materialize";
 import type { ItemDraft, MemberDraft } from "@/lib/types";
 
@@ -124,32 +124,20 @@ export async function deleteProject(id: number) {
   redirect("/");
 }
 
-export async function createProject(formData: FormData) {
-  const key = String(formData.get("generator"));
-  const gen = getGenerator(key);
-  if (key !== CUSTOM && !gen) throw new Error("Nepoznat tip projekta");
-
-  const params = gen ? defaultsOf(gen.fields) : {};
-  const { profiles, catalog } = await loadCatalog();
-  const out = gen ? materialize(key, params, profiles, catalog) : { members: [], items: [], laborHours: 2 };
-
-  const id = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(projects)
-      .values({
-        name: gen ? `${gen.name} – novi` : "Novi ručni projekat",
-        description: gen?.description ?? "Projekat sa ručno unetim delovima.",
-        category: gen?.category ?? "Ostalo",
-        status: "draft",
-        generator: key,
-        params,
-        laborHours: out.laborHours,
-      })
-      .returning({ id: projects.id });
-    await writeProjectContents(tx, row.id, out.members, out.items);
-    return row.id;
-  });
+export async function createCustomProject() {
+  const [row] = await db
+    .insert(projects)
+    .values({
+      name: "Novi ručni projekat",
+      description: "Projekat sa ručno unetim delovima.",
+      category: "Ostalo",
+      status: "draft",
+      generator: CUSTOM,
+      params: {},
+      laborHours: 2,
+    })
+    .returning({ id: projects.id });
 
   revalidatePath("/");
-  redirect(`/projekti/${id}`);
+  redirect(`/projekti/${row.id}`);
 }

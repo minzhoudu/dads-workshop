@@ -32,7 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </Link>
             <nav className="flex gap-4 text-sm whitespace-nowrap text-steel-300">
               <Link href="/" className="hover:text-spark-400">
-                Projekti
+                Moji projekti
               </Link>
               <Link href="/novi" className="hover:text-spark-400">
                 Novi projekat
