@@ -1,15 +1,38 @@
 "use client";
 
-import { OrbitControls } from "@react-three/drei";
+import { Html, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { EdgesGeometry, type BufferGeometry, type Matrix4, MOUSE, TOUCH, Vector3 } from "three";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EdgesGeometry, type BufferGeometry, type Matrix4, type Mesh, MOUSE, TOUCH, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { number } from "@/lib/format";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { shareTouchWithPage } from "@/lib/touch";
 import { cutSummary, isMitered, resolveCuts } from "@/lib/joints";
 import { cutGeometry, memberMatrix, modelBounds, profileGeometry } from "@/lib/viewer3d/profile3d";
+import { recall3D, remember3D } from "@/lib/sketch/viewState";
+import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
+import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
+
+/** Editing the drawing from the 3D view: the same edit mode as the interactive drawing. */
+export interface Edit3D {
+  editing: boolean;
+  /** Puts changed pieces in the drawing, starting edit mode first when needed (it may ask, and refuse). */
+  apply: (members: MemberDraft[]) => void;
+  onStartEdit: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  saving: boolean;
+  saveLabel: string;
+  saveStatus?: ReactNode;
+  editHint?: string;
+  /** Opens the interactive drawing (with the same selection). */
+  onOpenDrawing: () => void;
+}
 
 export interface Viewer3DProps {
   members: MemberDraft[];
@@ -20,6 +43,9 @@ export interface Viewer3DProps {
   onHighlight?: (pos: number | null) => void;
   selected: number[];
   onSelect: (indices: number[]) => void;
+  /** Key for remembering the view (camera, colours, hidden parts) while the tab is closed: the project id. */
+  scene: string;
+  edit?: Edit3D;
 }
 
 type Preset = "iso" | "front" | "top" | "side";
@@ -33,7 +59,18 @@ const PRESETS: Record<Preset, { label: string; dir: Vec3; up: Vec3 }> = {
   side: { label: "Sa strane", dir: [-1, 0, 0], up: [0, 1, 0] },
 };
 
-const COLORS = { steel: "#9aa6b2", edge: "#1b232b", selected: "#ff8a3d", highlight: "#7cc4ff" };
+const COLORS = { steel: "#9aa6b2", edge: "#1b232b", selected: "#ff8a3d", highlight: "#7cc4ff", measure: "#ffd166" };
+
+/** Distinct colours for "by group" and "by profile", readable on the dark background. */
+const PALETTE = ["#5fb3f9", "#ffb86b", "#7ddc7d", "#f78fb3", "#c9a0ff", "#ffe066", "#4fd8c8", "#ff8f70", "#a3b8ff", "#d4e157", "#e0a96d", "#9ee6ff"];
+
+type ColorMode = "steel" | "profile" | "group";
+type Tool = "select" | "measure";
+
+/** How far a measuring click looks for a corner to snap to, in screen pixels. */
+const SNAP_PX = 14;
+
+const EMPTY: ReadonlySet<number> = new Set();
 
 interface Piece {
   index: number;
@@ -41,14 +78,20 @@ interface Piece {
   geometry: BufferGeometry;
   edges: BufferGeometry;
   pos: number;
+  group: string;
+  /** Where the piece moves in the exploded view, at full spread. */
+  spread: Vector3;
 }
 
 /**
- * Read-only 3D view of the bars, built from the same data as the 2D views: each bar is its real
- * profile section extruded between its two ends. Selection and the cut-list highlight are shared
- * with the drawing and the tables.
+ * 3D view of the bars, built from the same data as the 2D views: each bar is its real profile
+ * section extruded between its two ends. Selection and the cut-list highlight are shared with the
+ * drawing and the tables. Groups can be hidden, the model coloured by group or profile, pulled
+ * apart (exploded) and measured.
  */
-export default function Viewer3D({ members, profiles, memberPos, highlight, onHighlight, selected, onSelect }: Viewer3DProps) {
+export default function Viewer3D({ members, profiles, memberPos, highlight, onHighlight, selected, onSelect, scene, edit }: Viewer3DProps) {
+  // What the user had set up the last time this project's 3D view was open.
+  const [recalled] = useState(() => recall3D(scene));
   const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
 
   // One unit-length geometry per profile, stretched per bar by its matrix.
@@ -94,45 +137,218 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     [mitered],
   );
 
+  const pad = useMemo(() => Math.max(0, ...members.map((m) => byCode.get(m.profileCode)?.widthMm ?? 0)) / 2, [members, byCode]);
+  const bounds = useMemo(
+    () =>
+      modelBounds(
+        members.flatMap((m) => [m.a, m.b]),
+        pad,
+      ),
+    [members, pad],
+  );
+
   const pieces = useMemo(() => {
+    const mid = (m: MemberDraft) => new Vector3((m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2, (m.a[2] + m.b[2]) / 2);
+    const [min, max] = bounds;
+    const center = new Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+    const groupCenters = new Map<string, { sum: Vector3; n: number }>();
+    for (const m of members) {
+      const g = groupCenters.get(m.group) ?? { sum: new Vector3(), n: 0 };
+      g.sum.add(mid(m));
+      g.n++;
+      groupCenters.set(m.group, g);
+    }
     const out: Piece[] = [];
     members.forEach((m, index) => {
       const shape = mitered.get(index) ?? shapes.get(m.profileCode);
       const matrix = memberMatrix(m.a, m.b);
-      if (shape && matrix) out.push({ index, matrix, ...shape, pos: memberPos[index] });
+      if (!shape || !matrix) return;
+      // Groups move away from the model's centre, and pieces away from their group's centre.
+      const g = groupCenters.get(m.group)!;
+      const gc = g.sum.clone().divideScalar(g.n);
+      const spread = gc.clone().sub(center).multiplyScalar(0.5).add(mid(m).sub(gc).multiplyScalar(0.3));
+      out.push({ index, matrix, ...shape, pos: memberPos[index], group: m.group, spread });
     });
     return out;
-  }, [members, shapes, mitered, memberPos]);
+  }, [members, shapes, mitered, memberPos, bounds]);
 
-  const bounds = useMemo(() => {
-    const pad = Math.max(0, ...members.map((m) => byCode.get(m.profileCode)?.widthMm ?? 0)) / 2;
-    return modelBounds(
-      members.flatMap((m) => [m.a, m.b]),
-      pad,
-    );
-  }, [members, byCode]);
+  const groups = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const m of members) out.set(m.group, (out.get(m.group) ?? 0) + 1);
+    return [...out.entries()];
+  }, [members]);
+  const profileOrder = useMemo(() => [...new Set(members.map((m) => m.profileCode))], [members]);
 
-  const [preset, setPreset] = useState<Preset>("iso");
-  // Bumped to re-apply the current preset (the "Uklopi" button) after the user has orbited away.
-  const [fitKey, setFitKey] = useState(0);
+  const [preset, setPreset] = useState<Preset>(() => (recalled?.preset as Preset) ?? "iso");
+  // A request to move the camera: a preset fitted to the whole model, or the selection fitted
+  // from where the camera looks now. Key 0 is the first placement, unless a camera is remembered.
+  const [fit, setFit] = useState<{ key: number; preset: Preset | null; bounds: [Vec3, Vec3] | null }>(() => ({ key: 0, preset: (recalled?.preset as Preset) ?? "iso", bounds: null }));
+  const fitPreset = (p: Preset) => setFit((f) => ({ key: f.key + 1, preset: p, bounds: null }));
   const selSet = useMemo(() => new Set(selected), [selected]);
   const [hover, setHover] = useState<number | null>(null);
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set(recalled?.hidden ?? []));
+  // Single hidden pieces, by index: only meaningful while the model keeps the same pieces.
+  const [hiddenPieces, setHiddenPieces] = useState<{ count: number; set: Set<number> }>(() => ({
+    count: recalled?.pieceCount ?? 0,
+    set: new Set(recalled?.hiddenPieces ?? []),
+  }));
+  const hiddenSet = hiddenPieces.count === members.length ? hiddenPieces.set : EMPTY;
+  const hidePieces = (indices: Iterable<number>) => setHiddenPieces({ count: members.length, set: new Set([...hiddenSet, ...indices]) });
+  const [groupsOpen, setGroupsOpen] = useState(recalled?.groupsOpen ?? false);
+  const [colorMode, setColorMode] = useState<ColorMode>(() => (recalled?.colorMode as ColorMode) ?? "steel");
+  const [explode, setExplode] = useState(recalled?.explode ?? 0);
+  const [menu, setMenu] = useState<{ x: number; y: number; index: number | null } | null>(null);
+  const rightDown = useRef<{ x: number; y: number; index: number | null } | null>(null);
+
+  useEffect(() => {
+    remember3D(scene, { preset, colorMode, hidden: [...hidden], hiddenPieces: [...hiddenSet], pieceCount: members.length, explode, groupsOpen });
+  }, [scene, preset, colorMode, hidden, hiddenSet, members.length, explode, groupsOpen]);
+  const rememberCamera = useCallback((camera: { position: Vec3; target: Vec3; up: Vec3 }) => remember3D(scene, { camera }), [scene]);
+  // What the camera keeps in frame: the model as it is drawn, pulled apart or not.
+  const viewBounds = useMemo(() => {
+    if (!explode) return bounds;
+    return modelBounds(
+      pieces.flatMap((p) => {
+        const m = members[p.index];
+        const d = p.spread.clone().multiplyScalar(explode);
+        const at = (q: Vec3): Vec3 => [q[0] + d.x, q[1] + d.y, q[2] + d.z];
+        return [at(m.a), at(m.b)];
+      }),
+      pad,
+    );
+  }, [bounds, explode, pieces, members, pad]);
+  const [tool, setTool] = useState<Tool>("select");
+  const [points, setPoints] = useState<Vector3[]>([]);
   const down = useRef<{ x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+
+  const colorOf = (p: Piece) => {
+    if (colorMode === "group") return PALETTE[groups.findIndex(([g]) => g === p.group) % PALETTE.length];
+    if (colorMode === "profile") return PALETTE[profileOrder.indexOf(members[p.index].profileCode) % PALETTE.length];
+    return COLORS.steel;
+  };
 
   function pick(e: ThreeEvent<MouseEvent>, index: number) {
     e.stopPropagation();
     // A drag that orbits the model ends in a click too; only a real click selects.
     if (e.delta > 4) return;
+    if (tool === "measure") {
+      const p = snapToCorner(e, box.current);
+      setPoints((prev) => (prev.length >= 2 ? [p] : [...prev, p]));
+      return;
+    }
     const additive = e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey;
     if (!additive) onSelect([index]);
     else onSelect(selSet.has(index) ? selected.filter((i) => i !== index) : [...selected, index]);
   }
+
+  /** Bounds of the given pieces as drawn now (pulled apart or not), for "Približi izabrano". */
+  function boundsOf(indices: number[]): [Vec3, Vec3] | null {
+    const ps = pieces.filter((p) => indices.includes(p.index));
+    if (!ps.length) return null;
+    const pad1 = Math.max(0, ...ps.map((p) => byCode.get(members[p.index].profileCode)?.widthMm ?? 0)) / 2;
+    return modelBounds(
+      ps.flatMap((p) => {
+        const m = members[p.index];
+        const d = p.spread.clone().multiplyScalar(explode);
+        return [m.a, m.b].map((q): Vec3 => [q[0] + d.x, q[1] + d.y, q[2] + d.z]);
+      }),
+      pad1,
+    );
+  }
+
+  /** The right-click menu: for the piece under the pointer (and the rest of the selection), or for the view. */
+  function menuItems(index: number | null): MenuItem[] {
+    const sel = index === null ? selected : selSet.has(index) ? selected : [index];
+    const anyHidden = hidden.size > 0 || hiddenSet.size > 0;
+    const showAll = { label: "Prikaži sve", disabled: !anyHidden, onClick: () => (setHidden(new Set()), setHiddenPieces({ count: members.length, set: new Set() })) };
+    const editing = !!edit?.editing;
+    if (index === null) {
+      return [
+        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => onSelect(members.map((_, i) => i)) },
+        ...(selected.length ? [{ label: "Poništi izbor", shortcut: "Esc", onClick: () => onSelect([]) }] : []),
+        showAll,
+        "separator",
+        { label: "Uklopi prikaz", onClick: () => fitPreset(preset) },
+        ...(selected.length ? [{ label: "Približi izabrano", onClick: () => zoomTo(selected) }] : []),
+        ...(edit && !editing ? (["separator", { label: "✎ Uredi crtež", title: edit.editHint, onClick: edit.onStartEdit }] satisfies MenuItem[]) : []),
+      ];
+    }
+    const n = sel.length;
+    const group = members[index].group;
+    const groupName = group || "Bez grupe";
+    return [
+      ...(edit
+        ? jointMenuItems(members, sel, byCode, (r) => {
+            if ("error" in r) window.alert(jointError(members, r));
+            else edit.apply(r);
+          })
+        : []),
+      { label: `Izaberi celu grupu „${groupName}“`, onClick: () => onSelect(members.flatMap((m, i) => (m.group === group ? [i] : []))) },
+      {
+        label: "Prikaz",
+        items: [
+          { label: n > 1 ? `Sakrij izabrane (${n})` : "Sakrij ovaj deo", onClick: () => (hidePieces(sel), onSelect([])) },
+          { label: n > 1 ? `Prikaži samo izabrane (${n})` : "Prikaži samo ovaj deo", onClick: () => hidePieces(members.flatMap((_, i) => (sel.includes(i) ? [] : [i]))) },
+          "separator",
+          { label: `Sakrij grupu „${groupName}“`, onClick: () => (setHidden((h) => new Set([...h, group])), onSelect([])) },
+          { label: `Prikaži samo grupu „${groupName}“`, onClick: () => setHidden(new Set(groups.map(([g]) => g).filter((g) => g !== group))) },
+          "separator",
+          showAll,
+        ],
+      },
+      { label: n > 1 ? `Približi izabrane (${n})` : "Približi ovaj deo", onClick: () => zoomTo(sel) },
+      ...(edit
+        ? ([
+            "separator",
+            { label: "Otvori na crtežu", onClick: edit.onOpenDrawing },
+            {
+              label: n > 1 ? `Ukloni (${n})` : "Ukloni",
+              shortcut: editing ? "Del" : undefined,
+              danger: true,
+              onClick: () => removePieces(sel),
+            },
+          ] satisfies MenuItem[])
+        : []),
+    ];
+  }
+
+  function zoomTo(indices: number[]) {
+    const b = boundsOf(indices);
+    if (b) setFit((f) => ({ key: f.key + 1, preset: null, bounds: b }));
+  }
+
+  function removePieces(indices: number[]) {
+    if (!edit || !indices.length) return;
+    const drop = new Set(indices);
+    edit.apply(members.filter((_, i) => !drop.has(i)));
+    onSelect([]);
+  }
+
+  function chooseTool(t: Tool) {
+    setTool(t);
+    setPoints([]);
+    // Distances only mean something on the assembled model.
+    if (t === "measure") setExplode(0);
+  }
+
+  const toggleGroup = (g: string) =>
+    setHidden((h) => {
+      const next = new Set(h);
+      if (next.has(g)) next.delete(g);
+      else next.add(g);
+      return next;
+    });
 
   const info = selected.length === 1 ? members[selected[0]] : null;
   const infoProfile = info ? byCode.get(info.profileCode) : undefined;
   const [min, max] = bounds;
   const floorY = min[1];
   const span = Math.max(max[0] - min[0], max[2] - min[2], 1000);
+  const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 500);
+  const visible = pieces.filter((p) => !hidden.has(p.group) && !hiddenSet.has(p.index));
+  const hiddenCount = groups.filter(([g]) => hidden.has(g)).length;
+  const measured = points.length === 2 ? points[1].clone().sub(points[0]) : null;
 
   return (
     <div className="space-y-2">
@@ -144,22 +360,145 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
               className={`px-3 py-1.5 text-xs font-semibold ${preset === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
               onClick={() => {
                 setPreset(key);
-                setFitKey((k) => k + 1);
+                fitPreset(key);
               }}
             >
               {PRESETS[key].label}
             </button>
           ))}
         </div>
-        <button className="btn btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setFitKey((k) => k + 1)} title="Vrati ceo model u kadar">
+        <button className="btn btn-ghost px-2.5 py-1.5 text-xs" onClick={() => fitPreset(preset)} title="Vrati ceo model u kadar">
           ⤢ Uklopi
         </button>
+        <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
+          {(
+            [
+              ["select", "↖ Izbor"],
+              ["measure", "📏 Meri"],
+            ] as const
+          ).map(([t, label]) => (
+            <button
+              key={t}
+              className={`px-3 py-1.5 text-xs font-semibold ${tool === t ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
+              onClick={() => chooseTool(t)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${groupsOpen ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 text-steel-300 hover:border-steel-400"}`}
+          onClick={() => setGroupsOpen(!groupsOpen)}
+          aria-pressed={groupsOpen}
+        >
+          👁 Grupe{hiddenCount > 0 && <span className="ml-1 text-spark-300">({hiddenCount} skriveno)</span>}
+        </button>
+        <label className="flex items-center gap-1.5 text-xs text-steel-400">
+          Boja
+          <select className="input w-auto py-1 text-xs" value={colorMode} onChange={(e) => setColorMode(e.target.value as ColorMode)}>
+            <option value="steel">čelik</option>
+            <option value="group">po grupi</option>
+            <option value="profile">po profilu</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-xs text-steel-400" title="Razmakni delove da se vidi kako se sklapaju">
+          Rastavi
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(explode * 100)}
+            onChange={(e) => {
+              setExplode(Number(e.target.value) / 100);
+              if (tool === "measure") chooseTool("select");
+            }}
+            className="w-28 accent-spark-500"
+          />
+        </label>
+        {hiddenSet.size > 0 && (
+          <button
+            className="rounded-md border border-spark-500/50 bg-spark-500/10 px-2.5 py-1.5 text-xs font-semibold text-spark-200 hover:bg-spark-500/20"
+            onClick={() => setHiddenPieces({ count: members.length, set: new Set() })}
+            title="Vrati delove sakrivene desnim klikom"
+          >
+            Prikaži skrivene delove ({hiddenSet.size})
+          </button>
+        )}
+        {edit && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {edit.editing ? (
+              <>
+                <span className="rounded-full bg-spark-500/15 px-2.5 py-1 text-xs font-semibold text-spark-300">Režim uređivanja</span>
+                {edit.saveStatus}
+                <div className="flex">
+                  <button className="btn btn-ghost px-2.5 py-1.5 text-xs" disabled={!edit.canUndo} onClick={edit.onUndo} title="Poništi (Ctrl+Z)" aria-label="Poništi">
+                    ↶
+                  </button>
+                  <button className="btn btn-ghost px-2.5 py-1.5 text-xs" disabled={!edit.canRedo} onClick={edit.onRedo} title="Vrati (Ctrl+Y)" aria-label="Vrati">
+                    ↷
+                  </button>
+                </div>
+                <button className="btn btn-ghost" onClick={edit.onCancel} disabled={edit.saving}>
+                  Otkaži
+                </button>
+                <button className="btn btn-primary" onClick={edit.onSave} disabled={edit.saving}>
+                  {edit.saving ? "Čuvam…" : edit.saveLabel}
+                </button>
+              </>
+            ) : (
+              <button className="btn btn-ghost" onClick={edit.onStartEdit} title={edit.editHint}>
+                ✎ Uredi
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div
-        className="relative overflow-hidden rounded-lg bg-gradient-to-b from-steel-800 to-steel-950 ring-1 ring-sky-200/10"
+        ref={box}
+        tabIndex={-1}
+        className="relative overflow-hidden rounded-lg bg-gradient-to-b from-steel-800 to-steel-950 ring-1 ring-sky-200/10 outline-none"
         style={{ height: "min(68vh, 560px)" }}
-        onPointerDown={(e) => (down.current = { x: e.clientX, y: e.clientY })}
+        onPointerDownCapture={(e) => {
+          // Runs before the pieces' handlers, which fill in the piece under the pointer.
+          rightDown.current = e.button === 2 ? { x: e.clientX, y: e.clientY, index: null } : null;
+        }}
+        onPointerDown={(e) => {
+          down.current = { x: e.clientX, y: e.clientY };
+          box.current?.focus({ preventScroll: true });
+        }}
+        onPointerUp={(e) => {
+          // A right click opens the menu; a right drag pans the view (on every system, the menu
+          // waits for the button to come up).
+          const r = rightDown.current;
+          rightDown.current = null;
+          if (e.button !== 2 || !r || Math.hypot(e.clientX - r.x, e.clientY - r.y) > 4) return;
+          if (r.index !== null && !selSet.has(r.index)) onSelect([r.index]);
+          setMenu({ x: e.clientX, y: e.clientY, index: r.index });
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            if (points.length) setPoints([]);
+            else if (selected.length) onSelect([]);
+            return;
+          }
+          const mod = e.ctrlKey || e.metaKey;
+          if (mod && e.key.toLowerCase() === "a") {
+            e.preventDefault();
+            onSelect(members.map((_, i) => i));
+          } else if (edit?.editing && (e.key === "Delete" || e.key === "Backspace") && selected.length) {
+            e.preventDefault();
+            removePieces(selected);
+          } else if (edit?.editing && mod && e.key.toLowerCase() === "z") {
+            e.preventDefault();
+            if (e.shiftKey) edit.onRedo();
+            else edit.onUndo();
+          } else if (edit?.editing && mod && e.key.toLowerCase() === "y") {
+            e.preventDefault();
+            edit.onRedo();
+          }
+        }}
       >
         <Canvas
           frameloop="demand"
@@ -168,8 +507,9 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
           onPointerMissed={(e) => {
             const d = down.current;
             // Clicking empty space clears the selection, but not at the end of an orbit drag.
-            if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4) onSelect([]);
+            if (tool === "select" && d && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4) onSelect([]);
           }}
+          style={{ cursor: tool === "measure" ? "crosshair" : undefined }}
         >
           <hemisphereLight args={["#eef4ff", "#3a3226", 1.1]} />
           <directionalLight position={[1, 2, 1.5]} intensity={1.6} />
@@ -179,44 +519,129 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
             position={[(min[0] + max[0]) / 2, floorY - 0.5, (min[2] + max[2]) / 2]}
           />
 
-          {pieces.map((p) => {
+          {visible.map((p) => {
             const isSel = selSet.has(p.index);
             const lit = !isSel && (hover === p.index || (highlight != null && highlight === p.pos));
+            const base = colorOf(p);
+            const color = isSel ? COLORS.selected : lit && colorMode === "steel" ? COLORS.highlight : base;
             return (
-              <group key={p.index} matrix={p.matrix} matrixAutoUpdate={false}>
-                <mesh
-                  geometry={p.geometry}
-                  onClick={(e) => pick(e, p.index)}
-                  onPointerOver={(e) => {
-                    e.stopPropagation();
-                    setHover(p.index);
-                    onHighlight?.(p.pos);
-                  }}
-                  onPointerOut={() => {
-                    setHover((h) => (h === p.index ? null : h));
-                    onHighlight?.(null);
-                  }}
-                >
-                  <meshStandardMaterial
-                    color={isSel ? COLORS.selected : lit ? COLORS.highlight : COLORS.steel}
-                    metalness={0.55}
-                    roughness={0.45}
-                    emissive={isSel ? COLORS.selected : "#000000"}
-                    emissiveIntensity={isSel ? 0.25 : 0}
-                  />
-                </mesh>
-                <lineSegments geometry={p.edges}>
-                  <lineBasicMaterial color={COLORS.edge} />
-                </lineSegments>
+              <group key={p.index} position={[p.spread.x * explode, p.spread.y * explode, p.spread.z * explode]}>
+                <group matrix={p.matrix} matrixAutoUpdate={false}>
+                  <mesh
+                    geometry={p.geometry}
+                    onClick={(e) => pick(e, p.index)}
+                    onPointerDown={(e) => {
+                      if (e.button !== 2) return;
+                      // The nearest piece under the pointer is the one the menu is for.
+                      e.stopPropagation();
+                      if (rightDown.current) rightDown.current.index = p.index;
+                    }}
+                    onPointerOver={(e) => {
+                      e.stopPropagation();
+                      setHover(p.index);
+                      onHighlight?.(p.pos);
+                    }}
+                    onPointerOut={() => {
+                      setHover((h) => (h === p.index ? null : h));
+                      onHighlight?.(null);
+                    }}
+                  >
+                    <meshStandardMaterial
+                      color={color}
+                      metalness={colorMode === "steel" ? 0.55 : 0.2}
+                      roughness={0.45}
+                      emissive={isSel ? COLORS.selected : lit ? "#ffffff" : "#000000"}
+                      emissiveIntensity={isSel ? 0.25 : lit && colorMode !== "steel" ? 0.25 : 0}
+                    />
+                  </mesh>
+                  <lineSegments geometry={p.edges}>
+                    <lineBasicMaterial color={COLORS.edge} />
+                  </lineSegments>
+                </group>
               </group>
             );
           })}
 
-          <CameraRig bounds={bounds} preset={preset} fitKey={fitKey} />
+          {points.map((p, i) => (
+            <mesh key={i} position={p} renderOrder={10}>
+              <sphereGeometry args={[size * 0.006, 12, 8]} />
+              <meshBasicMaterial color={COLORS.measure} depthTest={false} />
+            </mesh>
+          ))}
+          {measured && (
+            <>
+              <Line points={[points[0], points[1]]} color={COLORS.measure} lineWidth={2} depthTest={false} renderOrder={10} />
+              <Html position={points[0].clone().add(points[1]).multiplyScalar(0.5)} center zIndexRange={[20, 0]}>
+                <div className="pointer-events-none rounded bg-steel-950/90 px-2 py-1 text-center font-mono text-xs whitespace-nowrap text-amber-200 ring-1 ring-amber-300/40">
+                  <div className="text-sm font-semibold">{number(Math.round(measured.length()))} mm</div>
+                  <div className="text-[10px] text-steel-300">
+                    ↔ {number(Math.abs(Math.round(measured.x)))} · ↕ {number(Math.abs(Math.round(measured.y)))} · ⤢ {number(Math.abs(Math.round(measured.z)))}
+                  </div>
+                </div>
+              </Html>
+            </>
+          )}
+
+          <CameraRig fitBounds={viewBounds} fit={fit} initial={recalled?.camera ?? null} onCamera={rememberCamera} />
         </Canvas>
 
+        {groupsOpen && (
+          <div className="absolute top-2 right-2 flex max-h-[calc(100%-3.5rem)] w-64 flex-col rounded-md bg-steel-950/90 text-xs ring-1 ring-steel-700">
+            <div className="flex items-center justify-between border-b border-steel-800 px-2.5 py-1.5">
+              <span className="font-semibold text-steel-200">Grupe</span>
+              <span className="flex gap-2">
+                <button className="text-sky-300 hover:underline" onClick={() => setHidden(new Set())}>
+                  sve
+                </button>
+                <button className="text-steel-400 hover:text-steel-200" onClick={() => setGroupsOpen(false)} aria-label="Zatvori">
+                  ✕
+                </button>
+              </span>
+            </div>
+            <ul className="overflow-y-auto py-1">
+              {groups.map(([g, n], i) => (
+                <li key={g} className="group/row flex items-center gap-2 px-2.5 py-1 hover:bg-steel-800/70">
+                  <input type="checkbox" checked={!hidden.has(g)} onChange={() => toggleGroup(g)} className="accent-spark-500" id={`g3d-${i}`} />
+                  {colorMode === "group" && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />}
+                  <label htmlFor={`g3d-${i}`} className={`min-w-0 flex-1 truncate ${hidden.has(g) ? "text-steel-500" : "text-steel-200"}`} title={g}>
+                    {g || "Bez grupe"} <span className="text-steel-500">{n}</span>
+                  </label>
+                  <button
+                    className="text-[11px] text-steel-500 opacity-0 group-hover/row:opacity-100 hover:text-spark-300 max-md:opacity-100"
+                    title="Prikaži samo ovu grupu"
+                    onClick={() => setHidden(new Set(groups.map(([x]) => x).filter((x) => x !== g)))}
+                  >
+                    samo
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {colorMode === "profile" && (
+          <div className="pointer-events-none absolute top-2 left-2 space-y-0.5 rounded bg-steel-950/80 px-2 py-1.5 text-[11px] text-steel-200">
+            {profileOrder.map((code, i) => (
+              <div key={code} className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />
+                {byCode.get(code)?.name ?? code}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.index)} onClose={() => setMenu(null)} />}
+
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-steel-950/80 px-2 py-1 text-[11px] text-steel-300">
-          {info && infoProfile ? (
+          {tool === "measure" ? (
+            points.length === 0 ? (
+              "Klikni prvu tačku – lepi se za uglove delova"
+            ) : points.length === 1 ? (
+              "Klikni drugu tačku · Esc poništava"
+            ) : (
+              "Novi klik počinje novo merenje · Esc briše"
+            )
+          ) : info && infoProfile ? (
             <>
               <b className="text-spark-300">{info.label || info.group}</b> · {infoProfile.name} · {number(Math.round(cuts[selected[0]].longMm))} mm
               {cutSummary(cuts[selected[0]]) && <> · {cutSummary(cuts[selected[0]])}</>}
@@ -224,7 +649,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
           ) : selected.length > 1 ? (
             `Izabrano ${selected.length}`
           ) : (
-            "Okreći levim tasterom, pomeraj desnim, zumiraj točkićem · na telefonu sa dva prsta"
+            "Okreći levim tasterom, pomeraj desnim, zumiraj točkićem · desni klik za meni · na telefonu sa dva prsta"
           )}
         </div>
       </div>
@@ -233,34 +658,107 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
 }
 
 /**
- * Orbit controls plus camera placement: on load, and whenever a preset is picked or "Uklopi" is
- * pressed, the camera looks at the whole model from the preset's direction.
+ * The clicked point, moved to the nearest corner of the clicked piece when one is within a few
+ * pixels on screen, so a measurement can start and end exactly at an edge.
  */
-function CameraRig({ bounds, preset, fitKey }: { bounds: [Vec3, Vec3]; preset: Preset; fitKey: number }) {
+function snapToCorner(e: ThreeEvent<MouseEvent>, el: HTMLElement | null): Vector3 {
+  const hit = e.point.clone();
+  const mesh = e.object as Mesh;
+  const pos = mesh.geometry?.getAttribute("position");
+  if (!pos || !el) return hit;
+  const w = el.clientWidth;
+  const h = el.clientHeight;
+  const toScreen = (v: Vector3) => {
+    const p = v.clone().project(e.camera);
+    return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
+  };
+  const [hx, hy] = toScreen(hit);
+  let best: Vector3 | null = null;
+  let bestD = SNAP_PX;
+  const v = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const [x, y] = toScreen(v);
+    const d = Math.hypot(x - hx, y - hy);
+    if (d < bestD) {
+      bestD = d;
+      best = v.clone();
+    }
+  }
+  return best ?? hit;
+}
+
+/**
+ * Orbit controls plus camera placement. The camera moves only when asked (`fit`): a preset looks at
+ * the whole model (as drawn, pulled apart or not) from the preset's direction; a fit without a
+ * preset brings the given bounds into view from the current direction. On mount a remembered
+ * camera (`initial`) is put back instead. Every change is reported through `onCamera`.
+ */
+function CameraRig({
+  fitBounds,
+  fit,
+  initial,
+  onCamera,
+}: {
+  fitBounds: [Vec3, Vec3];
+  fit: { key: number; preset: Preset | null; bounds: [Vec3, Vec3] | null };
+  initial: { position: Vec3; target: Vec3; up: Vec3 } | null;
+  onCamera: (c: { position: Vec3; target: Vec3; up: Vec3 }) => void;
+}) {
   const { camera, invalidate, size } = useThree();
   // The element OrbitControls listens on, as drei picks it.
   const eventTarget = useThree((st) => (st.events.connected ?? st.gl.domElement) as HTMLElement | null);
   const controls = useRef<OrbitControlsImpl>(null);
 
+  // Kept current for the effect below without making it re-run on every resize. Declared first,
+  // so it is updated before that effect runs.
+  const latest = useRef({ fitBounds, size, initial, onCamera });
   useEffect(() => {
-    const [min, max] = bounds;
+    latest.current = { fitBounds, size, initial, onCamera };
+  });
+
+  const report = useCallback(() => {
+    const t = controls.current?.target;
+    if (!t) return;
+    const v = (q: Vector3): Vec3 => [q.x, q.y, q.z];
+    latest.current.onCamera({ position: v(camera.position), target: v(t), up: v(camera.up) });
+  }, [camera]);
+
+  useEffect(() => {
+    const { fitBounds: whole, size: sz, initial: start } = latest.current;
+    if (fit.key === 0 && start) {
+      camera.up.set(...start.up);
+      camera.position.set(...start.position);
+      controls.current?.target.set(...start.target);
+      camera.lookAt(...start.target);
+      controls.current?.update();
+      invalidate();
+      return;
+    }
+    const [min, max] = fit.bounds ?? whole;
+    let dir: Vector3;
+    if (fit.preset) {
+      const p = PRESETS[fit.preset];
+      camera.up.set(...p.up);
+      dir = new Vector3(...p.dir);
+    } else {
+      const t = controls.current?.target ?? new Vector3();
+      dir = camera.position.clone().sub(t);
+    }
     const center = new Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
     const radius = Math.max(new Vector3(max[0] - min[0], max[1] - min[1], max[2] - min[2]).length() / 2, 200);
-    const { dir, up } = PRESETS[preset];
     const fov = ((camera as { fov?: number }).fov ?? 35) * (Math.PI / 180);
-    const aspect = size.width / Math.max(size.height, 1);
+    const aspect = sz.width / Math.max(sz.height, 1);
     // Distance at which a sphere around the model fits the view; a sphere is generous for flat
     // frames, so the camera comes a bit closer.
-    const fit = radius / Math.sin(Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * aspect)) / 2);
-    camera.up.set(...up);
-    camera.position.copy(center).add(new Vector3(...dir).normalize().multiplyScalar(fit * 0.85));
+    const dist = radius / Math.sin(Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * aspect)) / 2);
+    camera.position.copy(center).add(dir.normalize().multiplyScalar(dist * 0.85));
     camera.lookAt(center);
     controls.current?.target.copy(center);
     controls.current?.update();
     invalidate();
-    // The size is left out on purpose: resizing keeps the user's own camera.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bounds, preset, fitKey, camera, invalidate]);
+    report();
+  }, [fit, camera, invalidate, report]);
 
   // Like the 2D drawing on a phone: one finger scrolls the page, two fingers turn and zoom the model.
   useEffect(() => {
@@ -273,6 +771,7 @@ function CameraRig({ bounds, preset, fitKey }: { bounds: [Vec3, Vec3]; preset: P
       ref={controls}
       makeDefault
       enableDamping={false}
+      onEnd={report}
       mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }}
       // One finger is left to the page; -1 matches no touch action.
       touches={{ ONE: -1 as TOUCH, TWO: TOUCH.DOLLY_ROTATE }}

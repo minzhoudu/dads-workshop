@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type MenuItem =
-  | { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; danger?: boolean }
+  | { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; danger?: boolean; title?: string }
+  | { label: string; items: MenuItem[]; disabled?: boolean }
   | "separator";
 
-/** A small menu at a screen position; closes on outside click, Escape, scroll or resize. */
+const PANEL = "z-50 min-w-56 rounded-lg border border-steel-600 bg-steel-850 py-1 text-sm shadow-2xl shadow-black/60";
+
+/**
+ * A small menu at a screen position; closes on outside click, Escape, scroll or resize. An item
+ * with `items` opens a submenu beside it on hover or click (click for touch).
+ */
 export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -39,34 +45,73 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   }, [onClose]);
 
   return (
-    <div
-      ref={ref}
-      role="menu"
-      className="fixed z-50 min-w-56 overflow-hidden rounded-lg border border-steel-600 bg-steel-850 py-1 text-sm shadow-2xl shadow-black/60"
-      style={{ left: x, top: y }}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {items.map((item, i) =>
-        item === "separator" ? (
-          <div key={i} className="my-1 border-t border-steel-700" />
-        ) : (
+    <div ref={ref} role="menu" className={`fixed ${PANEL}`} style={{ left: x, top: y }} onContextMenu={(e) => e.preventDefault()}>
+      <Items items={items} onClose={onClose} />
+    </div>
+  );
+}
+
+function Items({ items, onClose }: { items: MenuItem[]; onClose: () => void }) {
+  const [open, setOpen] = useState<number | null>(null);
+  return items.map((item, i) => {
+    if (item === "separator") return <div key={i} className="my-1 border-t border-steel-700" onPointerEnter={() => setOpen(null)} />;
+    const row = "flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left disabled:opacity-35 disabled:hover:bg-transparent";
+    if ("items" in item) {
+      const isOpen = open === i && !item.disabled;
+      return (
+        <div key={i} className="relative" onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(i)}>
           <button
-            key={i}
             role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={isOpen}
             disabled={item.disabled}
-            className={`flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left disabled:opacity-35 ${
-              item.danger ? "text-red-300 hover:bg-red-950/60" : "text-steel-100 hover:bg-steel-700"
-            } disabled:hover:bg-transparent`}
-            onClick={() => {
-              onClose();
-              item.onClick();
-            }}
+            className={`${row} text-steel-100 hover:bg-steel-700 ${isOpen ? "bg-steel-700" : ""}`}
+            onClick={() => setOpen(isOpen ? null : i)}
           >
             <span>{item.label}</span>
-            {item.shortcut && <span className="text-xs text-steel-400">{item.shortcut}</span>}
+            <span className="text-xs text-steel-400">▸</span>
           </button>
-        ),
-      )}
+          {isOpen && <Submenu items={item.items} onClose={onClose} />}
+        </div>
+      );
+    }
+    return (
+      <button
+        key={i}
+        role="menuitem"
+        disabled={item.disabled}
+        title={item.title}
+        className={`${row} ${item.danger ? "text-red-300 hover:bg-red-950/60" : "text-steel-100 hover:bg-steel-700"}`}
+        onPointerEnter={() => setOpen(null)}
+        onClick={() => {
+          onClose();
+          item.onClick();
+        }}
+      >
+        <span>{item.label}</span>
+        {item.shortcut && <span className="text-xs text-steel-400">{item.shortcut}</span>}
+      </button>
+    );
+  });
+}
+
+/** A submenu beside its row: to the right, or to the left when there is no room, kept on screen. */
+function Submenu({ items, onClose }: { items: MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.right > window.innerWidth - 4) {
+      el.style.left = "auto";
+      el.style.right = "100%";
+    }
+    const over = r.bottom - (window.innerHeight - 4);
+    if (over > 0) el.style.top = `${-over}px`;
+  }, []);
+  return (
+    <div ref={ref} role="menu" className={`absolute top-0 left-full -mt-1 ${PANEL}`}>
+      <Items items={items} onClose={onClose} />
     </div>
   );
 }

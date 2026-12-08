@@ -1,7 +1,7 @@
 import type { MemberDraft } from "@/lib/types";
 import { dist2, project, round1, type P2, type ViewDef } from "./views";
 
-export type SnapKind = "kraj" | "sredina" | "na šipki" | "ugao" | "ivica";
+export type SnapKind = "kraj" | "sredina" | "na šipki" | "ugao" | "ivica" | "stranica" | "sredina stranice";
 
 export interface Snap {
   p: P2;
@@ -62,8 +62,107 @@ export function snapToSegments(p: P2, segs: Seg[], tol: number): Snap | null {
   return best;
 }
 
-export function snapPoint(p: P2, segs: Seg[], tol: number): Snap | null {
-  return snapToPoints(p, segs, tol) ?? snapToSegments(p, segs, tol * 0.8);
+/** A side of another piece as drawn (an edge of its outline), with the middle of that outline. */
+export interface Face extends Seg {
+  c: P2;
+}
+
+/** The sides of the pieces' outlines, where a piece welded on with its end stops. */
+export function faces(outlines: P2[][]): Face[] {
+  return outlines.flatMap((poly) => {
+    if (poly.length < 3) return [];
+    const c: P2 = [poly.reduce((t, q) => t + q[0], 0) / poly.length, poly.reduce((t, q) => t + q[1], 0) / poly.length];
+    return poly.map((a, k) => ({ a, b: poly[(k + 1) % poly.length], c }));
+  });
+}
+
+/** Which side of the line through `f` the point `q` is on (sign of the cross product). */
+function side(f: Seg, q: P2): number {
+  return Math.sign((f.b[0] - f.a[0]) * (q[1] - f.a[1]) - (f.b[1] - f.a[1]) * (q[0] - f.a[0]));
+}
+
+/** Nearest middle of a side, within `tol`. */
+function snapToFaceMiddles(p: P2, fs: Face[], tol: number): Snap | null {
+  let best: Snap | null = null;
+  let bestD = tol;
+  for (const f of fs) {
+    if (dist2(f.a, f.b) < 1) continue;
+    const q: P2 = [(f.a[0] + f.b[0]) / 2, (f.a[1] + f.b[1]) / 2];
+    const d = dist2(p, q);
+    if (d < bestD) {
+      bestD = d;
+      best = { p: [round1(q[0]), round1(q[1])], kind: "sredina stranice" };
+    }
+  }
+  return best;
+}
+
+/**
+ * Where a piece's end lands: an end or middle of another piece, or the middle of one of its sides,
+ * when one is within `tol`; otherwise the nearest spot on another piece's side or centreline.
+ * Most pieces are welded with their end against the side of another, so sides win over the
+ * centreline when the pointer is about as near to both; with `from` (the piece's other end), the
+ * side facing it is preferred, since that is where a piece coming from there stops. Drawn level,
+ * plumb or at 45° from `from`, the end stays on that line where it meets a side or centreline, and
+ * that beats a point unless the point is nearer the pointer. Moving whole pieces leaves the
+ * centreline out (`centreline` false), or they would stick to everything they cross.
+ */
+export function snapPoint(p: P2, segs: Seg[], tol: number, fs: Face[] = [], from: P2 | null = null, centreline = true): Snap | null {
+  const pts = [snapToPoints(p, segs, tol), snapToFaceMiddles(p, fs, tol)].filter((s): s is Snap => !!s);
+  const point = pts.length ? pts.reduce((x, y) => (dist2(p, y.p) < dist2(p, x.p) ? y : x)) : null;
+
+  let best: Snap | null = null;
+  let bestScore = Infinity;
+  let aligned = false;
+  const offer = (line: Seg, kind: SnapKind, weight: number) => {
+    const q = from && alongPolar(from, p, line);
+    let at: P2;
+    let score: number;
+    const onLine = !!q && dist2(p, q) < tol;
+    if (q && onLine) {
+      at = [round1(q[0]), round1(q[1])];
+      score = dist2(p, q) * weight * 0.6;
+    } else {
+      const s = snapToSegments(p, [line], tol * 0.8);
+      if (!s) return;
+      at = s.p;
+      score = dist2(p, s.p) * weight;
+    }
+    if (score >= bestScore) return;
+    bestScore = score;
+    best = { p: at, kind };
+    aligned = onLine;
+  };
+  if (centreline) for (const s of segs) offer(s, "na šipki", 1);
+  for (const f of fs) {
+    // The side faces `from` when `from` is outside the outline across that side.
+    const facing = from ? side(f, from) !== 0 && side(f, from) !== side(f, f.c) : true;
+    offer(f, "stranica", from ? (facing ? 0.6 : 1.3) : 0.8);
+  }
+  if (point && !(aligned && bestScore < dist2(p, point.p))) return point;
+  return best;
+}
+
+/**
+ * Where the line from `from` towards `p`, turned to the nearest multiple of 45° when within
+ * `tolDeg` of it, crosses the segment `s`; null when it is not that close to such an angle or misses.
+ */
+function alongPolar(from: P2, p: P2, s: Seg, tolDeg = 5): P2 | null {
+  const deg = (Math.atan2(p[1] - from[1], p[0] - from[0]) * 180) / Math.PI;
+  const near = Math.round(deg / 45) * 45;
+  if (Math.abs(deg - near) >= tolDeg) return null;
+  const ux = Math.cos((near * Math.PI) / 180);
+  const uy = Math.sin((near * Math.PI) / 180);
+  const ex = s.b[0] - s.a[0];
+  const ey = s.b[1] - s.a[1];
+  const den = ux * ey - uy * ex;
+  if (Math.abs(den) < 1e-9) return null;
+  const wx = s.a[0] - from[0];
+  const wy = s.a[1] - from[1];
+  const t = (wx * ey - wy * ex) / den;
+  const u = (wx * uy - wy * ux) / den;
+  if (t <= 0 || u < -1e-6 || u > 1 + 1e-6) return null;
+  return [from[0] + t * ux, from[1] + t * uy];
 }
 
 export function grid(p: P2, step: number): P2 {

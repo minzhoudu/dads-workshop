@@ -8,6 +8,8 @@ import type { MemberDraft, ProfileLite, Vec3 } from "./types";
  * - Miter (gerung): both centrelines end at the same corner point, each end flagged `miterA`/`miterB`;
  *   the cut bisects the angle between the pieces, so the outer edge is longer than the centreline
  *   and the inner edge shorter.
+ * - Where three or more pieces meet (the corner of a table or a box), only two can be mitered to each
+ *   other: the two flattest (the frame), as it is welded; the rest stop square against their sides.
  */
 
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -104,44 +106,87 @@ function inward(m: MemberDraft, end: "a" | "b"): Vec3 {
   return unit(end === "a" ? sub(m.b, m.a) : sub(m.a, m.b));
 }
 
+interface FlaggedEnd {
+  i: number;
+  end: "a" | "b";
+  p: Vec3;
+}
+
+/** Flagged ends gathered by the point they meet at (within `JOIN_TOLERANCE`), pieces of no length left out. */
+function meetings(members: MemberDraft[]): FlaggedEnd[][] {
+  const groups: FlaggedEnd[][] = [];
+  members.forEach((m, i) => {
+    if (distance(m.a, m.b) < 0.5) return;
+    for (const end of ["a", "b"] as const) {
+      if (!m[flagKey(end)]) continue;
+      const f = { i, end, p: m[end] };
+      const g = groups.find((x) => distance(x[0].p, f.p) <= JOIN_TOLERANCE);
+      if (g) g.push(f);
+      else groups.push([f]);
+    }
+  });
+  return groups;
+}
+
+/** How upright a piece is: 0 lying flat, 1 standing. */
+const upright = (m: MemberDraft) => Math.abs(m.b[1] - m.a[1]) / (distance(m.a, m.b) || 1);
+
 /**
- * The cut of every piece: each flagged end is paired with the nearest flagged end of another,
- * non-parallel piece at the same point; an end without a partner is cut square.
+ * The two ends of a meeting that are mitered to each other: `prefer` when both are there, otherwise
+ * the flattest pair (the frame of a table top, not its leg), then the longest. Parallel pieces
+ * never pair. Null when no two can.
+ */
+function mitrePair(members: MemberDraft[], g: FlaggedEnd[], prefer?: [number, number]): [FlaggedEnd, FlaggedEnd] | null {
+  let best: [FlaggedEnd, FlaggedEnd] | null = null;
+  let bestScore = Infinity;
+  for (let x = 0; x < g.length; x++) {
+    for (let y = x + 1; y < g.length; y++) {
+      const [f1, f2] = [g[x], g[y]];
+      if (f1.i === f2.i) continue;
+      const m1 = members[f1.i];
+      const m2 = members[f2.i];
+      if (Math.abs(dot(inward(m1, f1.end), inward(m2, f2.end))) > 0.9998) continue;
+      const preferred = prefer && prefer.includes(f1.i) && prefer.includes(f2.i);
+      const score = preferred ? -Infinity : (upright(m1) + upright(m2)) * 1e6 - distance(m1.a, m1.b) - distance(m2.a, m2.b);
+      if (score < bestScore) {
+        bestScore = score;
+        best = [f1, f2];
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * The cut of every piece: flagged ends that meet at one point are mitered in pairs, two to a
+ * point (see `mitrePair`); an end without a partner is cut square.
  */
 export function resolveCuts(members: MemberDraft[], byCode: Map<string, ProfileLite>): MemberCut[] {
-  const flagged: { i: number; end: "a" | "b"; p: Vec3 }[] = [];
-  members.forEach((m, i) => {
-    if (m.miterA) flagged.push({ i, end: "a", p: m.a });
-    if (m.miterB) flagged.push({ i, end: "b", p: m.b });
-  });
+  const partner = new Map<string, { j: number; end: "a" | "b" }>();
+  for (const g of meetings(members)) {
+    const pair = mitrePair(members, g);
+    if (!pair) continue;
+    const [f1, f2] = pair;
+    partner.set(`${f1.i}${f1.end}`, { j: f2.i, end: f2.end });
+    partner.set(`${f2.i}${f2.end}`, { j: f1.i, end: f1.end });
+  }
 
-  const endCut = (i: number, end: "a" | "b", p: Vec3): EndCut => {
-    const m = members[i];
-    if (distance(m.a, m.b) < 0.5) return SQUARE;
-    const u1 = inward(m, end);
-    let best: { j: number; u2: Vec3; cos: number; d: number } | null = null;
-    for (const f of flagged) {
-      if (f.i === i) continue;
-      const d = distance(f.p, p);
-      if (d > JOIN_TOLERANCE || (best && d >= best.d)) continue;
-      const o = members[f.i];
-      if (distance(o.a, o.b) < 0.5) continue;
-      const u2 = inward(o, f.end);
-      const cos = dot(u1, u2);
-      if (Math.abs(cos) > 0.9998) continue;
-      best = { j: f.i, u2, cos, d };
-    }
-    if (!best) return SQUARE;
+  const endCut = (i: number, end: "a" | "b"): EndCut => {
+    const other = partner.get(`${i}${end}`);
+    if (!other) return SQUARE;
+    const u1 = inward(members[i], end);
+    const u2 = inward(members[other.j], other.end);
+    const cos = dot(u1, u2);
     // The cut plane bisects the corner; past the centreline end it reaches k·s at section offset s.
-    const perp = sub(best.u2, mul(u1, best.cos));
-    const k = mul(perp, -1 / (1 - best.cos));
-    return { k, angle: (Math.atan(len(k)) * 180) / Math.PI, partner: best.j };
+    const perp = sub(u2, mul(u1, cos));
+    const k = mul(perp, -1 / (1 - cos));
+    return { k, angle: (Math.atan(len(k)) * 180) / Math.PI, partner: other.j };
   };
 
   return members.map((m, i) => {
     const centre = distance(m.a, m.b);
-    const a = m.miterA ? endCut(i, "a", m.a) : SQUARE;
-    const b = m.miterB ? endCut(i, "b", m.b) : SQUARE;
+    const a = endCut(i, "a");
+    const b = endCut(i, "b");
     const profile = byCode.get(m.profileCode);
     const frame = sectionFrame(m.a, m.b);
     const spread = profile && frame && (a.partner !== null || b.partner !== null) ? reach(add(a.k, b.k), frame, profile) : 0;
@@ -173,13 +218,13 @@ function endNear(m: MemberDraft, p: Vec3, reachMm: number): "a" | "b" | null {
 
 const flagKey = (end: "a" | "b") => (end === "a" ? "miterA" : "miterB");
 
-interface Corner {
+interface CornerPoint {
   p: Vec3;
   cos: number;
   ends: ["a" | "b", "a" | "b"];
 }
 
-function cornerOf(members: MemberDraft[], i: number, j: number, byCode: Map<string, ProfileLite>): Corner | { error: string } {
+function cornerOf(members: MemberDraft[], i: number, j: number, byCode: Map<string, ProfileLite>): CornerPoint | { error: string } {
   const m1 = members[i];
   const m2 = members[j];
   const c = crossing(m1, m2);
@@ -213,15 +258,118 @@ export function describeCorner(members: MemberDraft[], i: number, j: number, byC
   const angle = (Math.acos(Math.max(-1, Math.min(1, dot(inward(m1, e1), inward(m2, e2))))) * 180) / Math.PI;
   if (m1[flagKey(e1)] && m2[flagKey(e2)] && distance(m1[e1], m2[e2]) <= JOIN_TOLERANCE) return { angle, kind: "miter", through: null };
   // A butt joint: one end reaches past the corner point and the other stops short of it.
-  const past = (m: MemberDraft, e: "a" | "b") => dot(sub(m[e], c.p), inward(m, e)) < -0.5;
+  // A mitered end at the corner point counts as running through: its outer side covers the corner.
+  const past = (m: MemberDraft, e: "a" | "b") =>
+    dot(sub(m[e], c.p), inward(m, e)) < -0.5 || (!!m[flagKey(e)] && distance(m[e], c.p) <= JOIN_TOLERANCE);
   const short = (m: MemberDraft, e: "a" | "b") => dot(sub(m[e], c.p), inward(m, e)) > 0.5;
   if (past(m1, e1) && short(m2, e2)) return { angle, kind: "butt", through: i };
   if (past(m2, e2) && short(m1, e1)) return { angle, kind: "butt", through: j };
   return { angle, kind: "other", through: null };
 }
 
+/** Most pieces whose corners are looked for at once (a frame of a few dozen pieces); pairs grow with the square. */
+export const MAX_JOINT_PIECES = 40;
+
+/** A corner between two pieces, as `describeCorner` sees it. */
+export interface Corner {
+  i: number;
+  j: number;
+  info: CornerInfo;
+}
+
+/** Corners among the given pieces (every pair that meets), and why the last pair that does not, does not. */
+export function cornersAmong(members: MemberDraft[], selected: number[], byCode: Map<string, ProfileLite>): { corners: Corner[]; reason: string } {
+  const corners: Corner[] = [];
+  let reason = "";
+  for (let p = 0; p < selected.length; p++) {
+    for (let q = p + 1; q < selected.length; q++) {
+      const info = describeCorner(members, selected[p], selected[q], byCode);
+      if ("error" in info) reason = info.error;
+      else corners.push({ i: selected[p], j: selected[q], info });
+    }
+  }
+  return { corners, reason };
+}
+
+/** A butt joint needs a right angle (within 10°). */
+export const isSquareCorner = (c: Corner) => Math.abs(c.info.angle - 90) < 10;
+
+/** For "all butt": the more upright piece runs through, as stiles do on a gate; otherwise the longer one. */
+export function throughOf(members: MemberDraft[], i: number, j: number): number {
+  if (Math.abs(upright(members[i]) - upright(members[j])) > 0.01) return upright(members[i]) > upright(members[j]) ? i : j;
+  return distance(members[i].a, members[i].b) >= distance(members[j].a, members[j].b) ? i : j;
+}
+
+/** Butt-joins every given corner, with `throughOf` deciding which piece runs through. */
+export function makeButts(
+  members: MemberDraft[],
+  corners: { i: number; j: number }[],
+  byCode: Map<string, ProfileLite>,
+): MemberDraft[] | { error: string; pair: [number, number] } {
+  let next = members;
+  for (const { i, j } of corners) {
+    const r = makeButt(next, i, j, throughOf(next, i, j), byCode);
+    if ("error" in r) return { error: r.error, pair: [i, j] };
+    next = r;
+  }
+  return next;
+}
+
 /** Joins two pieces at their corner with a miter: both centrelines end at the corner point, cut at half the angle. */
 export function makeMiter(members: MemberDraft[], i: number, j: number, byCode: Map<string, ProfileLite>): MemberDraft[] | { error: string } {
+  const next = miterPair(members, i, j, byCode);
+  return "error" in next ? next : settleMeetings(next, byCode, [i, j]);
+}
+
+/**
+ * Miters every given corner, then settles the points where three or more pieces now meet: the
+ * flattest two stay mitered and the rest stop against them (see `settleMeetings`). A corner that
+ * cannot be mitered stops it with an error, or with `skipErrors` is left as it was.
+ */
+export function makeMiters(
+  members: MemberDraft[],
+  pairs: [number, number][],
+  byCode: Map<string, ProfileLite>,
+  skipErrors = false,
+): MemberDraft[] | { error: string; pair: [number, number] } {
+  let next = members;
+  for (const pair of pairs) {
+    const r = miterPair(next, pair[0], pair[1], byCode);
+    if (!("error" in r)) next = r;
+    else if (!skipErrors) return { error: r.error, pair };
+  }
+  return settleMeetings(next, byCode);
+}
+
+/**
+ * Where three or more mitered ends meet, only two can be mitered to each other (`mitrePair`, with
+ * `prefer` winning when both are there). Every other piece there loses its miter and is shortened
+ * to stop square against the side of those two, like a table leg under a mitered top frame.
+ */
+function settleMeetings(members: MemberDraft[], byCode: Map<string, ProfileLite>, prefer?: [number, number]): MemberDraft[] {
+  let next = members;
+  for (const g of meetings(members)) {
+    if (g.length < 3) continue;
+    const pair = mitrePair(members, g, prefer);
+    if (!pair) continue;
+    const frames = pair.map((f) => ({ frame: sectionFrame(members[f.i].a, members[f.i].b), profile: byCode.get(members[f.i].profileCode) }));
+    for (const f of g) {
+      if (f === pair[0] || f === pair[1]) continue;
+      const m = next[f.i];
+      const far = f.end === "a" ? m.b : m.a;
+      const out = unit(sub(f.p, far));
+      const back = Math.max(0, ...frames.map((x) => (x.frame && x.profile ? reach(out, x.frame, x.profile) : 0)));
+      const end = roundV(sub(f.p, mul(out, back)));
+      if (distance(far, end) < 1) continue;
+      if (next === members) next = [...members];
+      next[f.i] = { ...m, [f.end]: end, [flagKey(f.end)]: false };
+    }
+  }
+  return next;
+}
+
+/** `makeMiter` without settling the corner: both ends moved to the crossing point and flagged. */
+function miterPair(members: MemberDraft[], i: number, j: number, byCode: Map<string, ProfileLite>): MemberDraft[] | { error: string } {
   const c = cornerOf(members, i, j, byCode);
   if ("error" in c) return c;
   const p = roundV(c.p);

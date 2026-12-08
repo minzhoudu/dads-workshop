@@ -19,7 +19,7 @@ import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sket
 import { placeBalloons } from "@/lib/sketch/balloons";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { boundsOf, depthRange, mirrorDepth, outline, toDepth, translate } from "@/lib/sketch/ops";
-import { grid, measureFree, polar, segments, snapMeasure, snapPoint, snapToPoints, type Seg, type Snap } from "@/lib/sketch/snap";
+import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
   centerShift,
   distribute,
@@ -55,6 +55,7 @@ import {
 import type { MemberDraft, ProfileLite } from "@/lib/types";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { jointError, jointMenuItems } from "./jointMenu";
 import { GroupDialog } from "./GroupDialog";
 import { SelectionPanel } from "./SelectionPanel";
 
@@ -310,6 +311,14 @@ export function SketchEditor(props: SketchEditorProps) {
 
   /** Centrelines to snap to: every visible piece except `exclude`. */
   const allSegs = (exclude?: Set<number>): Seg[] => segments(view, members, new Set([...(exclude ?? []), ...offPlane]));
+  /** Sides of every visible piece except `exclude`, for an end to stop against. */
+  const allFaces = (exclude?: Set<number>): Face[] =>
+    faces(
+      members.flatMap((m, i) => {
+        const prof = byCode.get(m.profileCode);
+        return prof && !offPlane.has(i) && !exclude?.has(i) ? [outline(view, m, prof, cuts[i])] : [];
+      }),
+    );
 
   function defaultDepth(): number {
     if (plane !== null) return plane;
@@ -331,7 +340,7 @@ export function SketchEditor(props: SketchEditorProps) {
   /** Where a drawing click lands: on another piece, else on the angle/length grid. */
   function drawTarget(raw: P2, from: P2 | null, free: boolean): { p: P2; snap: Snap | null } {
     if (free) return { p: roundP(raw), snap: null };
-    const s = snapPoint(raw, allSegs(), tol);
+    const s = snapPoint(raw, allSegs(), tol, allFaces(), from);
     if (s) return { p: s.p, snap: s };
     return { p: from ? polar(from, raw, STEP) : grid(raw, STEP), snap: null };
   }
@@ -468,7 +477,7 @@ export function SketchEditor(props: SketchEditorProps) {
   function openAddDialog(at: P2 | null) {
     let p: P2;
     if (at) {
-      const s = snapPoint(at, allSegs(), tol);
+      const s = snapPoint(at, allSegs(), tol, allFaces());
       p = s ? s.p : grid(at, STEP);
     } else {
       const m = sel.length === 1 ? members[sel[0]] : null;
@@ -502,8 +511,13 @@ export function SketchEditor(props: SketchEditorProps) {
         { label: "Kopiraj", shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
         ...(groupOf
           ? [
-              { label: `Kopiraj celu grupu „${groupOf}“`, onClick: () => copyGroup(groupOf) },
-              { label: `Izaberi celu grupu „${groupOf}“`, onClick: () => selectGroupOf(sel[0]) },
+              {
+                label: `Grupa „${groupOf}“`,
+                items: [
+                  { label: "Izaberi celu grupu", onClick: () => selectGroupOf(sel[0]) },
+                  { label: "Kopiraj celu grupu", onClick: () => copyGroup(groupOf) },
+                ],
+              },
             ]
           : []),
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
@@ -533,29 +547,50 @@ export function SketchEditor(props: SketchEditorProps) {
       { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
       { label: "Dupliraj", shortcut: "Ctrl+D", onClick: duplicateSelection },
       "separator",
-      ...(groupOf
-        ? [
-            { label: `Izaberi celu grupu „${groupOf}“`, onClick: () => selectGroupOf(sel[0]) },
-            { label: `Kopiraj celu grupu „${groupOf}“`, onClick: () => copyGroup(groupOf) },
-            { label: `Dupliraj celu grupu „${groupOf}“`, onClick: () => duplicateGroup(groupOf) },
-          ]
-        : []),
-      { label: n > 1 ? `Nova grupa od izabranih (${n})…` : "Nova grupa od izabranog…", onClick: () => setGroupFor(sel) },
-      "separator",
-      ...(n >= 3
-        ? [
-            { label: "Rasporedi ravnomerno ↔", onClick: () => distributeSelection("h") },
-            { label: "Rasporedi ravnomerno ↕", onClick: () => distributeSelection("v") },
-          ]
-        : []),
-      ...(canCenter("h") ? [{ label: "Centriraj između suseda ↔", onClick: () => centerSelection("h") }] : []),
-      ...(canCenter("v") ? [{ label: "Centriraj između suseda ↕", onClick: () => centerSelection("v") }] : []),
-      { label: `Kopiraj na suprotnu stranu (${depthAxis})`, onClick: () => oppositeSide(true) },
-      { label: `Prebaci na suprotnu stranu (${depthAxis})`, onClick: () => oppositeSide(false) },
+      ...jointItems(),
+      {
+        label: groupOf ? `Grupa „${groupOf}“` : "Grupa",
+        items: [
+          ...(groupOf
+            ? ([
+                { label: "Izaberi celu grupu", onClick: () => selectGroupOf(sel[0]) },
+                { label: "Kopiraj celu grupu", onClick: () => copyGroup(groupOf) },
+                { label: "Dupliraj celu grupu", onClick: () => duplicateGroup(groupOf) },
+                "separator",
+              ] satisfies MenuItem[])
+            : []),
+          { label: n > 1 ? `Nova grupa od izabranih (${n})…` : "Nova grupa od izabranog…", onClick: () => setGroupFor(sel) },
+        ],
+      },
+      {
+        label: "Raspored",
+        items: [
+          { label: "Rasporedi ravnomerno ↔", disabled: n < 3, title: "Za bar tri izabrana dela", onClick: () => distributeSelection("h") },
+          { label: "Rasporedi ravnomerno ↕", disabled: n < 3, title: "Za bar tri izabrana dela", onClick: () => distributeSelection("v") },
+          "separator",
+          { label: "Centriraj između suseda ↔", disabled: !canCenter("h"), onClick: () => centerSelection("h") },
+          { label: "Centriraj između suseda ↕", disabled: !canCenter("v"), onClick: () => centerSelection("v") },
+        ],
+      },
+      {
+        label: `Suprotna strana (${depthAxis})`,
+        items: [
+          { label: "Kopiraj na suprotnu stranu", onClick: () => oppositeSide(true) },
+          { label: "Prebaci na suprotnu stranu", onClick: () => oppositeSide(false) },
+        ],
+      },
       "separator",
       { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
       { label: n > 1 ? `Ukloni (${n})` : "Ukloni", shortcut: "Del", danger: true, onClick: deleteSelected },
     ];
+  }
+
+  /** Corner joints between the selected pieces, as a submenu; nothing when no two of them meet. */
+  function jointItems(): MenuItem[] {
+    return jointMenuItems(members, sel, byCode, (r) => {
+      if (!("error" in r)) onChange(r);
+      else window.alert(jointError(members, r));
+    });
   }
 
   function cancelDraw() {
@@ -754,7 +789,7 @@ export function SketchEditor(props: SketchEditorProps) {
       let snap: Snap | null = null;
       if (free) target = roundP(p);
       else {
-        snap = snapPoint(p, segs, tol);
+        snap = snapPoint(p, segs, tol, allFaces(new Set([d.i])), d.fixed);
         target = snap ? snap.p : polar(d.fixed, p, STEP);
       }
       const m = d.start[d.i];
@@ -770,8 +805,8 @@ export function SketchEditor(props: SketchEditorProps) {
       return;
     }
 
-    // Moving the selection: an end that comes near another piece's end or middle snaps onto it,
-    // or the selection clicks into equal gaps, whichever is closer to where the pointer is.
+    // Moving the selection: an end that comes near another piece's end, middle or side snaps onto
+    // it, or the selection clicks into equal gaps, whichever is closer to where the pointer is.
     const moving = new Set(d.indices);
     const raw: P2 = [p[0] - d.startP[0], p[1] - d.startP[1]];
     let delta: P2 = raw;
@@ -780,10 +815,11 @@ export function SketchEditor(props: SketchEditorProps) {
     if (free) delta = roundP(delta);
     else {
       const segs = segments(view, d.start, new Set([...moving, ...offPlane]));
+      const fs = allFaces(moving);
       let best = Infinity;
       for (const i of d.indices) {
         for (const q of [project(view, d.start[i].a), project(view, d.start[i].b)]) {
-          const s = snapToPoints([q[0] + delta[0], q[1] + delta[1]], segs, tol);
+          const s = snapPoint([q[0] + delta[0], q[1] + delta[1]], segs, tol, fs, null, false);
           if (s) {
             const dd = dist2(s.p, [q[0] + delta[0], q[1] + delta[1]]);
             if (dd < best) {
@@ -812,7 +848,7 @@ export function SketchEditor(props: SketchEditorProps) {
         any = true;
         if (c === e) eqUsed = true;
       }
-      // A piece's end onto another's end or middle wins only when it is closer to the pointer.
+      // A piece's end onto another's end, middle or side wins only when it is closer to the pointer.
       if (any && (!snap || dist2(fitted, raw) < dist2(delta, raw))) {
         delta = fitted;
         snap = null;
@@ -1016,7 +1052,7 @@ export function SketchEditor(props: SketchEditorProps) {
             <button
               className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${snapOn ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 text-steel-400"}`}
               onClick={() => setSnapOn(!snapOn)}
-              title="Lepljenje za krajeve i sredine drugih delova, prave uglove i okrugle mere. Shift privremeno isključuje."
+              title="Lepljenje za krajeve, sredine i stranice drugih delova, prave uglove i okrugle mere. Shift privremeno isključuje."
             >
               🧲 Lepljenje {snapOn ? "uklj." : "isklj."}
             </button>
@@ -1102,10 +1138,13 @@ export function SketchEditor(props: SketchEditorProps) {
           <span className="w-56">
             <ProfileSelect profiles={profiles} value={drawProfile} onChange={setDrawProfile} className="input py-1 text-xs" />
           </span>
-          <span>
-            {drawStart
-              ? "Vuci do kraja šipke i pusti. Esc odustaje."
-              : "Pritisni na početak šipke, drži i vuci do kraja, pa pusti. Najbolje kreni od kraja ili sredine postojećeg dela."}
+          {/* Both texts take the same space, so the drawing does not jump under the pointer when a
+              drag starts and the text changes. */}
+          <span className="grid">
+            <span className={`col-start-1 row-start-1 ${drawStart ? "invisible" : ""}`}>
+              Pritisni na početak šipke, drži i vuci do kraja, pa pusti. Kraj se lepi za krajeve, sredine i stranice drugih delova.
+            </span>
+            <span className={`col-start-1 row-start-1 ${drawStart ? "" : "invisible"}`}>Vuci do kraja šipke i pusti. Esc odustaje.</span>
           </span>
         </div>
       )}
@@ -1598,7 +1637,10 @@ function SnapMarker({ snap, r, fs }: { snap: Snap; r: number; fs: number }) {
       {snap.kind === "sredina" && (
         <polygon points={`${x},${y - r * 1.2} ${x + r * 1.1},${y + r * 0.8} ${x - r * 1.1},${y + r * 0.8}`} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       )}
-      {(snap.kind === "na šipki" || snap.kind === "ivica") && <circle cx={x} cy={y} r={r} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+      {snap.kind === "sredina stranice" && (
+        <polygon points={`${x},${y - r * 1.2} ${x + r * 1.1},${y + r * 0.8} ${x - r * 1.1},${y + r * 0.8}`} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      )}
+      {(snap.kind === "na šipki" || snap.kind === "ivica" || snap.kind === "stranica") && <circle cx={x} cy={y} r={r} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
       <text x={x + r * 1.5} y={y + r * 2.6} fontSize={fs * 0.85} fill="#86efac" stroke="#0c3a66" strokeWidth={fs * 0.3} paintOrder="stroke">
         {snap.kind}
       </text>
