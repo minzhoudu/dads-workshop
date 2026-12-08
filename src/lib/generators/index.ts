@@ -1,9 +1,13 @@
+import { carportGenerator } from "./carport";
 import { fenceGenerator } from "./fence";
 import { gateGenerator } from "./gate";
 import { defaultsOf } from "./helpers";
 import { railingGenerator } from "./railing";
+import { slidingGateGenerator } from "./sliding-gate";
+import { stairsGenerator } from "./stairs";
 import { tableFrameGenerator, tableLegsGenerator } from "./table";
 import { trailerGenerator } from "./trailer";
+import { windowGrilleGenerator } from "./window-grille";
 import type { Generator, GeneratorContext, GeneratorResult } from "./types";
 import type { Params, ProfileLite } from "../types";
 
@@ -11,8 +15,12 @@ export const CUSTOM = "custom";
 
 export const generators: Generator[] = [
   gateGenerator,
+  slidingGateGenerator,
   fenceGenerator,
   railingGenerator,
+  windowGrilleGenerator,
+  stairsGenerator,
+  carportGenerator,
   tableFrameGenerator,
   tableLegsGenerator,
   trailerGenerator,

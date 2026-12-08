@@ -17,7 +17,10 @@ export interface ProjectCard {
 const CATEGORY_ICONS: Record<string, string> = {
   Kapije: "🚪",
   Ograde: "🧱",
-  Rukohvati: "🪜",
+  Rukohvati: "🤚",
+  Stepenice: "🪜",
+  Rešetke: "🪟",
+  Nadstrešnice: "⛱️",
   Stolovi: "🪑",
   Prikolice: "🚚",
   Ostalo: "🔧",
