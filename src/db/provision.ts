@@ -11,6 +11,27 @@ function ownedCopy<T extends { id: number; userId: string | null }>(row: T, user
 }
 
 /**
+ * Gives every existing user the shared profiles and catalog entries they do not have yet, so
+ * a profile or catalog item added in a later release (e.g. hardware a new template needs) reaches
+ * accounts made before it. Rows a user already has, with their own prices, are left alone.
+ */
+export async function shareNewDefaults() {
+  const [users, baseProfiles, baseCatalog] = await Promise.all([
+    db.select({ id: user.id }).from(user),
+    db.select().from(profiles).where(isNull(profiles.userId)),
+    db.select().from(catalogItems).where(isNull(catalogItems.userId)),
+  ]);
+  for (const u of users) {
+    if (baseProfiles.length) {
+      await db.insert(profiles).values(baseProfiles.map((p) => ownedCopy(p, u.id))).onConflictDoNothing();
+    }
+    if (baseCatalog.length) {
+      await db.insert(catalogItems).values(baseCatalog.map((c) => ownedCopy(c, u.id))).onConflictDoNothing();
+    }
+  }
+}
+
+/**
  * Gives a user their own copy of the shared price list and settings, the rows whose `user_id` is
  * null. Running it again adds only what is missing, so it also repairs a half-provisioned user.
  *

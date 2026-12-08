@@ -93,6 +93,8 @@ const priceTracking = () => ({
   sourceUrl: text("source_url"),
   /** Locked prices are never changed by "Povuci cene". */
   priceLocked: boolean("price_locked").notNull().default(false),
+  /** Added by the user, not copied from the default price list: it may be edited and deleted. */
+  custom: boolean("custom").notNull().default(false),
 });
 
 export const projectStatus = pgEnum("project_status", ["template", "draft", "quoted", "in_progress", "done"]);

@@ -9,12 +9,12 @@ export const metadata = { title: "Cenovnik · Ćaletova radionica" };
 
 export default function PricesPage() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">Cenovnik</h1>
         <p className="mt-1 max-w-3xl text-sm text-steel-300">
-          Cene materijala iz kojih se računaju svi projekti. Promena cene ovde odmah menja procene u projektima. Zaključane cene (🔒) dugme „Povuci
-          trenutne cene“ nikad ne menja.
+          Cene materijala iz kojih se računaju svi projekti. Promena cene ovde odmah menja procene u projektima. Možete dodati i svoje profile i
+          stavke (usluge, okov, prevoz…) – pojaviće se u projektima kao i ostale.
         </p>
       </div>
       <Suspense fallback={<div className="card h-96 animate-pulse" />}>
@@ -39,17 +39,22 @@ async function PriceLoader() {
     priceUpdatedAt: Date | null;
     sourceUrl: string | null;
     priceLocked: boolean;
+    custom: boolean;
   }) => ({
     priceSource: r.priceSource,
     priceUpdatedAt: r.priceUpdatedAt?.toISOString() ?? null,
     sourceUrl: r.sourceUrl,
     priceLocked: r.priceLocked,
+    custom: r.custom,
   });
   const profileList: ProfileRow[] = profileRows.map((p) => ({
     id: p.id,
     code: p.code,
     name: p.name,
     kind: p.kind,
+    widthMm: p.widthMm,
+    heightMm: p.heightMm,
+    thicknessMm: p.thicknessMm,
     weightKgPerM: p.weightKgPerM,
     stockLengthMm: p.stockLengthMm,
     price: p.pricePerKg,
