@@ -1,4 +1,5 @@
-import { ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
+import { type BufferGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
+import { sectionFrame, type MemberCut } from "@/lib/joints";
 import type { ProfileLite, Vec3 } from "@/lib/types";
 
 /**
@@ -74,30 +75,61 @@ export function profileGeometry(p: Pick<ProfileLite, "kind" | "widthMm" | "heigh
   return new ExtrudeGeometry(profileShape(p), { depth: 1, bevelEnabled: false, steps: 1, curveSegments: 20 });
 }
 
-const AXIS_X = new Vector3(1, 0, 0);
-const AXIS_Z = new Vector3(0, 0, 1);
-
 /**
  * Places a unit-length profile on the bar from `a` to `b`: local Z runs along the bar and is
- * scaled to its length. The larger side of the section points along the model's depth (Z), as the
- * 2D views assume when they draw the smaller side; a bar that itself runs along Z turns it to X.
+ * scaled to its length, local X/Y follow `sectionFrame` (the larger side along the model's depth).
  * Returns null for a bar of no length.
  */
 export function memberMatrix(a: Vec3, b: Vec3): Matrix4 | null {
-  const dir = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-  const len = dir.length();
-  if (len < 0.5) return null;
-  dir.divideScalar(len);
-  const ref = Math.abs(dir.dot(AXIS_Z)) > 0.9 ? AXIS_X : AXIS_Z;
-  const ex = ref
-    .clone()
-    .sub(dir.clone().multiplyScalar(ref.dot(dir)))
-    .normalize();
-  const ey = new Vector3().crossVectors(dir, ex);
+  const f = sectionFrame(a, b);
+  if (!f) return null;
+  const v = (p: Vec3) => new Vector3(p[0], p[1], p[2]);
   return new Matrix4()
-    .makeBasis(ex, ey, dir)
-    .multiply(new Matrix4().makeScale(1, 1, len))
+    .makeBasis(v(f.ex), v(f.ey), v(f.dir))
+    .multiply(new Matrix4().makeScale(1, 1, f.length))
     .setPosition(a[0], a[1], a[2]);
+}
+
+/**
+ * The unit-length profile with its ends cut as `cut` says, for a bar placed by `memberMatrix(a, b)`:
+ * each end face is tilted so the bar reaches `k·s` past its centreline end at section point s.
+ */
+export function cutGeometry(base: BufferGeometry, a: Vec3, b: Vec3, cut: MemberCut): BufferGeometry {
+  const f = sectionFrame(a, b);
+  const g = base.clone();
+  if (!f) return g;
+  const dot = (u: Vec3, w: Vec3) => u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
+  const ka = [dot(cut.a.k, f.ex), dot(cut.a.k, f.ey)];
+  const kb = [dot(cut.b.k, f.ex), dot(cut.b.k, f.ey)];
+  const pos = g.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    pos.setZ(i, z < 0.5 ? -(ka[0] * x + ka[1] * y) / f.length : 1 + (kb[0] * x + kb[1] * y) / f.length);
+  }
+  pos.needsUpdate = true;
+
+  // The sides stay in their planes; only the end faces (group 0 of an extrusion) turn, so they get new normals.
+  const normal = g.getAttribute("normal");
+  const cap = g.groups.find((gr) => gr.materialIndex === 0);
+  if (normal && cap) {
+    const p0 = new Vector3();
+    const p1 = new Vector3();
+    const p2 = new Vector3();
+    const scale = new Vector3(1, 1, f.length);
+    for (let t = cap.start; t + 2 < cap.start + cap.count; t += 3) {
+      p0.fromBufferAttribute(pos, t).multiply(scale);
+      p1.fromBufferAttribute(pos, t + 1).multiply(scale);
+      p2.fromBufferAttribute(pos, t + 2).multiply(scale);
+      // Normal in the stretched (world-sized) space, taken back to the unit geometry's space.
+      const n = p1.sub(p0).cross(p2.sub(p0)).multiply(scale).normalize();
+      for (let k = 0; k < 3; k++) normal.setXYZ(t + k, n.x, n.y, n.z);
+    }
+    normal.needsUpdate = true;
+  }
+  g.computeBoundingSphere();
+  return g;
 }
 
 /** Bounding box of all bar ends, padded by the largest profile, as [min, max]. */

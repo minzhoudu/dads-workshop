@@ -4,6 +4,13 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { money, number, plural } from "@/lib/format";
 
+/** The end cuts of a position, e.g. "gerung 45° / 45° · unutra 920". */
+function cutLabel(p: Position): string {
+  const [a, b] = p.angles;
+  const ends = b > 0 ? `gerung ${number(a)}° / ${number(b)}°` : `gerung ${number(a)}° / ravno`;
+  return p.shortMm < p.lengthMm ? `${ends} · unutra ${number(p.shortMm)}` : ends;
+}
+
 /**
  * Cut list. Clicking a position selects its pieces on the drawing (Ctrl/Shift + click adds or removes
  * positions), and Backspace/Delete removes the selected pieces while the drawing is being edited.
@@ -113,7 +120,14 @@ export function CutList({
                   <div className="text-xs text-steel-400 sm:hidden">{p.profile.name}</div>
                 </td>
                 <td className="text-steel-300 max-sm:hidden">{p.profile.name}</td>
-                <td className="text-right font-mono font-semibold whitespace-nowrap tabular-nums">{number(p.lengthMm)} mm</td>
+                <td className="text-right whitespace-nowrap">
+                  <div className="font-mono font-semibold tabular-nums">{number(p.lengthMm)} mm</div>
+                  {p.angles[0] > 0 && (
+                    <div className="text-xs text-spark-300" title="Ugao testere od pravog reza na svakom kraju; dužina gore je mera na dužoj (spoljnoj) ivici">
+                      {cutLabel(p)}
+                    </div>
+                  )}
+                </td>
                 <td className="text-right tabular-nums">
                   {selCount.has(p.no) && selCount.get(p.no)! < p.quantity ? (
                     <span title="Izabrano na crtežu / ukupno">
@@ -149,8 +163,8 @@ export function CutList({
               <div className="space-y-1">
                 {s.bars.map((bar, i) => (
                   <div key={i} className="flex h-5 overflow-hidden rounded-sm bg-steel-800" title={`Šipka ${i + 1}`}>
-                    {bar.map((len, j) => {
-                      const pos = positions.find((p) => p.profile.code === s.profile.code && p.lengthMm === len);
+                    {bar.map(({ lengthMm: len, no }, j) => {
+                      const pos = positions.find((p) => p.no === no);
                       return (
                         <div
                           key={j}

@@ -5,11 +5,11 @@ import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EdgesGeometry, type BufferGeometry, type Matrix4, MOUSE, TOUCH, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import { memberLength } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { shareTouchWithPage } from "@/lib/touch";
-import { memberMatrix, modelBounds, profileGeometry } from "@/lib/viewer3d/profile3d";
+import { cutSummary, isMitered, resolveCuts } from "@/lib/joints";
+import { cutGeometry, memberMatrix, modelBounds, profileGeometry } from "@/lib/viewer3d/profile3d";
 
 export interface Viewer3DProps {
   members: MemberDraft[];
@@ -72,15 +72,37 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     [shapes],
   );
 
+  // Mitered bars get their own geometry with the end faces tilted; square-cut bars share their profile's.
+  const cuts = useMemo(() => resolveCuts(members, byCode), [members, byCode]);
+  const mitered = useMemo(() => {
+    const out = new Map<number, { geometry: BufferGeometry; edges: BufferGeometry }>();
+    members.forEach((m, index) => {
+      const shape = shapes.get(m.profileCode);
+      if (!shape || !isMitered(cuts[index])) return;
+      const geometry = cutGeometry(shape.geometry, m.a, m.b, cuts[index]);
+      out.set(index, { geometry, edges: new EdgesGeometry(geometry, 25) });
+    });
+    return out;
+  }, [members, shapes, cuts]);
+  useEffect(
+    () => () => {
+      for (const s of mitered.values()) {
+        s.geometry.dispose();
+        s.edges.dispose();
+      }
+    },
+    [mitered],
+  );
+
   const pieces = useMemo(() => {
     const out: Piece[] = [];
     members.forEach((m, index) => {
-      const shape = shapes.get(m.profileCode);
+      const shape = mitered.get(index) ?? shapes.get(m.profileCode);
       const matrix = memberMatrix(m.a, m.b);
       if (shape && matrix) out.push({ index, matrix, ...shape, pos: memberPos[index] });
     });
     return out;
-  }, [members, shapes, memberPos]);
+  }, [members, shapes, mitered, memberPos]);
 
   const bounds = useMemo(() => {
     const pad = Math.max(0, ...members.map((m) => byCode.get(m.profileCode)?.widthMm ?? 0)) / 2;
@@ -196,7 +218,8 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-steel-950/80 px-2 py-1 text-[11px] text-steel-300">
           {info && infoProfile ? (
             <>
-              <b className="text-spark-300">{info.label || info.group}</b> · {infoProfile.name} · {number(memberLength(info))} mm
+              <b className="text-spark-300">{info.label || info.group}</b> · {infoProfile.name} · {number(Math.round(cuts[selected[0]].longMm))} mm
+              {cutSummary(cuts[selected[0]]) && <> · {cutSummary(cuts[selected[0]])}</>}
             </>
           ) : selected.length > 1 ? (
             `Izabrano ${selected.length}`

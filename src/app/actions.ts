@@ -20,6 +20,8 @@ const memberSchema = z.object({
   profileCode: z.string().min(1),
   a: vec3,
   b: vec3,
+  miterA: z.boolean().optional(),
+  miterB: z.boolean().optional(),
 });
 
 const itemSchema = z.object({

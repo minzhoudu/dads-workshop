@@ -13,6 +13,7 @@ import {
 import { DimH, DimV } from "@/components/blueprint/dims";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance, faceSize } from "@/lib/geometry";
+import { resolveCuts } from "@/lib/joints";
 import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
@@ -35,7 +36,7 @@ import {
 import { recallBox, recallView, rememberView } from "@/lib/sketch/viewState";
 import {
   angleOf,
-  AXIS_NAMES,
+  AXIS_DIMS,
   dist2,
   getView,
   pointAt,
@@ -168,6 +169,8 @@ const ARROWS: Record<string, P2> = {
 export function SketchEditor(props: SketchEditorProps) {
   const { members, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
   const byCode = new Map(profiles.map((p) => [p.code, p]));
+  /** How each piece's ends are cut: mitered ends are drawn slanted and lengths are taken at the long edge. */
+  const cuts = resolveCuts(members, byCode);
   const sel = props.selected.filter((i) => i < members.length);
   const selSet = new Set(sel);
 
@@ -267,7 +270,7 @@ export function SketchEditor(props: SketchEditorProps) {
       if (plane < lo - planeTol(m) || plane > hi + planeTol(m)) offPlane.add(i);
     });
   }
-  const planeLabel = (depth: number) => planes.find((p) => Math.abs(p.depth - depth) < 0.5)?.label ?? `${AXIS_NAMES[view.depth]} = ${number(depth)}`;
+  const planeLabel = (depth: number) => planes.find((p) => Math.abs(p.depth - depth) < 0.5)?.label ?? `${AXIS_DIMS[view.depth]} ${number(depth)} mm`;
 
   /** Boxes of the visible pieces, except `exclude`, for spacing guides. */
   function placed(list: MemberDraft[], exclude: Set<number>): Placed[] {
@@ -311,7 +314,7 @@ export function SketchEditor(props: SketchEditorProps) {
     if (free) return { p: measureFree(from, raw), snap: null };
     const outlines = members.flatMap((m, i) => {
       const prof = byCode.get(m.profileCode);
-      return prof && !offPlane.has(i) ? [outline(view, m, prof)] : [];
+      return prof && !offPlane.has(i) ? [outline(view, m, prof, cuts[i])] : [];
     });
     const s = snapMeasure(raw, allSegs(), outlines, tol, from);
     return s ? { p: s.p, snap: s } : { p: measureFree(from, raw), snap: null };
@@ -515,7 +518,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const others = r ? placed(members, selSet) : [];
     const canCenter = (axis: Axis2) => !!r && !!centerShift(r, others, axis);
     const n = sel.length;
-    const depthAxis = AXIS_NAMES[view.depth];
+    const depthAxis = AXIS_DIMS[view.depth];
     return [
       { label: n > 1 ? `Kopiraj (${n})` : "Kopiraj", shortcut: "Ctrl+C", onClick: copySelection },
       { label: "Iseci", shortcut: "Ctrl+X", onClick: cutSelection },
@@ -562,7 +565,7 @@ export function SketchEditor(props: SketchEditorProps) {
     members.forEach((m, i) => {
       const profile = byCode.get(m.profileCode);
       if (!profile || offPlane.has(i)) return;
-      const poly = outline(view, m, profile);
+      const poly = outline(view, m, profile, cuts[i]);
       if (touch ? polygonTouches(poly, r) : polygonInside(poly, r)) hits.push(i);
     });
     return hits;
@@ -950,7 +953,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const len2d = Math.hypot(dx, dy);
       const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
       const round = profile.kind === "round_tube" || profile.kind === "round_bar";
-      const points = outline(view, m, profile);
+      const points = outline(view, m, profile, cuts[i]);
       return { i, m, a, b, t, len2d, depth, round, points, dim: offPlane.has(i) };
     })
     .filter((s) => s !== null)
@@ -1059,7 +1062,7 @@ export function SketchEditor(props: SketchEditorProps) {
 
       {(planes.length >= 2 || plane !== null) && (
         <PlaneBar
-          axis={AXIS_NAMES[view.depth]}
+          axis={AXIS_DIMS[view.depth]}
           planes={planes}
           value={plane}
           onChange={(v) => {
@@ -1210,7 +1213,7 @@ export function SketchEditor(props: SketchEditorProps) {
                   strokeWidth={fs * 0.3}
                   paintOrder="stroke"
                 >
-                  {number(Math.round(distance(s.m.a, s.m.b)))}
+                  {number(Math.round(cuts[s.i].longMm))}
                 </text>
               );
             })}
@@ -1351,7 +1354,7 @@ export function SketchEditor(props: SketchEditorProps) {
         onDistribute={distributeSelection}
         onOpposite={oppositeSide}
         onNewGroup={() => setGroupFor(sel)}
-        depthAxis={AXIS_NAMES[view.depth]}
+        depthAxis={AXIS_DIMS[view.depth]}
       />
     </div>
   );
@@ -1384,10 +1387,10 @@ function planesOf(view: ViewDef, members: MemberDraft[], byCode: Map<string, Pro
   }
   const depths = clusters.map((c) => round1(c.best.d)).sort((x, y) => x - y);
   const names = PLANE_NAMES[view.key];
-  const axis = AXIS_NAMES[view.depth];
+  const axis = AXIS_DIMS[view.depth];
   return depths.map((depth, k) => {
     const name = names && depths.length >= 2 ? (k === 0 ? names[0] : k === depths.length - 1 ? names[1] : null) : null;
-    return { depth, label: `${name ? `${name} · ` : ""}${axis} = ${number(depth)}` };
+    return { depth, label: `${name ? `${name} · ` : ""}${axis} ${number(depth)} mm` };
   });
 }
 
@@ -1426,7 +1429,7 @@ function PlaneBar({ axis, planes, value, onChange }: { axis: string; planes: Pla
       <span className="ml-1 flex items-center gap-1">
         <input
           className="input w-24 py-1 text-xs"
-          placeholder={`${axis} = … mm`}
+          placeholder={`${axis}, mm`}
           inputMode="decimal"
           value={custom}
           onChange={(e) => setCustom(e.target.value)}

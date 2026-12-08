@@ -1,5 +1,7 @@
 import { faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
+import { resolveCuts, type MemberCut } from "@/lib/joints";
+import { outline } from "@/lib/sketch/ops";
 import { VIEWS, type Axis, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
 import { DimH, DimV } from "./dims";
@@ -17,9 +19,10 @@ interface Props {
 
 export function Blueprint({ members, profiles, memberPos, highlight, onHighlight }: Props) {
   const byCode = new Map(profiles.map((p) => [p.code, p]));
+  const cuts = resolveCuts(members, byCode);
   const drawable = members
-    .map((m, i) => ({ m, pos: memberPos[i], profile: byCode.get(m.profileCode) }))
-    .filter((d): d is { m: MemberDraft; pos: number; profile: ProfileLite } => !!d.profile);
+    .map((m, i) => ({ m, pos: memberPos[i], profile: byCode.get(m.profileCode), cut: cuts[i] }))
+    .filter((d): d is Drawable => !!d.profile);
 
   if (!drawable.length) {
     return (
@@ -47,6 +50,13 @@ export function Blueprint({ members, profiles, memberPos, highlight, onHighlight
   );
 }
 
+interface Drawable {
+  m: MemberDraft;
+  pos: number;
+  profile: ProfileLite;
+  cut: MemberCut;
+}
+
 interface Shape {
   pos: number;
   depth: number;
@@ -65,13 +75,13 @@ function BlueprintView({
   onHighlight,
 }: {
   view: ViewDef;
-  drawable: { m: MemberDraft; pos: number; profile: ProfileLite }[];
+  drawable: Drawable[];
   highlight: number | null;
   onHighlight?: (pos: number | null) => void;
 }) {
   const project = (p: [number, number, number]): [number, number] => [p[view.u], view.flipV ? -p[view.v] : p[view.v]];
 
-  const shapes: Shape[] = drawable.map(({ m, pos, profile }) => {
+  const shapes: Shape[] = drawable.map(({ m, pos, profile, cut }) => {
     const t = faceSize(profile);
     const round = profile.kind === "round_tube" || profile.kind === "round_bar";
     const a = project(m.a);
@@ -98,23 +108,8 @@ function BlueprintView({
         ],
       };
     }
-    const nx = (-dy / len2d) * (t / 2);
-    const ny = (dx / len2d) * (t / 2);
     const dir = Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
-    return {
-      pos,
-      depth,
-      round: false,
-      center,
-      len2d,
-      dir,
-      points: [
-        [a[0] + nx, a[1] + ny],
-        [b[0] + nx, b[1] + ny],
-        [b[0] - nx, b[1] - ny],
-        [a[0] - nx, a[1] - ny],
-      ],
-    };
+    return { pos, depth, round: false, center, len2d, dir, points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 

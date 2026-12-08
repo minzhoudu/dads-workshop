@@ -47,6 +47,9 @@ export interface MemberDraft {
   profileCode: string;
   a: Vec3;
   b: Vec3;
+  /** End A / B is cut at an angle to meet the piece whose end touches it (miter, "gerung"). */
+  miterA?: boolean;
+  miterB?: boolean;
 }
 
 export interface ItemDraft {

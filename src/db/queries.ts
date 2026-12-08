@@ -79,6 +79,8 @@ export async function getProject(id: number, userId: string) {
     profileCode: m.profile.code,
     a: [m.x1, m.y1, m.z1],
     b: [m.x2, m.y2, m.z2],
+    ...(m.miterA && { miterA: true }),
+    ...(m.miterB && { miterB: true }),
   }));
   const items: ItemDraft[] = project.items.map((i) => ({
     catalogCode: i.catalogItem?.code ?? null,
@@ -121,6 +123,8 @@ export async function writeProjectContents(tx: Tx, projectId: number, owner: str
           x2: m.b[0],
           y2: m.b[1],
           z2: m.b[2],
+          miterA: !!m.miterA,
+          miterB: !!m.miterB,
           sortOrder: i,
         };
       }),
