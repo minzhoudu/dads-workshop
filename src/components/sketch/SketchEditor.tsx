@@ -1,10 +1,20 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { DimH, DimV } from "@/components/blueprint/dims";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance, faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
+import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { boundsOf, translate } from "@/lib/sketch/ops";
 import { grid, polar, segments, snapPoint, snapToPoints, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
@@ -23,6 +33,8 @@ import {
   type ViewKey,
 } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
+import { AddPieceDialog } from "./AddPieceDialog";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { SelectionPanel } from "./SelectionPanel";
 
 /** Grid and length rounding, in mm. */
@@ -88,6 +100,16 @@ const GRID_STEPS = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
 let keySeq = 0;
 const nextKey = () => `sketch-${++keySeq}`;
 
+const PASTE_OFFSET = 100;
+
+/** Arrow key → screen direction (SVG y grows downward). */
+const ARROWS: Record<string, P2> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
 export function SketchEditor(props: SketchEditorProps) {
   const { members, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
   const byCode = new Map(profiles.map((p) => [p.code, p]));
@@ -108,11 +130,16 @@ export function SketchEditor(props: SketchEditorProps) {
   const [cursor, setCursor] = useState<P2 | null>(null);
   const [hint, setHint] = useState<Snap | null>(null);
   const [live, setLive] = useState<{ p: P2; text: string } | null>(null);
+  const [clipCount, setClipCount] = useState(() => getClipboard().length);
+  const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean } | null>(null);
+  const [addAt, setAddAt] = useState<{ p: P2; depth: number } | null>(null);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, P2>());
+  /** Last mouse position over the drawing (view coordinates), where Ctrl+V pastes. */
+  const hoverP = useRef<P2 | null>(null);
   const uid = useId().replace(/:/g, "");
 
   const pxSize = size.w > 0 && size.h > 0 ? Math.max(vb.w / size.w, vb.h / size.h) : vb.w / 800;
@@ -204,6 +231,120 @@ export function SketchEditor(props: SketchEditorProps) {
     props.onSelect([members.length]);
   }
 
+  // ---- clipboard ----
+  function copySelection() {
+    if (!sel.length) return;
+    setClipboard(sel.map((i) => members[i]));
+    setClipCount(sel.length);
+  }
+
+  /** Adds copies of `pieces`, moved so their center lands on `at` (or offset from the originals), and selects them. */
+  function placeCopies(pieces: MemberDraft[], at: P2 | null, offsetSteps: number) {
+    if (!pieces.length) return;
+    let delta: P2;
+    if (at) {
+      const b = boundsOf(view, pieces, byCode);
+      delta = grid([at[0] - (b.minX + b.maxX) / 2, at[1] - (b.minY + b.maxY) / 2], STEP);
+    } else {
+      delta = [PASTE_OFFSET * offsetSteps, PASTE_OFFSET * offsetSteps];
+    }
+    const d = worldDelta(view, delta);
+    const start = members.length;
+    onChange([...members, ...pieces.map((m) => translate(m, d))]);
+    props.onSelect(pieces.map((_, k) => start + k));
+  }
+
+  function paste(at: P2 | null) {
+    const items = getClipboard();
+    if (!editing || !items.length) return;
+    placeCopies(items, at, nextPasteNumber());
+  }
+
+  function cutSelection() {
+    if (!editing || !sel.length) return;
+    copySelection();
+    deleteSelected();
+  }
+
+  function duplicateSelection() {
+    if (!editing || !sel.length) return;
+    placeCopies(
+      sel.map((i) => members[i]),
+      null,
+      1,
+    );
+  }
+
+  function selectGroupOf(i: number) {
+    const group = members[i]?.group;
+    if (group != null) props.onSelect(members.flatMap((m, j) => (m.group === group ? [j] : [])));
+  }
+
+  function openAddDialog(at: P2 | null) {
+    let p: P2;
+    if (at) {
+      const s = snapPoint(at, allSegs(), tol);
+      p = s ? s.p : grid(at, STEP);
+    } else {
+      const m = sel.length === 1 ? members[sel[0]] : null;
+      p = m ? project(view, m.b) : grid([vb.x + vb.w / 2, vb.y + vb.h / 2], 100);
+    }
+    setAddAt({ p, depth: defaultDepth() });
+  }
+
+  function onContextMenu(e: ReactMouseEvent<SVGSVGElement>) {
+    e.preventDefault();
+    // A long press on a touch screen also lands here: drop whatever drag it started.
+    if (drag.current?.kind === "draw") cancelDraw();
+    drag.current = null;
+    pointers.current.clear();
+    const el = (e.target as Element).closest("[data-member]");
+    const attr = el?.getAttribute("data-member");
+    if (attr != null) {
+      const i = Number(attr);
+      if (!selSet.has(i)) props.onSelect([i]);
+    }
+    setMenu({ x: e.clientX, y: e.clientY, p: toSvg(e.clientX, e.clientY), onMember: attr != null });
+  }
+
+  function menuItems(m: { p: P2; onMember: boolean }): MenuItem[] {
+    // The right-clicked piece was just selected, but `sel` may still be from before that click.
+    const el = m.onMember;
+    const hasSel = el || sel.length > 0;
+    const groupOf = sel.length ? members[sel[0]]?.group : undefined;
+    if (!editing) {
+      return [
+        { label: "Kopiraj", shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
+        ...(groupOf ? [{ label: `Izaberi celu grupu „${groupOf}“`, onClick: () => selectGroupOf(sel[0]) }] : []),
+        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
+        { label: "Uklopi prikaz", onClick: fit },
+        "separator",
+        { label: "✎ Uredi crtež", onClick: props.onStartEdit },
+      ];
+    }
+    const pasteLabel = clipCount > 1 ? `Nalepi ovde (${clipCount} dela)` : "Nalepi ovde";
+    if (!el) {
+      return [
+        { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
+        { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+        "separator",
+        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
+        { label: "Uklopi prikaz", onClick: fit },
+      ];
+    }
+    return [
+      { label: "Kopiraj", shortcut: "Ctrl+C", onClick: copySelection },
+      { label: "Iseci", shortcut: "Ctrl+X", onClick: cutSelection },
+      { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
+      { label: "Dupliraj", shortcut: "Ctrl+D", onClick: duplicateSelection },
+      "separator",
+      { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+      ...(groupOf ? [{ label: `Izaberi celu grupu „${groupOf}“`, onClick: () => selectGroupOf(sel[0]) }] : []),
+      "separator",
+      { label: sel.length > 1 ? `Ukloni (${sel.length})` : "Ukloni", shortcut: "Del", danger: true, onClick: deleteSelected },
+    ];
+  }
+
   function cancelDraw() {
     if (drag.current?.kind === "draw") drag.current = null;
     setDrawStart(null);
@@ -264,6 +405,7 @@ export function SketchEditor(props: SketchEditorProps) {
 
   function onPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, [e.clientX, e.clientY]);
+    if (e.pointerType === "mouse") hoverP.current = toSvg(e.clientX, e.clientY);
     const d = drag.current;
     const free = !snapOn || e.shiftKey;
 
@@ -400,7 +542,7 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   function deleteSelected() {
-    if (!sel.length) return;
+    if (!editing || !sel.length) return;
     onChange(members.filter((_, i) => !selSet.has(i)));
     props.onSelect([]);
   }
@@ -417,13 +559,29 @@ export function SketchEditor(props: SketchEditorProps) {
       setHint(null);
       return;
     }
-    if (mod && e.key.toLowerCase() === "a") {
+    const key = e.key.toLowerCase();
+    if (mod && key === "a") {
       e.preventDefault();
       props.onSelect(members.map((_, i) => i));
       return;
     }
+    // Copying is harmless, so it works in view mode too (e.g. to paste into another project).
+    if (mod && key === "c") {
+      e.preventDefault();
+      copySelection();
+      return;
+    }
     if (!editing) return;
-    if (mod && e.key.toLowerCase() === "z") {
+    if (mod && key === "x") {
+      e.preventDefault();
+      cutSelection();
+    } else if (mod && key === "v") {
+      e.preventDefault();
+      paste(hoverP.current);
+    } else if (mod && key === "d") {
+      e.preventDefault();
+      duplicateSelection();
+    } else if (mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) props.onRedo();
       else props.onUndo();
@@ -433,6 +591,17 @@ export function SketchEditor(props: SketchEditorProps) {
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       deleteSelected();
+    } else if (e.key in ARROWS && sel.length) {
+      e.preventDefault();
+      // 10 mm per press; Shift for fine 1 mm steps, Ctrl for 100 mm jumps.
+      const step = e.shiftKey ? 1 : mod ? 100 : 10;
+      const [dx, dy] = ARROWS[e.key];
+      const wd = worldDelta(view, [dx * step, dy * step]);
+      // One undo step per run of presses on the same selection.
+      onChange(
+        members.map((m, i) => (selSet.has(i) ? translate(m, wd) : m)),
+        `nudge:${view.key}:${sel.join(",")}`,
+      );
     }
   }
 
@@ -511,6 +680,13 @@ export function SketchEditor(props: SketchEditorProps) {
             >
               🧲 Lepljenje {snapOn ? "uklj." : "isklj."}
             </button>
+            <button
+              className="rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400"
+              onClick={() => openAddDialog(null)}
+              title="Dodaj deo unosom mera (i desni klik na crtež → Dodaj deo ovde)"
+            >
+              + Dodaj deo
+            </button>
             <div className="flex">
               <IconBtn label="Poništi (Ctrl+Z)" disabled={!props.canUndo} onClick={props.onUndo}>
                 ↶
@@ -577,7 +753,9 @@ export function SketchEditor(props: SketchEditorProps) {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onContextMenu={onContextMenu}
           onPointerLeave={() => {
+            hoverP.current = null;
             if (!drag.current) {
               setCursor(null);
               if (drawing) setHint(null);
@@ -740,6 +918,30 @@ export function SketchEditor(props: SketchEditorProps) {
           </div>
         )}
       </div>
+
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu)} onClose={() => setMenu(null)} />}
+
+      {addAt && (
+        <AddPieceDialog
+          view={view}
+          start={addAt.p}
+          depth={addAt.depth}
+          profiles={profiles}
+          defaultProfile={members[sel[0]]?.profileCode ?? drawProfile}
+          defaultGroup={members[sel[0]]?.group ?? members[members.length - 1]?.group ?? "Delovi"}
+          nextNumber={members.length + 1}
+          onClose={() => {
+            setAddAt(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+          onAdd={(m) => {
+            onChange([...members, m]);
+            props.onSelect([members.length]);
+            setAddAt(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
 
       <SelectionPanel
         members={members}

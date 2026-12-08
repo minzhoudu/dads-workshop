@@ -31,8 +31,8 @@ export function SelectionPanel(props: Props) {
           <>
             <b className="text-steel-200">Klik</b> na deo ga bira (Shift + klik dodaje još delova). <b className="text-steel-200">Povuci deo</b> da ga
             pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu promeniš dužinu i ugao. Krajevi se sami lepe za krajeve i
-            sredine drugih delova. Pomoću <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju. Ctrl+Z poništava,
-            Delete briše.
+            sredine drugih delova. Pomoću <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju. <b className="text-steel-200">Strelice</b> pomeraju
+            izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Ctrl+Z poništava, Delete briše.
           </>
         ) : (
           <>
