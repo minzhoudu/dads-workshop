@@ -1,4 +1,4 @@
-import { resolveCuts } from "./joints";
+import { resolveCuts, type MemberCut } from "./joints";
 import type { MemberDraft, ProfileLite } from "./types";
 
 export interface Position {
@@ -10,12 +10,21 @@ export interface Position {
   shortMm: number;
   /** Saw angle from square at each end, degrees, larger first: [0, 0] for square ends, [45, 45] for a frame side. */
   angles: [number, number];
+  /** What the slanted ends are: miters, slanted butt cuts against another piece's side, or both. */
+  cutKind: "gerung" | "kosi rez" | "rez";
   quantity: number;
   labels: string[];
   weightKg: number;
 }
 
 const angle = (deg: number) => Math.round(deg * 10) / 10;
+
+function cutKind(c: MemberCut): Position["cutKind"] {
+  const ends = [c.a, c.b].filter((e) => e.angle > 0.05);
+  const miter = ends.some((e) => e.partner !== null);
+  const fit = ends.some((e) => e.host !== null);
+  return miter && !fit ? "gerung" : fit && !miter ? "kosi rez" : "rez";
+}
 
 /** Groups identical pieces (same profile, length and end cuts) into numbered positions, like a shop cut list. */
 export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) {
@@ -34,7 +43,8 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
     const angles = [angle(cut.a.angle), angle(cut.b.angle)].sort((x, y) => y - x) as [number, number];
     // Steel weight follows the centreline: what a miter adds on the outside it takes from the inside.
     const kg = (cut.centreMm / 1000) * profile.weightKgPerM;
-    const key = `${m.profileCode}|${len}|${shortMm}|${angles.join("/")}`;
+    const kind = cutKind(cut);
+    const key = `${m.profileCode}|${len}|${shortMm}|${angles.join("/")}|${kind}`;
     keys.push(key);
     const existing = map.get(key);
     if (existing) {
@@ -42,7 +52,7 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
       existing.weightKg += kg;
       if (!existing.labels.includes(m.label)) existing.labels.push(m.label);
     } else {
-      map.set(key, { profile, lengthMm: len, shortMm, angles, quantity: 1, labels: [m.label], weightKg: kg });
+      map.set(key, { profile, lengthMm: len, shortMm, angles, cutKind: kind, quantity: 1, labels: [m.label], weightKg: kg });
     }
   });
 

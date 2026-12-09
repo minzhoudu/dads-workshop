@@ -4,7 +4,10 @@ import type { MemberDraft, ProfileLite, Vec3 } from "./types";
 
 /**
  * Corner joints between pieces. A piece's ends `a`/`b` are always where its centreline is cut.
- * - Butt (sučeono): both ends are square; one piece runs through the corner and the other stops at its face.
+ * - Butt (sučeono): one piece runs through the corner (or past it, in a T) and the other stops at its
+ *   side. At a right angle both ends are square; at any other angle the stopping end is flagged
+ *   `fitA`/`fitB` and cut slanted so it lies flat against that side (a drawbar's diagonals against
+ *   its spine). The cut follows whatever side the end touches, so it updates when pieces move.
  * - Miter (gerung): both centrelines end at the same corner point, each end flagged `miterA`/`miterB`;
  *   the cut bisects the angle between the pieces, so the outer edge is longer than the centreline
  *   and the inner edge shorter.
@@ -26,6 +29,10 @@ const roundV = (v: Vec3): Vec3 => [r1(v[0]), r1(v[1]), r1(v[2])];
 export const JOIN_TOLERANCE = 1.5;
 /** Centrelines further apart than this (mm) do not meet. */
 const SKEW_TOLERANCE = 2;
+/** A fitted end within this (mm) of another piece's side is cut against it. */
+const FIT_TOLERANCE = 2;
+/** A butt joint needs at least this angle between the pieces, degrees; sharper cuts would be all slant. */
+const MIN_BUTT_ANGLE = 15;
 
 export interface SectionFrame {
   /** Unit vector along the piece, from a to b. */
@@ -76,6 +83,8 @@ export interface EndCut {
   angle: number;
   /** The piece this end is mitered to, or null. */
   partner: number | null;
+  /** The piece whose side this end is cut to lie against (a slanted butt joint), or null. */
+  host: number | null;
 }
 
 export interface MemberCut {
@@ -88,17 +97,23 @@ export interface MemberCut {
   shortMm: number;
 }
 
-const SQUARE: EndCut = { k: [0, 0, 0], angle: 0, partner: null };
+const SQUARE: EndCut = { k: [0, 0, 0], angle: 0, partner: null, host: null };
 
-export const isMitered = (c: MemberCut) => c.a.partner !== null || c.b.partner !== null;
+const slantedEnd = (e: EndCut) => e.angle > 0.05;
+/** Whether either end is cut at an angle (a miter or a slanted butt), so it is drawn slanted. */
+export const isSlanted = (c: MemberCut) => slantedEnd(c.a) || slantedEnd(c.b);
 
-/** The end cuts in words, e.g. "gerung 45° / 45° · unutra 920 mm", or null for square ends. */
+/** The end cuts in words, e.g. "gerung 45° / 45° · unutra 920 mm" or "kosi rez 45° / ravno", or null for square ends. */
 export function cutSummary(c: MemberCut): string | null {
-  if (!isMitered(c)) return null;
+  if (!isSlanted(c)) return null;
+  const ends = [c.a, c.b].filter(slantedEnd);
+  const miter = ends.some((e) => e.partner !== null);
+  const fit = ends.some((e) => e.host !== null);
+  const word = miter && !fit ? "gerung" : fit && !miter ? "kosi rez" : "rez";
   const [x, y] = [c.a.angle, c.b.angle].map((v) => Math.round(v * 10) / 10).sort((p, q) => q - p);
-  const ends = y > 0 ? `gerung ${number(x)}° / ${number(y)}°` : `gerung ${number(x)}° / ravno`;
+  const text = `${word} ${number(x)}° / ${y > 0 ? `${number(y)}°` : "ravno"}`;
   const short = Math.round(c.shortMm);
-  return short < Math.round(c.longMm) ? `${ends} · unutra ${number(short)} mm` : ends;
+  return short < Math.round(c.longMm) ? `${text} · unutra ${number(short)} mm` : text;
 }
 
 /** Unit vector from the end `end` into the piece. */
@@ -157,9 +172,57 @@ function mitrePair(members: MemberDraft[], g: FlaggedEnd[], prefer?: [number, nu
   return best;
 }
 
+/** The sides of a section: outward normal and how far it lies from the centreline; a round section has one, facing `toward`. */
+function sides(f: SectionFrame, p: Section, toward: Vec3): { n: Vec3; half: number; across: Vec3; acrossHalf: number }[] {
+  const big = Math.max(p.widthMm, p.heightMm) / 2;
+  const small = Math.min(p.widthMm, p.heightMm) / 2;
+  if (isRound(p)) {
+    const w = sub(toward, mul(f.dir, dot(toward, f.dir)));
+    return len(w) < 1e-9 ? [] : [{ n: unit(w), half: big, across: [0, 0, 0], acrossHalf: Infinity }];
+  }
+  return [
+    { n: f.ex, half: big, across: f.ey, acrossHalf: small },
+    { n: mul(f.ex, -1), half: big, across: f.ey, acrossHalf: small },
+    { n: f.ey, half: small, across: f.ex, acrossHalf: big },
+    { n: mul(f.ey, -1), half: small, across: f.ex, acrossHalf: big },
+  ];
+}
+
+/** The cut of an end with inward direction `u` lying against a side with outward normal `n`: `k` and the saw angle. */
+function fitTo(u: Vec3, n: Vec3): { k: Vec3; angle: number } {
+  const un = dot(u, n);
+  const k = mul(sub(n, mul(u, un)), 1 / un);
+  return { k, angle: (Math.atan(len(k)) * 180) / Math.PI };
+}
+
+/** The side of another piece that the end `end` of piece `i` lies on, facing the piece; null if none. */
+function hostOf(members: MemberDraft[], byCode: Map<string, ProfileLite>, i: number, end: "a" | "b"): { j: number; n: Vec3 } | null {
+  const m = members[i];
+  const p = m[end];
+  const u = inward(m, end);
+  let best: { j: number; n: Vec3; err: number } | null = null;
+  members.forEach((h, j) => {
+    if (j === i) return;
+    const prof = byCode.get(h.profileCode);
+    const f = sectionFrame(h.a, h.b);
+    if (!prof || !f || Math.abs(dot(u, f.dir)) > 0.999) return;
+    const v = sub(p, h.a);
+    const t = dot(v, f.dir);
+    if (t < -FIT_TOLERANCE || t > f.length + FIT_TOLERANCE) return;
+    const r = sub(v, mul(f.dir, t));
+    for (const s of sides(f, prof, r)) {
+      if (dot(s.n, u) < 0.02) continue;
+      const err = Math.abs(dot(r, s.n) - s.half);
+      if (err > FIT_TOLERANCE || Math.abs(dot(r, s.across)) > s.acrossHalf + FIT_TOLERANCE) continue;
+      if (!best || err < best.err) best = { j, n: s.n, err };
+    }
+  });
+  return best;
+}
+
 /**
  * The cut of every piece: flagged ends that meet at one point are mitered in pairs, two to a
- * point (see `mitrePair`); an end without a partner is cut square.
+ * point (see `mitrePair`); a fitted end is cut to lie against the side it touches; any other end is square.
  */
 export function resolveCuts(members: MemberDraft[], byCode: Map<string, ProfileLite>): MemberCut[] {
   const partner = new Map<string, { j: number; end: "a" | "b" }>();
@@ -173,14 +236,19 @@ export function resolveCuts(members: MemberDraft[], byCode: Map<string, ProfileL
 
   const endCut = (i: number, end: "a" | "b"): EndCut => {
     const other = partner.get(`${i}${end}`);
-    if (!other) return SQUARE;
+    if (!other) {
+      if (!members[i][fitKey(end)] || distance(members[i].a, members[i].b) < 0.5) return SQUARE;
+      const host = hostOf(members, byCode, i, end);
+      if (!host) return SQUARE;
+      return { ...fitTo(inward(members[i], end), host.n), partner: null, host: host.j };
+    }
     const u1 = inward(members[i], end);
     const u2 = inward(members[other.j], other.end);
     const cos = dot(u1, u2);
     // The cut plane bisects the corner; past the centreline end it reaches k·s at section offset s.
     const perp = sub(u2, mul(u1, cos));
     const k = mul(perp, -1 / (1 - cos));
-    return { k, angle: (Math.atan(len(k)) * 180) / Math.PI, partner: other.j };
+    return { k, angle: (Math.atan(len(k)) * 180) / Math.PI, partner: other.j, host: null };
   };
 
   return members.map((m, i) => {
@@ -189,7 +257,7 @@ export function resolveCuts(members: MemberDraft[], byCode: Map<string, ProfileL
     const b = endCut(i, "b");
     const profile = byCode.get(m.profileCode);
     const frame = sectionFrame(m.a, m.b);
-    const spread = profile && frame && (a.partner !== null || b.partner !== null) ? reach(add(a.k, b.k), frame, profile) : 0;
+    const spread = profile && frame && (slantedEnd(a) || slantedEnd(b)) ? reach(add(a.k, b.k), frame, profile) : 0;
     return { a, b, centreMm: centre, longMm: centre + spread, shortMm: centre - spread };
   });
 }
@@ -217,11 +285,16 @@ function endNear(m: MemberDraft, p: Vec3, reachMm: number): "a" | "b" | null {
 }
 
 const flagKey = (end: "a" | "b") => (end === "a" ? "miterA" : "miterB");
+const fitKey = (end: "a" | "b") => (end === "a" ? "fitA" : "fitB");
 
+/**
+ * Where two pieces meet: their ends near the crossing point, or null for the piece that runs on past
+ * it (a T, where only a butt joint fits).
+ */
 interface CornerPoint {
   p: Vec3;
   cos: number;
-  ends: ["a" | "b", "a" | "b"];
+  ends: ["a" | "b" | null, "a" | "b" | null];
 }
 
 function cornerOf(members: MemberDraft[], i: number, j: number, byCode: Map<string, ProfileLite>): CornerPoint | { error: string } {
@@ -234,7 +307,7 @@ function cornerOf(members: MemberDraft[], i: number, j: number, byCode: Map<stri
   const reachMm = Math.max(p1 ? depthSize(p1) : 0, p2 ? depthSize(p2) : 0) + SKEW_TOLERANCE;
   const e1 = endNear(m1, c.p, reachMm);
   const e2 = endNear(m2, c.p, reachMm);
-  if (!e1 || !e2) return { error: "Šipke se ne sustižu krajevima (spoj je u obliku slova T), pa ugao ne može da se napravi." };
+  if (!e1 && !e2) return { error: "Šipke se ukrštaju sredinom, pa tu nema spoja." };
   return { p: c.p, cos: c.cos, ends: [e1, e2] };
 }
 
@@ -246,6 +319,8 @@ export interface CornerInfo {
   kind: JointKind;
   /** For a butt joint: the piece that runs through the corner. */
   through: number | null;
+  /** The piece that runs on past the joint (a T), which only a butt joint fits; null at a corner. */
+  tee: number | null;
 }
 
 /** What kind of corner two pieces form, or why they form none. */
@@ -255,16 +330,23 @@ export function describeCorner(members: MemberDraft[], i: number, j: number, byC
   const [e1, e2] = c.ends;
   const m1 = members[i];
   const m2 = members[j];
+  const short = (m: MemberDraft, e: "a" | "b") => dot(sub(m[e], c.p), inward(m, e)) > 0.5;
+  if (!e1 || !e2) {
+    // A T: the piece with an end there can only stop against the one running past.
+    const [t, o, oe] = e1 ? [j, m1, e1] : [i, m2, e2!];
+    const along = unit(sub(members[t].b, members[t].a));
+    const angle = (Math.acos(Math.min(1, Math.abs(dot(along, inward(o, oe))))) * 180) / Math.PI;
+    return { angle, kind: short(o, oe) ? "butt" : "other", through: short(o, oe) ? t : null, tee: t };
+  }
   const angle = (Math.acos(Math.max(-1, Math.min(1, dot(inward(m1, e1), inward(m2, e2))))) * 180) / Math.PI;
-  if (m1[flagKey(e1)] && m2[flagKey(e2)] && distance(m1[e1], m2[e2]) <= JOIN_TOLERANCE) return { angle, kind: "miter", through: null };
+  if (m1[flagKey(e1)] && m2[flagKey(e2)] && distance(m1[e1], m2[e2]) <= JOIN_TOLERANCE) return { angle, kind: "miter", through: null, tee: null };
   // A butt joint: one end reaches past the corner point and the other stops short of it.
   // A mitered end at the corner point counts as running through: its outer side covers the corner.
   const past = (m: MemberDraft, e: "a" | "b") =>
     dot(sub(m[e], c.p), inward(m, e)) < -0.5 || (!!m[flagKey(e)] && distance(m[e], c.p) <= JOIN_TOLERANCE);
-  const short = (m: MemberDraft, e: "a" | "b") => dot(sub(m[e], c.p), inward(m, e)) > 0.5;
-  if (past(m1, e1) && short(m2, e2)) return { angle, kind: "butt", through: i };
-  if (past(m2, e2) && short(m1, e1)) return { angle, kind: "butt", through: j };
-  return { angle, kind: "other", through: null };
+  if (past(m1, e1) && short(m2, e2)) return { angle, kind: "butt", through: i, tee: null };
+  if (past(m2, e2) && short(m1, e1)) return { angle, kind: "butt", through: j, tee: null };
+  return { angle, kind: "other", through: null, tee: null };
 }
 
 /** Most pieces whose corners are looked for at once (a frame of a few dozen pieces); pairs grow with the square. */
@@ -277,22 +359,31 @@ export interface Corner {
   info: CornerInfo;
 }
 
-/** Corners among the given pieces (every pair that meets), and why the last pair that does not, does not. */
+/**
+ * Corners among the given pieces (every pair that meets), and why the last pair that does not, does not.
+ * Two pieces that both meet a third running past them at that spot (the two diagonals of a drawbar
+ * against its spine) are joined to it, not to each other, so their own corner is left out.
+ */
 export function cornersAmong(members: MemberDraft[], selected: number[], byCode: Map<string, ProfileLite>): { corners: Corner[]; reason: string } {
-  const corners: Corner[] = [];
+  const all: Corner[] = [];
   let reason = "";
   for (let p = 0; p < selected.length; p++) {
     for (let q = p + 1; q < selected.length; q++) {
       const info = describeCorner(members, selected[p], selected[q], byCode);
       if ("error" in info) reason = info.error;
-      else corners.push({ i: selected[p], j: selected[q], info });
+      else all.push({ i: selected[p], j: selected[q], info });
     }
   }
+  const teeOn = (x: number, k: number) => all.some((c) => c.info.tee === k && (c.i === x || c.j === x));
+  const corners = all.filter((c) => c.info.tee !== null || !selected.some((k) => k !== c.i && k !== c.j && teeOn(c.i, k) && teeOn(c.j, k)));
   return { corners, reason };
 }
 
-/** A butt joint needs a right angle (within 10°). */
+/** Whether a butt joint here is cut square (a right angle, within 10°); otherwise the stopping piece gets a slanted cut. */
 export const isSquareCorner = (c: Corner) => Math.abs(c.info.angle - 90) < 10;
+
+/** The saw angle of the stopping piece in a butt joint at this corner, degrees from square. */
+export const buttCutAngle = (c: Corner) => Math.round(Math.abs(90 - c.info.angle) * 10) / 10;
 
 /** For "all butt": the more upright piece runs through, as stiles do on a gate; otherwise the longer one. */
 export function throughOf(members: MemberDraft[], i: number, j: number): number {
@@ -300,15 +391,22 @@ export function throughOf(members: MemberDraft[], i: number, j: number): number 
   return distance(members[i].a, members[i].b) >= distance(members[j].a, members[j].b) ? i : j;
 }
 
-/** Butt-joins every given corner, with `throughOf` deciding which piece runs through. */
+/** Butt-joins every given corner: in a T the piece running past goes through, elsewhere `throughOf` decides. */
 export function makeButts(
   members: MemberDraft[],
   corners: { i: number; j: number }[],
   byCode: Map<string, ProfileLite>,
 ): MemberDraft[] | { error: string; pair: [number, number] } {
   let next = members;
-  for (const { i, j } of corners) {
-    const r = makeButt(next, i, j, throughOf(next, i, j), byCode);
+  // T joints first: pieces stopping against one running past settle before any corner between them.
+  const tees = (c: { i: number; j: number }) => {
+    const p = cornerOf(next, c.i, c.j, byCode);
+    return "error" in p ? null : !p.ends[0] ? c.i : !p.ends[1] ? c.j : null;
+  };
+  const ordered = [...corners].sort((x, y) => Number(tees(y) !== null) - Number(tees(x) !== null));
+  for (const { i, j } of ordered) {
+    const tee = tees({ i, j });
+    const r = makeButt(next, i, j, tee ?? throughOf(next, i, j), byCode);
     if ("error" in r) return { error: r.error, pair: [i, j] };
     next = r;
   }
@@ -372,6 +470,7 @@ function settleMeetings(members: MemberDraft[], byCode: Map<string, ProfileLite>
 function miterPair(members: MemberDraft[], i: number, j: number, byCode: Map<string, ProfileLite>): MemberDraft[] | { error: string } {
   const c = cornerOf(members, i, j, byCode);
   if ("error" in c) return c;
+  if (!c.ends[0] || !c.ends[1]) return { error: "Kod spoja u obliku slova T ide samo sučeono: jedna šipka prolazi, druga staje uz nju." };
   const p = roundV(c.p);
   const next = [...members];
   for (const [idx, end] of [
@@ -381,14 +480,31 @@ function miterPair(members: MemberDraft[], i: number, j: number, byCode: Map<str
     const m = next[idx];
     const other = end === "a" ? m.b : m.a;
     if (distance(other, p) < 1) return { error: "Šipka bi ostala bez dužine." };
-    next[idx] = { ...m, [end]: p, [flagKey(end)]: true };
+    next[idx] = { ...m, [end]: p, [flagKey(end)]: true, [fitKey(end)]: false };
   }
   return next;
 }
 
+/** Points around a section's outline, as offsets from the centreline (corners, or a circle's rim). */
+function sectionPoints(f: SectionFrame, p: Section): Vec3[] {
+  const big = Math.max(p.widthMm, p.heightMm) / 2;
+  const small = Math.min(p.widthMm, p.heightMm) / 2;
+  if (isRound(p)) {
+    return Array.from({ length: 16 }, (_, k) => add(mul(f.ex, big * Math.cos((k * Math.PI) / 8)), mul(f.ey, big * Math.sin((k * Math.PI) / 8))));
+  }
+  return [
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1],
+  ].map(([x, y]) => add(mul(f.ex, x * big), mul(f.ey, y * small)));
+}
+
 /**
- * Joins two pieces at a right-angle corner with a butt joint: `through` runs to the outer face of the
- * other piece and the other piece stops at its side; both ends are cut square.
+ * Joins two pieces with a butt joint: `through` runs on and the other piece stops against its side.
+ * At a right angle the stopping end is square; at any other angle it is flagged to be cut slanted,
+ * lying flat against that side. At a corner the through piece is lengthened or shortened to cover the
+ * other's end; in a T (it runs on past the joint) it is left as it is.
  */
 export function makeButt(
   members: MemberDraft[],
@@ -399,29 +515,46 @@ export function makeButt(
 ): MemberDraft[] | { error: string } {
   const c = cornerOf(members, i, j, byCode);
   if ("error" in c) return c;
-  if (Math.abs(c.cos) > 0.18) return { error: "Sučeoni spoj ovde ide samo za pravi ugao (90°). Za kose uglove koristi gerung." };
   const tIdx = through === i ? i : j;
   const oIdx = through === i ? j : i;
   const tEnd = c.ends[tIdx === i ? 0 : 1];
   const oEnd = c.ends[oIdx === i ? 0 : 1];
   const t = members[tIdx];
   const o = members[oIdx];
+  if (!oEnd) return { error: `${o.label || "Ova šipka"} prolazi dalje, pa ona mora da bude ta koja prolazi.` };
   const tProfile = byCode.get(t.profileCode);
   const oProfile = byCode.get(o.profileCode);
-  const tFar = tEnd === "a" ? t.b : t.a;
-  const oFar = oEnd === "a" ? o.b : o.a;
-  const tOut = unit(sub(c.p, tFar));
-  const oOut = unit(sub(c.p, oFar));
-  const oFrame = sectionFrame(o.a, o.b);
   const tFrame = sectionFrame(t.a, t.b);
+  const oFrame = sectionFrame(o.a, o.b);
   if (!tProfile || !oProfile || !oFrame || !tFrame) return { error: "Nepoznat profil." };
+  const oFar = oEnd === "a" ? o.b : o.a;
+  const oOut = unit(sub(c.p, oFar));
+  const sin = Math.sqrt(Math.max(0, 1 - dot(oOut, tFrame.dir) ** 2));
+  if (sin < Math.sin((MIN_BUTT_ANGLE * Math.PI) / 180)) return { error: `Ugao je preoštar za sučeoni spoj (manje od ${MIN_BUTT_ANGLE}°).` };
 
-  const tNew = roundV(add(c.p, mul(tOut, reach(tOut, oFrame, oProfile))));
-  const oNew = roundV(sub(c.p, mul(oOut, reach(oOut, tFrame, tProfile))));
+  // The side of the through piece that faces the other piece, and where the other's centreline meets it.
+  const toward = sub(oFar, c.p);
+  const side = sides(tFrame, tProfile, toward).reduce<{ n: Vec3; half: number } | null>(
+    (best, s) => (!best || dot(s.n, toward) > dot(best.n, toward) ? s : best),
+    null,
+  );
+  if (!side || dot(oOut, side.n) > -1e-6) return { error: "Šipke se ne sustižu." };
+  const s = (side.half - dot(toward, side.n)) / dot(oOut, side.n);
+  const oNew = roundV(add(oFar, mul(oOut, s)));
   if (distance(oFar, oNew) < 1) return { error: "Šipka bi ostala bez dužine." };
+  const square = -dot(oOut, side.n) > 0.9998;
 
   const next = [...members];
-  next[tIdx] = { ...t, [tEnd]: tNew, [flagKey(tEnd)]: false };
-  next[oIdx] = { ...o, [oEnd]: oNew, [flagKey(oEnd)]: false };
+  next[oIdx] = { ...o, [oEnd]: oNew, [flagKey(oEnd)]: false, [fitKey(oEnd)]: !square };
+  if (tEnd) {
+    // At a corner the through piece reaches just past the other's end, wherever its cut lies.
+    const tFar = tEnd === "a" ? t.b : t.a;
+    const tOut = unit(sub(c.p, tFar));
+    const k = square ? ([0, 0, 0] as Vec3) : fitTo(mul(oOut, -1), side.n).k;
+    const covered = Math.max(0, ...sectionPoints(oFrame, oProfile).map((q) => dot(sub(add(add(oNew, q), mul(oOut, dot(k, q))), c.p), tOut)));
+    const tNew = roundV(add(c.p, mul(tOut, covered)));
+    if (distance(tFar, tNew) < 1) return { error: "Šipka bi ostala bez dužine." };
+    next[tIdx] = { ...t, [tEnd]: tNew, [flagKey(tEnd)]: false, [fitKey(tEnd)]: false };
+  }
   return next;
 }

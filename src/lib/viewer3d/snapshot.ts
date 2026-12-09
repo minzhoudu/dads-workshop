@@ -14,7 +14,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import { isMitered, resolveCuts } from "@/lib/joints";
+import { isSlanted, resolveCuts } from "@/lib/joints";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { cutGeometry, memberMatrix, profileGeometry } from "./profile3d";
 
@@ -61,7 +61,7 @@ export function renderModelImage(
       shapes.set(p.code, base);
       disposables.push(base);
     }
-    const geometry = isMitered(cuts[i]) ? cutGeometry(base, m.a, m.b, cuts[i]) : base;
+    const geometry = isSlanted(cuts[i]) ? cutGeometry(base, m.a, m.b, cuts[i]) : base;
     if (geometry !== base) disposables.push(geometry);
     const edges = new EdgesGeometry(geometry, 25);
     disposables.push(edges);

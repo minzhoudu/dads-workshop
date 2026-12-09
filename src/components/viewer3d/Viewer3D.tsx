@@ -8,11 +8,12 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { number } from "@/lib/format";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { shareTouchWithPage } from "@/lib/touch";
-import { cutSummary, isMitered, resolveCuts } from "@/lib/joints";
+import { cutSummary, isSlanted, resolveCuts } from "@/lib/joints";
 import { cutGeometry, memberMatrix, modelBounds, profileGeometry } from "@/lib/viewer3d/profile3d";
 import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
+import { showMessage } from "@/components/ui/dialogs";
 
 /** Editing the drawing from the 3D view: the same edit mode as the interactive drawing. */
 export interface Edit3D {
@@ -121,7 +122,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     const out = new Map<number, { geometry: BufferGeometry; edges: BufferGeometry }>();
     members.forEach((m, index) => {
       const shape = shapes.get(m.profileCode);
-      if (!shape || !isMitered(cuts[index])) return;
+      if (!shape || !isSlanted(cuts[index])) return;
       const geometry = cutGeometry(shape.geometry, m.a, m.b, cuts[index]);
       out.set(index, { geometry, edges: new EdgesGeometry(geometry, 25) });
     });
@@ -280,7 +281,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     return [
       ...(edit
         ? jointMenuItems(members, sel, byCode, (r) => {
-            if ("error" in r) window.alert(jointError(members, r));
+            if ("error" in r) void showMessage({ title: "Spoj nije moguć", message: jointError(members, r) });
             else edit.apply(r);
           })
         : []),
