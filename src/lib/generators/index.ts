@@ -1,7 +1,7 @@
 import { carportGenerator } from "./carport";
 import { fenceGenerator } from "./fence";
 import { gateGenerator } from "./gate";
-import { defaultsOf } from "./helpers";
+import { defaultsOf, settleJoints } from "./helpers";
 import { railingGenerator } from "./railing";
 import { slidingGateGenerator } from "./sliding-gate";
 import { stairsGenerator } from "./stairs";
@@ -49,7 +49,9 @@ export function withDefaults(gen: Generator, params: Params): Params {
 export function runGenerator(key: string, params: Params, profiles: ProfileLite[]): GeneratorResult {
   const gen = getGenerator(key);
   if (!gen) throw new Error(`Nepoznat generator: ${key}`);
-  return gen.generate(withDefaults(gen, params), makeContext(profiles));
+  const ctx = makeContext(profiles);
+  const out = gen.generate(withDefaults(gen, params), ctx);
+  return { ...out, members: settleJoints(out.members, ctx) };
 }
 
 export { defaultsOf };

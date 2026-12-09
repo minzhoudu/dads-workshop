@@ -123,8 +123,11 @@ export const carportGenerator: Generator = {
     }
     notes.push(`Stubova: ${postCount}, razmak osa ${fmtMm(postXs[1] - postXs[0])}.`);
 
-    // Rafters sit on top of both beams and follow the slope.
-    const yAt = (z: number) => hLow + r / 2 + slope * (z - zF);
+    // Rafters sit on top of both beams and follow the slope. A sloping rafter rests on the lower
+    // edge of each beam (its underside is lowest there), and its centreline lies half its height,
+    // measured square to the slope, above its underside.
+    const cosA = 1 / Math.hypot(1, slope);
+    const yAt = (z: number) => hLow + slope * (z - zF + bm / 2) + r / 2 / cosA;
     const z0 = zF - bm / 2 - overhang;
     const z1 = wall ? D : zB + bm / 2 + overhang;
     const rafterXs = posts(r / 2, L - r / 2, num(params, "rafterSpacing"));
@@ -140,7 +143,9 @@ export const carportGenerator: Generator = {
     let purlins = 0;
     if (roofing === "sheet") {
       const zs = posts(z0 + sm / 2, z1 - sm / 2, PURLIN_SPAN);
-      for (const z of zs) members.push(bar("Krov – podrožnice", "Podrožnica", smallCode, [0, yAt(z) + r / 2 + sm / 2, z], [L, yAt(z) + r / 2 + sm / 2, z]));
+      // A purlin lies flat across the sloping rafters, resting on their top at its higher edge.
+      const yP = (z: number) => yAt(z) + r / 2 / cosA + slope * (sm / 2) + sm / 2;
+      for (const z of zs) members.push(bar("Krov – podrožnice", "Podrožnica", smallCode, [0, yP(z), z], [L, yP(z), z]));
       purlins = zs.length;
     }
 

@@ -615,10 +615,12 @@ export function endsTo(
         if (!host || distance(m[end], c.p) < distance(m[end], host.p)) host = { j, p: c.p };
       });
       const h = host as { j: number; p: Vec3 } | null;
-      if (!h) {
-        if (corner) skipped++;
+      // An end that also forms a corner (another piece ends there too) belongs to that corner's joint.
+      if (corner) {
+        skipped++;
         continue;
       }
+      if (!h) continue;
       const far = end === "a" ? m.b : m.a;
       let out: MemberDraft | null = null;
       if (to === "face") {
