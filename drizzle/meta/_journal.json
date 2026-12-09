@@ -50,6 +50,13 @@
       "when": 1796813037209,
       "tag": "0006_slanted_butt",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796820670444,
+      "tag": "0007_panels",
+      "breakpoints": true
     }
   ]
 }

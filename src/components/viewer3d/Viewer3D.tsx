@@ -6,10 +6,11 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { EdgesGeometry, type BufferGeometry, type Matrix4, type Mesh, MOUSE, TOUCH, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { number } from "@/lib/format";
-import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { PANEL_COLORS, panelCorners, panelMaterial } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { shareTouchWithPage } from "@/lib/touch";
 import { cutSummary, isSlanted, resolveCuts } from "@/lib/joints";
-import { cutGeometry, memberMatrix, modelBounds, profileGeometry } from "@/lib/viewer3d/profile3d";
+import { cutGeometry, memberMatrix, modelBounds, panelGeometry, profileGeometry } from "@/lib/viewer3d/profile3d";
 import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
@@ -35,8 +36,12 @@ export interface Edit3D {
   onOpenDrawing: () => void;
 }
 
+const NO_PANELS: PanelDraft[] = [];
+
 export interface Viewer3DProps {
   members: MemberDraft[];
+  /** Plates on the frame, drawn see-through so the bars under them show. */
+  panels?: PanelDraft[];
   profiles: ProfileLite[];
   /** Cut-list position of each member, for the highlight shared with the cut list. */
   memberPos: number[];
@@ -90,7 +95,7 @@ interface Piece {
  * drawing and the tables. Groups can be hidden, the model coloured by group or profile, pulled
  * apart (exploded) and measured.
  */
-export default function Viewer3D({ members, profiles, memberPos, highlight, onHighlight, selected, onSelect, scene, edit }: Viewer3DProps) {
+export default function Viewer3D({ members, panels = NO_PANELS, profiles, memberPos, highlight, onHighlight, selected, onSelect, scene, edit }: Viewer3DProps) {
   // What the user had set up the last time this project's 3D view was open.
   const [recalled] = useState(() => recall3D(scene));
   const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
@@ -138,14 +143,34 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     [mitered],
   );
 
+  const plates = useMemo(
+    () =>
+      panels.map((p) => {
+        const geometry = panelGeometry(p);
+        const c = panelCorners(p);
+        const mid = c.reduce((s, q) => s.add(new Vector3(...q)), new Vector3()).divideScalar(c.length);
+        return { p, geometry, edges: new EdgesGeometry(geometry, 25), kind: panelMaterial(p.material).kind, corners: c, mid };
+      }),
+    [panels],
+  );
+  useEffect(
+    () => () => {
+      for (const s of plates) {
+        s.geometry.dispose();
+        s.edges.dispose();
+      }
+    },
+    [plates],
+  );
+
   const pad = useMemo(() => Math.max(0, ...members.map((m) => byCode.get(m.profileCode)?.widthMm ?? 0)) / 2, [members, byCode]);
   const bounds = useMemo(
     () =>
       modelBounds(
-        members.flatMap((m) => [m.a, m.b]),
+        [...members.flatMap((m) => [m.a, m.b]), ...plates.flatMap((p) => p.corners)],
         pad,
       ),
-    [members, pad],
+    [members, plates, pad],
   );
 
   const pieces = useMemo(() => {
@@ -561,6 +586,31 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
               </group>
             );
           })}
+
+          {plates
+            .filter((pl) => !hidden.has(pl.p.group))
+            .map((pl, k) => {
+              const [min0, max0] = bounds;
+              const centre = new Vector3((min0[0] + max0[0]) / 2, (min0[1] + max0[1]) / 2, (min0[2] + max0[2]) / 2);
+              const d = pl.mid.clone().sub(centre).multiplyScalar(0.5 * explode);
+              return (
+                <group key={`plate${k}`} position={[d.x, d.y, d.z]}>
+                  <mesh geometry={pl.geometry} raycast={() => null} renderOrder={1}>
+                    <meshStandardMaterial
+                      color={PANEL_COLORS[pl.kind].fill}
+                      metalness={pl.kind === "drvo" ? 0 : 0.25}
+                      roughness={0.7}
+                      transparent
+                      opacity={pl.kind === "polikarbonat" ? 0.3 : 0.6}
+                      depthWrite={false}
+                    />
+                  </mesh>
+                  <lineSegments geometry={pl.edges} raycast={() => null}>
+                    <lineBasicMaterial color={PANEL_COLORS[pl.kind].stroke} />
+                  </lineSegments>
+                </group>
+              );
+            })}
 
           {points.map((p, i) => (
             <mesh key={i} position={p} renderOrder={10}>

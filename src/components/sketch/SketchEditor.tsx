@@ -56,7 +56,8 @@ import {
   type ViewDef,
   type ViewKey,
 } from "@/lib/sketch/views";
-import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { barsOf, nextPanelLabel, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPolygon, placeOf, planFill, type FillPlan } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
@@ -65,6 +66,8 @@ import { GroupDialog } from "./GroupDialog";
 import { ResizePopup, stretchPlan, type ResizePlan, type StretchSide } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
 import { SelectionPanel } from "./SelectionPanel";
+import { FillDialog } from "./FillDialog";
+import { PanelPanel } from "./PanelPanel";
 
 /** Grid and length rounding, in mm. */
 const STEP = 10;
@@ -80,7 +83,7 @@ interface Box {
 
 type Drag =
   /** `tap` is what a touch without movement does: clear the selection, nothing, or select that piece. */
-  | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" | number }
+  | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" | number; panel?: number }
   | { kind: "draw"; startX: number; startY: number; moved: boolean; startP: P2; depth: number }
   | { kind: "end"; startX: number; startY: number; moved: boolean; i: number; end: "a" | "b"; fixed: P2; start: MemberDraft[]; key: string }
   | {
@@ -101,7 +104,7 @@ type Drag =
   /** Pulling one piece with everything beyond it, the pieces across getting longer (tool "Razvuci"). */
   | { kind: "stretch"; startX: number; startY: number; moved: boolean; i: number; startP: P2; start: MemberDraft[]; key: string }
   /** Selection rectangle; `base` is kept when Ctrl/Shift was held, `tap` decides what a plain click does. */
-  | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none" }
+  | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none"; panel?: number }
   | { kind: "pinch"; lastDist: number; lastMid: P2 };
 
 type Tool = "select" | "draw" | "measure" | "stretch";
@@ -131,6 +134,9 @@ export interface SketchEditorProps {
   onSelect: (sel: number[]) => void;
   editing: boolean;
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
+  /** Plates on the frame (see lib/panels), drawn under the bars. */
+  panels: PanelDraft[];
+  onPanelsChange: (panels: PanelDraft[], mergeKey?: string) => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -180,7 +186,7 @@ const ARROWS: Record<string, P2> = {
 };
 
 export function SketchEditor(props: SketchEditorProps) {
-  const { members, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
+  const { members, panels, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   /** How each piece's ends are cut: mitered ends are drawn slanted and lengths are taken at the long edge. */
   const cuts = resolveCuts(members, byCode);
@@ -211,7 +217,7 @@ export function SketchEditor(props: SketchEditorProps) {
   const [hint, setHint] = useState<Snap | null>(null);
   const [live, setLive] = useState<{ p: P2; text: string } | null>(null);
   const [clipCount, setClipCount] = useState(() => getClipboard().length);
-  const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean; panel: number | null } | null>(null);
   const [addAt, setAddAt] = useState<{ p: P2; depth: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: P2; b: P2; inside: boolean } | null>(null);
   /** A dimension being changed by typing a new size (see ResizePopup). */
@@ -225,6 +231,10 @@ export function SketchEditor(props: SketchEditorProps) {
     plan: ResizePlan;
     allowZero?: boolean;
   } | null>(null);
+  /** The plate clicked last; it counts as selected while no bars are. */
+  const [selPanel, setSelPanel] = useState<number | null>(null);
+  /** The fill dialog, open with the field worked out from these bars. */
+  const [fillFor, setFillFor] = useState<{ plan: FillPlan; count: number; edit?: number } | null>(null);
   /** Space held: dragging with the mouse pans instead of selecting. */
   const [spaceHeld, setSpaceHeld] = useState(false);
 
@@ -518,10 +528,16 @@ export function SketchEditor(props: SketchEditorProps) {
       const i = Number(attr);
       if (!selSet.has(i)) props.onSelect([i]);
     }
-    setMenu({ x: e.clientX, y: e.clientY, p: toSvg(e.clientX, e.clientY), onMember: attr != null });
+    const panelAttr = attr == null ? (e.target as Element).closest("[data-panel]")?.getAttribute("data-panel") : null;
+    if (panelAttr != null) {
+      props.onSelect([]);
+      setSelPanel(Number(panelAttr));
+    }
+    setMenu({ x: e.clientX, y: e.clientY, p: toSvg(e.clientX, e.clientY), onMember: attr != null, panel: panelAttr != null ? Number(panelAttr) : null });
   }
 
-  function menuItems(m: { p: P2; onMember: boolean }): MenuItem[] {
+  function menuItems(m: { p: P2; onMember: boolean; panel: number | null }): MenuItem[] {
+    if (m.panel !== null && panels[m.panel]) return panelMenu(m.panel);
     // Rendered after the right-click selected the piece, so `sel` already includes it.
     const el = m.onMember;
     const hasSel = el || sel.length > 0;
@@ -551,6 +567,7 @@ export function SketchEditor(props: SketchEditorProps) {
       return [
         { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
         { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+        { label: "Ispuni polje ovde…", title: "Ploča (lim, drvo, polikarbonat) u otvoru oko ove tačke", onClick: () => fillAround(m.p) },
         "separator",
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
         { label: "Uklopi prikaz", onClick: fit },
@@ -568,6 +585,12 @@ export function SketchEditor(props: SketchEditorProps) {
       { label: "Dupliraj", shortcut: "Ctrl+D", onClick: duplicateSelection },
       "separator",
       ...jointItems(),
+      {
+        label: "Ispuni polje…",
+        disabled: n < 2,
+        title: n < 2 ? "Izaberi šipke koje okružuju polje (npr. sve četiri strane rama)" : "Ploča (lim, drvo, polikarbonat) preko izabranih šipki ili u otvoru između njih",
+        onClick: () => openFill(sel),
+      },
       {
         label: groupOf ? `Grupa „${groupOf}“` : "Grupa",
         items: [
@@ -602,6 +625,69 @@ export function SketchEditor(props: SketchEditorProps) {
       "separator",
       { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
       { label: n > 1 ? `Ukloni (${n})` : "Ukloni", shortcut: "Del", danger: true, onClick: deleteSelected },
+    ];
+  }
+
+  // ---- panels ----
+  const activePanel = selPanel !== null && sel.length === 0 && selPanel < panels.length ? selPanel : null;
+
+  /** Opens the fill dialog for the field framed by the bars `indices`, or says why there is none. */
+  function openFill(indices: number[], at?: Vec3) {
+    const plan = planFill(members, byCode, indices, at);
+    if ("error" in plan) void showMessage({ title: "Polje se ne može ispuniti", message: plan.error });
+    else setFillFor({ plan, count: indices.length });
+  }
+
+  /** "Izmeni…": the fill dialog again, for the bars the plate lies on, starting from its settings. */
+  function editPanel(k: number) {
+    const p = panels[k];
+    if (!editing || !p) return;
+    const bars = barsOf(members, byCode, p);
+    const plan = bars.length >= 2 ? planFill(members, byCode, bars, panelCentre(p)) : null;
+    if (!plan || "error" in plan) {
+      void showMessage({
+        title: "Ploča se ne može menjati",
+        message: `Ne nalazim šipke na kojima ploča leži${plan ? ` (${plan.error})` : ""}. Ukloni je i ponovo ispuni polje.`,
+      });
+      return;
+    }
+    setFillFor({ plan, count: bars.length, edit: k });
+  }
+
+  /** The bars nearest a point on each side (left, right, up, down): the frame of the opening it is in. */
+  function fillAround(p: P2) {
+    const r: Rect = { minX: p[0] - 1, maxX: p[0] + 1, minY: p[1] - 1, maxY: p[1] + 1 };
+    const others = placed(members, new Set());
+    const around = [...new Set((["left", "right", "up", "down"] as const).flatMap((d) => nearest(r, others, d)?.neighbor ?? []))];
+    if (around.length < 2) {
+      void showMessage({ title: "Polje se ne može ispuniti", message: "Oko ove tačke nema šipki. Klikni unutar rama, ili izaberi šipke koje okružuju polje pa „Ispuni polje…“." });
+      return;
+    }
+    // The clicked point marks which opening is meant (e.g. below or above a gate's middle rail).
+    const depth = around.reduce((s, i) => s + (members[i].a[view.depth] + members[i].b[view.depth]) / 2, 0) / around.length;
+    openFill(around, pointAt(view, p, depth));
+  }
+
+  function removePanel(k: number) {
+    if (!editing) return;
+    props.onPanelsChange(panels.filter((_, j) => j !== k));
+    setSelPanel(null);
+  }
+
+  function panelMenu(k: number): MenuItem[] {
+    if (!editing) return [{ label: "✎ Uredi crtež", onClick: props.onStartEdit }];
+    const p = panels[k];
+    return [
+      { label: "Izmeni…", onClick: () => editPanel(k) },
+      {
+        label: "Materijal",
+        items: PANEL_MATERIALS.map((mat) => ({
+          label: `${mat.code === p.material ? "✓ " : ""}${mat.label}`,
+          onClick: () => props.onPanelsChange(panels.map((q, j) => (j === k ? { ...q, material: mat.code } : q))),
+        })),
+      },
+      "separator",
+      { label: "Ukloni ploču", shortcut: "Del", danger: true, onClick: () => removePanel(k) },
     ];
   }
 
@@ -810,6 +896,15 @@ export function SketchEditor(props: SketchEditorProps) {
       };
       return;
     }
+    // A plate: a click selects it; a drag from it still draws a selection rectangle or pans.
+    const panelAttr = (e.target as Element).closest("[data-panel]")?.getAttribute("data-panel");
+    const panel = panelAttr != null && !drawing ? Number(panelAttr) : undefined;
+    if (panel !== undefined) {
+      drag.current = mouse
+        ? { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: additive ? sel : [], tap: "none", panel }
+        : { kind: "pan", ...base, startVb: vb, tap: "none", panel };
+      return;
+    }
     // Empty space: the mouse draws a selection rectangle (like selecting files in Windows);
     // a finger pans. While viewing, the browser takes a one-finger drag to scroll the page and
     // cancels this pointer, so only a tap (clear the selection) or two fingers reach the drawing.
@@ -996,7 +1091,11 @@ export function SketchEditor(props: SketchEditorProps) {
     if (d.kind === "box") {
       setMarquee(null);
       if (e.type === "pointercancel") props.onSelect(d.base);
-      else if (!d.moved && d.tap === "clear") props.onSelect([]);
+      else if (!d.moved && d.panel !== undefined) pickPanel(d.panel);
+      else if (!d.moved && d.tap === "clear") {
+        props.onSelect([]);
+        setSelPanel(null);
+      }
       return;
     }
     if (d.kind === "measure") {
@@ -1013,7 +1112,11 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     if (d.moved || e.type === "pointercancel") return;
     if (d.kind === "pan") {
-      if (d.tap === "clear") props.onSelect([]);
+      if (d.panel !== undefined) pickPanel(d.panel);
+      else if (d.tap === "clear") {
+        props.onSelect([]);
+        setSelPanel(null);
+      }
       else if (typeof d.tap === "number") props.onSelect([d.tap]);
     } else if (d.kind === "move" && sel.length > 1) {
       props.onSelect([d.tap]);
@@ -1060,6 +1163,11 @@ export function SketchEditor(props: SketchEditorProps) {
     setLive({ p, text: `${delta >= 0 ? "+" : "−"}${number(Math.abs(delta), delta % 1 ? 1 : 0)} mm · ${dimName} ${number(size)} mm` });
   }
 
+  function pickPanel(k: number) {
+    props.onSelect([]);
+    setSelPanel(k);
+  }
+
   function deleteSelected() {
     if (!editing || !sel.length) return;
     onChange(members.filter((_, i) => !selSet.has(i)));
@@ -1089,7 +1197,10 @@ export function SketchEditor(props: SketchEditorProps) {
       if (drawStart) cancelDraw();
       else if (measure) setMeasure(null);
       else if (tool !== "select") setTool("select");
-      else props.onSelect([]);
+      else {
+        props.onSelect([]);
+        setSelPanel(null);
+      }
       setLive(null);
       setHint(null);
       return;
@@ -1125,7 +1236,8 @@ export function SketchEditor(props: SketchEditorProps) {
       props.onRedo();
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
-      deleteSelected();
+      if (activePanel !== null) removePanel(activePanel);
+      else deleteSelected();
     } else if (e.key in ARROWS && sel.length) {
       e.preventDefault();
       // 10 mm per press; Shift for fine 1 mm steps, Ctrl for 100 mm jumps.
@@ -1363,6 +1475,32 @@ export function SketchEditor(props: SketchEditorProps) {
           <text x={6 * pxSize} y={-6 * pxSize} fontSize={fs * 0.85} fill="rgba(255,178,125,0.6)" pointerEvents="none">
             0
           </text>
+
+          {panels
+            .map((p, k) => ({ p, k, depth: panelDepth(view, p) }))
+            .sort((x, y) => x.depth - y.depth)
+            .map(({ p, k }) => {
+              const color = PANEL_COLORS[panelMaterial(p.material).kind];
+              const on = activePanel === k;
+              const poly = panelPolygon(view, p);
+              return (
+                <polygon
+                  key={`panel${k}`}
+                  data-panel={k}
+                  points={poly.map((q) => q.join(",")).join(" ")}
+                  fill={on ? "rgba(255,138,61,0.35)" : color.fill}
+                  fillOpacity={on ? 1 : 0.28}
+                  stroke={on ? "#ff8a3d" : color.stroke}
+                  strokeWidth={on ? 2 : 1}
+                  strokeDasharray={on ? undefined : "6 3"}
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents={drawing || tool === "measure" ? "none" : undefined}
+                  style={{ cursor: "pointer" }}
+                >
+                  <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}`}</title>
+                </polygon>
+              );
+            })}
 
           {shapes.map((s) => {
             const isSel = selSet.has(s.i);
@@ -1627,6 +1765,42 @@ export function SketchEditor(props: SketchEditorProps) {
             setGroupFor(null);
             wrapRef.current?.focus({ preventScroll: true });
           }}
+        />
+      )}
+
+      {fillFor && (
+        <FillDialog
+          plan={fillFor.plan}
+          count={fillFor.count}
+          initialLabel={fillFor.edit !== undefined ? panels[fillFor.edit].label : nextPanelLabel(panels)}
+          editing={
+            fillFor.edit !== undefined
+              ? { place: placeOf(panels[fillFor.edit]), material: panels[fillFor.edit].material, inset: panels[fillFor.edit].inset ?? 0 }
+              : undefined
+          }
+          onClose={() => {
+            setFillFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+          onSubmit={(panel) => {
+            const k = fillFor.edit;
+            if (k !== undefined) props.onPanelsChange(panels.map((q, j) => (j === k ? { ...panel, group: q.group } : q)));
+            else props.onPanelsChange([...panels, panel]);
+            props.onSelect([]);
+            setSelPanel(k ?? panels.length);
+            setFillFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
+      {activePanel !== null && (
+        <PanelPanel
+          panel={panels[activePanel]}
+          editing={editing}
+          onChange={(next) => props.onPanelsChange(panels.map((q, j) => (j === activePanel ? next : q)), `panel-${activePanel}`)}
+          onEdit={() => editPanel(activePanel)}
+          onDelete={() => removePanel(activePanel)}
         />
       )}
 

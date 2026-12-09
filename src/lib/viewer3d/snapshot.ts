@@ -15,8 +15,9 @@ import {
   WebGLRenderer,
 } from "three";
 import { isSlanted, resolveCuts } from "@/lib/joints";
-import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
-import { cutGeometry, memberMatrix, profileGeometry } from "./profile3d";
+import { PANEL_COLORS, panelCorners, panelMaterial } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { cutGeometry, memberMatrix, panelGeometry, profileGeometry } from "./profile3d";
 
 /** The default direction to look from (towards the camera), the same as the 3D view's "3D" preset. */
 const ISO: Vec3 = [0.9, 0.75, 1.25];
@@ -30,7 +31,7 @@ const ISO: Vec3 = [0.9, 0.75, 1.25];
 export function renderModelImage(
   members: MemberDraft[],
   profiles: ProfileLite[],
-  { width, height, from }: { width: number; height: number; from?: Vec3 | null },
+  { width, height, from, panels = [] }: { width: number; height: number; from?: Vec3 | null; panels?: PanelDraft[] },
 ): string | null {
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   const cuts = resolveCuts(members, byCode);
@@ -74,6 +75,18 @@ export function renderModelImage(
     const r = Math.max(p.widthMm, p.heightMm) / 2;
     for (const q of [m.a, m.b]) for (const dx of [-r, r]) for (const dy of [-r, r]) for (const dz of [-r, r]) points.push(new Vector3(q[0] + dx, q[1] + dy, q[2] + dz));
   });
+  // Plates, a little see-through so the frame under them still shows.
+  const plateMaterials: MeshStandardMaterial[] = [];
+  for (const pnl of panels) {
+    const geometry = panelGeometry(pnl);
+    const edges = new EdgesGeometry(geometry, 25);
+    disposables.push(geometry, edges);
+    const kind = panelMaterial(pnl.material).kind;
+    const mat = new MeshStandardMaterial({ color: PANEL_COLORS[kind].fill, metalness: kind === "drvo" ? 0 : 0.2, roughness: 0.7, transparent: true, opacity: kind === "polikarbonat" ? 0.35 : 0.75, depthWrite: false });
+    plateMaterials.push(mat);
+    model.add(new Mesh(geometry, mat), new LineSegments(edges, lines));
+    for (const q of panelCorners(pnl)) points.push(new Vector3(...q));
+  }
   scene.add(model);
   model.updateMatrixWorld(true);
 
@@ -86,6 +99,7 @@ export function renderModelImage(
   if (!renderer || !points.length) {
     disposables.forEach((g) => g.dispose());
     material.dispose();
+    plateMaterials.forEach((m) => m.dispose());
     lines.dispose();
     renderer?.dispose();
     return null;
@@ -138,6 +152,7 @@ export function renderModelImage(
 
   disposables.forEach((g) => g.dispose());
   material.dispose();
+  plateMaterials.forEach((m) => m.dispose());
   lines.dispose();
   renderer.dispose();
   renderer.forceContextLoss();

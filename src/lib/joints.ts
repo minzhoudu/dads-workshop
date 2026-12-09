@@ -486,7 +486,7 @@ function miterPair(members: MemberDraft[], i: number, j: number, byCode: Map<str
 }
 
 /** Points around a section's outline, as offsets from the centreline (corners, or a circle's rim). */
-function sectionPoints(f: SectionFrame, p: Section): Vec3[] {
+export function sectionPoints(f: SectionFrame, p: Section): Vec3[] {
   const big = Math.max(p.widthMm, p.heightMm) / 2;
   const small = Math.min(p.widthMm, p.heightMm) / 2;
   if (isRound(p)) {

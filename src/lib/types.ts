@@ -58,6 +58,29 @@ export interface MemberDraft {
   fitB?: boolean;
 }
 
+/**
+ * A flat plate (sheet, plywood, polycarbonate) on or in a frame: the rectangle `origin` + s·u + t·v
+ * (s, t in 0..1) is its reference face, and its thickness comes from the material (see lib/panels).
+ */
+export interface PanelDraft {
+  group: string;
+  label: string;
+  /** Catalog code of the material, e.g. "LIM_2_1000x2000". */
+  material: string;
+  origin: Vec3;
+  u: Vec3;
+  v: Vec3;
+  /** Which way the thickness grows from the reference face: along u × v (1), against it (−1), or both ways (0). */
+  side: 1 | 0 | -1;
+  /** How it was placed on its bars, so "Izmeni…" can offer the same choice again. */
+  place?: PanelPlace;
+  /** Edges pulled in (or out, when negative) from the bars, mm. */
+  inset?: number;
+}
+
+/** Where a panel goes: on one face of the bars (`over`), or between them (`inside`), in the middle or flush with a face. */
+export type PanelPlace = "over+" | "over-" | "inside0" | "inside+" | "inside-";
+
 export interface ItemDraft {
   catalogCode: string | null;
   name: string;

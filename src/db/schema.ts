@@ -1,3 +1,4 @@
+import type { PanelDraft } from "@/lib/types";
 import { relations } from "drizzle-orm";
 import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
@@ -154,6 +155,8 @@ export const projects = pgTable(
     /** Key of the parametric generator, or "custom" for hand-built geometry. */
     generator: text("generator").notNull(),
     params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
+    /** Plates on or in the frame (custom projects); see PanelDraft. */
+    panels: jsonb("panels").$type<PanelDraft[]>().notNull().default([]),
     laborHours: num("labor_hours").notNull().default(0),
     /** Per-project overrides; null falls back to settings. */
     laborRate: num("labor_rate"),
