@@ -1314,8 +1314,7 @@ export function SketchEditor(props: SketchEditorProps) {
       )}
 
       <div
-        className={`relative overflow-hidden rounded-lg bg-[#0c3a66] ${editing ? "ring-2 ring-spark-500/70" : "ring-1 ring-sky-200/10"}`}
-        style={{ height: "min(68vh, 560px)" }}
+        className={`drawing-area relative overflow-hidden rounded-lg bg-[#0c3a66] ${editing ? "ring-2 ring-spark-500/70" : "ring-1 ring-sky-200/10"}`}
       >
         <svg
           ref={svgRef}

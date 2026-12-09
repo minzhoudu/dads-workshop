@@ -28,6 +28,15 @@ body {
 }
 
 @layer components {
+  /* The interactive drawing and the 3D view: taller on big screens, where there is room to work. */
+  .drawing-area {
+    height: min(68vh, 560px);
+  }
+  @media (min-width: 80rem) {
+    .drawing-area {
+      height: clamp(min(68vh, 560px), calc(100dvh - 17rem), 900px);
+    }
+  }
   .card {
     @apply rounded-xl border border-steel-700 bg-steel-900/80 p-5;
   }

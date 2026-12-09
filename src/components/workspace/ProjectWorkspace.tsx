@@ -26,7 +26,7 @@ import { PricePanel } from "./PricePanel";
 // three.js is large; it loads only when the 3D tab is first opened, and only in the browser.
 const Viewer3D = dynamic(() => import("@/components/viewer3d/Viewer3D"), {
   ssr: false,
-  loading: () => <div className="animate-pulse rounded-lg bg-steel-850" style={{ height: "min(68vh, 560px)" }} />,
+  loading: () => <div className="drawing-area animate-pulse rounded-lg bg-steel-850" />,
 });
 
 export interface WorkspaceProject {
