@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { createCustomProject } from "@/app/actions";
 import { GridSkeleton } from "@/components/GridSkeleton";
+import { SubmitButton } from "@/components/ui/Spinner";
 import { ProjectGrid } from "@/components/ProjectGrid";
 import { listProjects } from "@/db/queries";
 import { getCurrentUser } from "@/lib/session";
@@ -22,7 +23,9 @@ export default function NewProjectPage() {
             Sami dodajete šipke i ramove sa tačnim koordinatama. Skica, krojna lista i cena se računaju isto kao kod gotovih projekata.
           </p>
         </div>
-        <button className="btn btn-ghost">Napravi prazan projekat</button>
+        <SubmitButton className="btn btn-ghost" pendingLabel="Pravim projekat…">
+          Napravi prazan projekat
+        </SubmitButton>
       </form>
 
       <div>

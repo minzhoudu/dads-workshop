@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { deleteCatalogItem, deleteProfile, saveCatalogItem, saveProfile } from "@/app/cenovnik/actions";
 import { askConfirm } from "@/components/ui/dialogs";
+import { BusyLabel } from "@/components/ui/Spinner";
 import { number } from "@/lib/format";
 import { dimsOf, PROFILE_KINDS, profileName, profileWeight } from "@/lib/prices/profileSpec";
 import type { ProfileKind } from "@/lib/types";
@@ -48,12 +49,15 @@ function Field({ label, hint, children, className = "" }: { label: string; hint?
 function Footer({
   error,
   pending,
+  deleting,
   editing,
   onDelete,
   onClose,
 }: {
   error: string | null;
   pending: boolean;
+  /** The pending action is the delete, not the save. */
+  deleting: boolean;
   editing: boolean;
   onDelete: () => void;
   onClose: () => void;
@@ -64,7 +68,9 @@ function Footer({
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {editing && (
           <button type="button" className="btn btn-ghost text-red-300 hover:!border-red-500" onClick={onDelete} disabled={pending}>
-            Obriši
+            <BusyLabel busy={pending && deleting} label="Brišem…">
+              Obriši
+            </BusyLabel>
           </button>
         )}
         <span className="flex-1" />
@@ -72,7 +78,9 @@ function Footer({
           Otkaži
         </button>
         <button type="submit" className="btn btn-primary" disabled={pending}>
-          {pending ? "Čuvam…" : editing ? "Sačuvaj" : "Dodaj u cenovnik"}
+          <BusyLabel busy={pending && !deleting} label="Čuvam…">
+            {editing ? "Sačuvaj" : "Dodaj u cenovnik"}
+          </BusyLabel>
         </button>
       </div>
     </>
@@ -93,6 +101,7 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
   const [url, setUrl] = useState(row?.sourceUrl ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, startSaving] = useTransition();
+  const [deleting, setDeleting] = useState(false);
 
   const spec = PROFILE_KINDS[kind];
   const dims = { a: parse(a), b: spec.b ? parse(b) : 0, t: spec.t ? parse(t) : 0 };
@@ -107,6 +116,7 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    setDeleting(false);
     startSaving(async () => {
       const res = await saveProfile(
         {
@@ -127,6 +137,7 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
 
   async function remove() {
     if (!row || !(await askConfirm({ title: "Obrisati iz cenovnika?", message: `„${row.name}“ se briše iz cenovnika.`, confirmLabel: "Obriši", danger: true }))) return;
+    setDeleting(true);
     startSaving(async () => {
       const res = await deleteProfile(row.id);
       if ("error" in res) setError(res.error);
@@ -202,7 +213,7 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
         <Field label="Link do proizvoda (nije obavezno)" hint="Ako je iz prodavnice Čelik Soko, „Povuci cene“ će je osvežavati.">
           <input className="input" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
-        <Footer error={error} pending={pending} editing={!!row} onDelete={remove} onClose={onClose} />
+        <Footer error={error} pending={pending} deleting={deleting} editing={!!row} onDelete={remove} onClose={onClose} />
       </form>
     </Dialog>
   );
@@ -236,9 +247,11 @@ export function CatalogEditor({
   const [url, setUrl] = useState(row?.sourceUrl ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, startSaving] = useTransition();
+  const [deleting, setDeleting] = useState(false);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    setDeleting(false);
     startSaving(async () => {
       const res = await saveCatalogItem({ name, category, unit, price: parse(price), sourceUrl: url }, row?.id);
       if ("error" in res) setError(res.error);
@@ -255,6 +268,7 @@ export function CatalogEditor({
       danger: true,
     });
     if (!ok) return;
+    setDeleting(true);
     startSaving(async () => {
       const res = await deleteCatalogItem(row.id);
       if ("error" in res) setError(res.error);
@@ -292,7 +306,7 @@ export function CatalogEditor({
         <Field label="Link do proizvoda (nije obavezno)" hint="Ako je iz prodavnice Čelik Soko, „Povuci cene“ će je osvežavati.">
           <input className="input" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
-        <Footer error={error} pending={pending} editing={!!row} onDelete={remove} onClose={onClose} />
+        <Footer error={error} pending={pending} deleting={deleting} editing={!!row} onDelete={remove} onClose={onClose} />
       </form>
     </Dialog>
   );

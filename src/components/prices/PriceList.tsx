@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { refreshPrices, setLocked, setPrice, setSourceUrl, type PriceKind, type RefreshReport, type RefreshRow } from "@/app/cenovnik/actions";
+import { BusyLabel } from "@/components/ui/Spinner";
 import { KIND_LABELS, date, money, number, plural } from "@/lib/format";
 import type { ProfileKind } from "@/lib/types";
 import { stacked } from "@/components/stackedTable";
@@ -120,7 +121,9 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <button className="btn btn-primary py-1.5" onClick={refresh} disabled={refreshing || linked === 0}>
-          {refreshing ? "Povlačim cene… (do ~1 min)" : "⟳ Povuci trenutne cene"}
+          <BusyLabel busy={refreshing} label="Povlačim cene… (do ~1 min)">
+            ⟳ Povuci trenutne cene
+          </BusyLabel>
         </button>
         <p className="min-w-60 flex-1 text-xs text-steel-400">
           Iz prodavnice Čelik Soko (sa PDV-om): {linked} {plural(linked, "stavka", "stavke", "stavki")} sa linkom

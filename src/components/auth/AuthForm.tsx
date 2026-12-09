@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
+import { BusyLabel } from "@/components/ui/Spinner";
 import { signIn, signUp, type AuthState } from "@/app/auth-actions";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -44,7 +45,9 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next?: str
       )}
 
       <button className="btn btn-primary w-full" disabled={pending}>
-        {pending ? "Sačekajte…" : signup ? "Napravi nalog" : "Prijavi se"}
+        <BusyLabel busy={pending} label={signup ? "Pravim nalog…" : "Prijavljujem…"}>
+          {signup ? "Napravi nalog" : "Prijavi se"}
+        </BusyLabel>
       </button>
 
       <p className="text-center text-sm text-steel-400">
