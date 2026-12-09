@@ -2,7 +2,7 @@
 
 import { Html, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EdgesGeometry, type BufferGeometry, type Matrix4, type Mesh, MOUSE, TOUCH, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { number } from "@/lib/format";
@@ -666,7 +666,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
             </>
           )}
 
-          <CameraRig fitBounds={viewBounds} fit={fit} initial={recalled?.camera ?? null} onCamera={rememberCamera} />
+          <CameraRig fitBounds={viewBounds} fit={fit} initial={recalled?.camera ?? null} onCamera={rememberCamera} keyScope={box} />
         </Canvas>
 
         {groupsOpen && (
@@ -743,7 +743,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
           ) : selected.length > 1 ? (
             `Izabrano ${selected.length}`
           ) : (
-            "Okreći levim tasterom, pomeraj desnim, zumiraj točkićem · desni klik za meni · na telefonu sa dva prsta"
+            "Okreći levim tasterom, pomeraj desnim ili strelicama / WASD (Q/E dole/gore, Shift brže), zumiraj točkićem · desni klik za meni · na telefonu sa dva prsta"
           )}
         </div>
       </div>
@@ -788,16 +788,35 @@ function snapToCorner(e: ThreeEvent<MouseEvent>, el: HTMLElement | null): Vector
  * preset brings the given bounds into view from the current direction. On mount a remembered
  * camera (`initial`) is put back instead. Every change is reported through `onCamera`.
  */
+/** Keys that move the camera: forward, right and up, each -1, 0 or 1. */
+const MOVE_KEYS: Record<string, [number, number, number]> = {
+  KeyW: [1, 0, 0],
+  ArrowUp: [1, 0, 0],
+  KeyS: [-1, 0, 0],
+  ArrowDown: [-1, 0, 0],
+  KeyA: [0, -1, 0],
+  ArrowLeft: [0, -1, 0],
+  KeyD: [0, 1, 0],
+  ArrowRight: [0, 1, 0],
+  KeyE: [0, 0, 1],
+  PageUp: [0, 0, 1],
+  KeyQ: [0, 0, -1],
+  PageDown: [0, 0, -1],
+};
+
 function CameraRig({
   fitBounds,
   fit,
   initial,
   onCamera,
+  keyScope,
 }: {
   fitBounds: [Vec3, Vec3];
   fit: { key: number; preset: Preset | null; bounds: [Vec3, Vec3] | null };
   initial: { position: Vec3; target: Vec3; up: Vec3 } | null;
   onCamera: (c: { position: Vec3; target: Vec3; up: Vec3 }) => void;
+  /** The 3D view: the movement keys act while the pointer is over it or the focus is in it. */
+  keyScope: RefObject<HTMLElement | null>;
 }) {
   const { camera, invalidate, size } = useThree();
   // The element OrbitControls listens on, as drei picks it.
@@ -853,6 +872,93 @@ function CameraRig({
     invalidate();
     report();
   }, [fit, camera, invalidate, report]);
+
+  // Arrows / WASD walk the camera (and the point it turns around) over the floor, Q/E lift it; the
+  // step grows with the distance to that point, Shift goes faster. Held keys move it every frame.
+  useEffect(() => {
+    const el = keyScope.current;
+    if (!el) return;
+    const held = new Set<string>();
+    let fast = false;
+    let frame = 0;
+    let last = 0;
+    const step = (now: number) => {
+      const c = controls.current;
+      if (!c || !held.size) {
+        frame = 0;
+        return;
+      }
+      // The first frame of a press moves one frame's worth, so a short tap still nudges the view.
+      const dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / 60;
+      last = now;
+      let f = 0;
+      let r = 0;
+      let u = 0;
+      for (const k of held) {
+        const [a, b, d] = MOVE_KEYS[k];
+        f += a;
+        r += b;
+        u += d;
+      }
+      // Forward is where the camera looks, laid flat; looking straight down, it is the screen's up.
+      const look = c.target.clone().sub(camera.position);
+      const fwd = new Vector3(look.x, 0, look.z);
+      if (fwd.lengthSq() < 1e-6 * look.lengthSq()) fwd.set(camera.up.x, 0, camera.up.z);
+      if (fwd.lengthSq() < 1e-9) fwd.set(0, 0, -1);
+      fwd.normalize();
+      const right = fwd.clone().cross(new Vector3(0, 1, 0)).normalize();
+      const speed = Math.max(look.length(), 500) * 0.4 * (fast ? 3 : 1);
+      const move = fwd
+        .multiplyScalar(f)
+        .add(right.multiplyScalar(r))
+        .add(new Vector3(0, u, 0))
+        .multiplyScalar(speed * dt);
+      camera.position.add(move);
+      c.target.add(move);
+      c.update();
+      invalidate();
+      frame = requestAnimationFrame(step);
+    };
+    const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, select, [contenteditable=true]");
+    // Listening on the window, not the view: after a click on "3D" or a preset button the focus is on
+    // that button, and the keys should still move the model the pointer is over.
+    const active = () => el.matches(":hover") || el.contains(document.activeElement);
+    const onDown = (e: KeyboardEvent) => {
+      fast = e.shiftKey;
+      if (!(e.code in MOVE_KEYS) || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+      if (!held.has(e.code) && !active()) return;
+      e.preventDefault();
+      held.add(e.code);
+      if (!frame) {
+        // The first step is taken at once: a short tap may be over before the next frame.
+        last = 0;
+        step(performance.now());
+      }
+    };
+    const stop = (code?: string) => {
+      if (code) held.delete(code);
+      else held.clear();
+      if (!held.size && frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        report();
+      }
+    };
+    const onUp = (e: KeyboardEvent) => {
+      fast = e.shiftKey;
+      if (e.code in MOVE_KEYS) stop(e.code);
+    };
+    const onBlur = () => stop();
+    window.addEventListener("keydown", onDown);
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onDown);
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", onBlur);
+      cancelAnimationFrame(frame);
+    };
+  }, [keyScope, camera, invalidate, report]);
 
   // Like the 2D drawing on a phone: one finger scrolls the page, two fingers turn and zoom the model.
   useEffect(() => {
