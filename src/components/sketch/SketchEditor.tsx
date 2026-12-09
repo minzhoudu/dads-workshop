@@ -13,7 +13,7 @@ import {
 import { DimH, DimV } from "@/components/blueprint/dims";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance, faceSize } from "@/lib/geometry";
-import { resolveCuts } from "@/lib/joints";
+import { endsTo, resolveCuts, type EndTo } from "@/lib/joints";
 import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { placeBalloons } from "@/lib/sketch/balloons";
@@ -586,6 +586,15 @@ export function SketchEditor(props: SketchEditorProps) {
       "separator",
       ...jointItems(),
       {
+        label: n > 1 ? `Krajevi šipki (${n})` : "Krajevi šipke",
+        title: "Za šipke koje krajem ulaze u drugu šipku (stubići između gornje i donje cevi)",
+        items: [
+          { label: "Do ivice šipke", title: "Kraj staje uz bližu stranu šipke u koju ulazi; tačna mera za sečenje", onClick: () => endsOfSelection("face") },
+          { label: "Do sredine šipke", title: "Kraj na osi šipke u koju ulazi (mera od sredine do sredine)", onClick: () => endsOfSelection("centre") },
+          { label: "Kroz, do spoljne ivice", title: "Kraj prolazi kroz šipku do njene dalje strane", onClick: () => endsOfSelection("outer") },
+        ],
+      },
+      {
         label: "Ispuni polje…",
         disabled: n < 2,
         title: n < 2 ? "Izaberi šipke koje okružuju polje (npr. sve četiri strane rama)" : "Ploča (lim, drvo, polikarbonat) preko izabranih šipki ili u otvoru između njih",
@@ -692,6 +701,22 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   /** Corner joints between the selected pieces, as a submenu; nothing when no two of them meet. */
+  /** Puts the ends of the selected bars that stop inside another bar on its near face, its centreline or its far face. */
+  function endsOfSelection(to: EndTo) {
+    if (!editing || !sel.length) return;
+    const r = endsTo(members, sel, to, byCode);
+    if (r.moved) onChange(r.members);
+    else
+      void showMessage({
+        title: "Nema šta da se menja",
+        message: r.skipped
+          ? "Izabrane šipke se sastaju u uglovima ili su u gerungu; tu se spoj bira u traci ispod crteža (gerung ili sučeono)."
+          : to === "face"
+            ? "Krajevi izabranih šipki već staju uz ivicu, ili ne ulaze u drugu šipku."
+            : "Krajevi izabranih šipki su već tu, ili ne ulaze u drugu šipku.",
+      });
+  }
+
   function jointItems(): MenuItem[] {
     return jointMenuItems(members, sel, byCode, (r) => {
       if (!("error" in r)) onChange(r);
