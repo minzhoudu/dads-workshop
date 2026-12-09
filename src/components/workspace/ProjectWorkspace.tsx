@@ -14,7 +14,7 @@ import { buildPositions, planStock } from "@/lib/cutlist";
 import { statusLabels } from "@/lib/format";
 import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generators";
 import { generatedItems } from "@/lib/materialize";
-import { computePrice, type SteelPricing } from "@/lib/pricing";
+import { computePrice, costSections, type PricingInput, type SteelPricing } from "@/lib/pricing";
 import { followPanels, panelItems } from "@/lib/panels";
 import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
 import { useHistory } from "@/lib/useHistory";
@@ -162,14 +162,16 @@ export function ProjectWorkspace({
     overheadPct: overheadPct ?? settings.overheadPct,
     markupPct: markupPct ?? settings.markupPct,
   };
-  const price = computePrice({
+  const pricingInput: PricingInput = {
     stock,
     items: allItems,
     steelPricing,
     laborHours,
     extraFee,
     ...effective,
-  });
+  };
+  const price = computePrice(pricingInput);
+  const costing = costSections(pricingInput, settings.currency);
 
   const payload = useMemo<SavePayload>(
     () => ({
@@ -479,6 +481,7 @@ export function ProjectWorkspace({
             items: allItems,
             kerfMm: settings.kerfMm,
             price,
+            costing,
             extraFee,
             overheadPct: effective.overheadPct,
             markupPct: effective.markupPct,
@@ -556,6 +559,8 @@ export function ProjectWorkspace({
             positions={positions}
             items={allItems}
             onPrintQuote={() => setPrinting("quote")}
+            costing={costing}
+            onPrintCosting={() => setPrinting("costing")}
           />
         </aside>
 

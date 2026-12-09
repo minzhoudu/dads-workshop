@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { date, money, number, plural } from "@/lib/format";
-import type { PriceBreakdown } from "@/lib/pricing";
+import type { CostSection, PriceBreakdown } from "@/lib/pricing";
 import { panelRows } from "@/lib/panels";
 import type { ItemDraft, MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 
@@ -20,6 +20,8 @@ export interface SheetData {
   items: ItemDraft[];
   kerfMm: number;
   price: PriceBreakdown;
+  /** The price taken apart, for the workshop's own costing sheet. */
+  costing: { sections: CostSection[]; total: number };
   extraFee: number;
   overheadPct: number;
   markupPct: number;
@@ -271,6 +273,84 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
  * The customer's share of the price. Overhead and markup are the workshop's own business, so they are
  * spread over material and work in proportion; the lines still add up to the total exactly.
  */
+/**
+ * A4 costing for the workshop itself: every amount with how it is worked out, overhead and markup
+ * included. Not for the customer.
+ */
+export function CostingSheet({ data }: { data: SheetData }) {
+  const cur = data.currency;
+  const { price } = data;
+  return (
+    <article className="text-[13px] leading-snug text-gray-900">
+      <header className="flex items-start justify-between gap-4 border-b-2 border-gray-900 pb-2">
+        <div>
+          <div className="text-[11px] font-semibold tracking-widest text-gray-500 uppercase">Obračun po stavkama</div>
+          <h1 className="text-xl font-bold">{data.name}</h1>
+          {data.customerName && <div className="text-gray-700">Kupac: {data.customerName}</div>}
+        </div>
+        <div className="text-right text-xs text-gray-600">
+          <div>{date(data.today)}</div>
+          <div>{number(price.steelWeightKg, 1)} kg čelika</div>
+        </div>
+      </header>
+
+      <table className="mt-4 w-full border-collapse">
+        <thead>
+          <tr>
+            <th className={th}>Stavka</th>
+            <th className={th}>Obračun</th>
+            <th className={`${th} text-right`}>Iznos</th>
+          </tr>
+        </thead>
+        {data.costing.sections.map((sec) => (
+          <tbody key={sec.title} className="break-inside-avoid">
+            <tr>
+              <td colSpan={3} className="px-1.5 pt-3 pb-1 text-[11px] font-bold tracking-widest text-gray-700 uppercase">
+                {sec.title}
+              </td>
+            </tr>
+            {sec.rows.map((r, i) => (
+              <tr key={i}>
+                <td className={td}>{r.label}</td>
+                <td className={`${td} text-[12px] text-gray-600`}>{r.detail}</td>
+                <td className={`${td} text-right font-mono whitespace-nowrap`}>{money(r.amount, cur)}</td>
+              </tr>
+            ))}
+            {sec.rows.length > 1 && (
+              <tr>
+                <td colSpan={2} className="px-1.5 py-1 text-right text-[12px] text-gray-600">
+                  Ukupno {sec.title.toLowerCase()}
+                </td>
+                <td className="px-1.5 py-1 text-right font-mono font-semibold whitespace-nowrap">{money(sec.total, cur)}</td>
+              </tr>
+            )}
+          </tbody>
+        ))}
+        <tbody>
+          <tr className="border-t-2 border-gray-900 text-base font-bold">
+            <td colSpan={2} className="px-1.5 py-1.5">
+              Ukupno za kupca
+            </td>
+            <td className="px-1.5 py-1.5 text-right font-mono whitespace-nowrap">{money(data.costing.total, cur)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div className="mt-3 space-y-0.5 text-[12px] text-gray-600">
+        <p>Trošak bez marže: {money(price.subtotal, cur)}</p>
+        <p>Zarada (rad + marža): {money(price.labor + price.markup, cur)}</p>
+      </div>
+      {data.notes.trim() && (
+        <>
+          <SheetTitle>Napomene</SheetTitle>
+          <p className="whitespace-pre-line">{data.notes}</p>
+        </>
+      )}
+      <p className="mt-6 text-[11px] text-gray-500">Interni obračun radionice – ne daje se kupcu.</p>
+    </article>
+  );
+}
+
 export function customerLines(input: Pick<SheetData, "price" | "extraFee" | "overheadPct" | "markupPct">) {
   const { price } = input;
   const grow = (1 + input.overheadPct / 100) * (1 + input.markupPct / 100);

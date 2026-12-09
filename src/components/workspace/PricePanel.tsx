@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import type { Position } from "@/lib/cutlist";
 import { money, number } from "@/lib/format";
-import type { PriceBreakdown, SteelPricing } from "@/lib/pricing";
+import type { CostSection, PriceBreakdown, SteelPricing } from "@/lib/pricing";
 import type { ItemDraft, SettingsLite } from "@/lib/types";
 import { InfoTip } from "@/components/InfoTip";
 import { customerLines } from "@/components/print/sheets";
@@ -30,6 +30,9 @@ interface Props {
   positions: Position[];
   items: ItemDraft[];
   onPrintQuote: () => void;
+  /** Every amount with how it is worked out, under "Obračun po stavkama". */
+  costing: { sections: CostSection[]; total: number };
+  onPrintCosting: () => void;
 }
 
 export function PricePanel(props: Props) {
@@ -154,6 +157,40 @@ export function PricePanel(props: Props) {
           Trošak bez marže: {money(price.subtotal, cur)} · vaša zarada (rad + marža): {money(price.markup + price.labor, cur)}
         </p>
       </dl>
+
+      <details className="group mt-4 rounded-md bg-steel-850 px-3 py-2">
+        <summary className="cursor-pointer text-sm font-semibold text-steel-200 select-none">
+          Obračun po stavkama <span className="font-normal text-steel-500">· za vas, ne za kupca</span>
+        </summary>
+        <div className="mt-2 space-y-3">
+          {props.costing.sections.map((sec) => (
+            <div key={sec.title}>
+              <div className="flex justify-between border-b border-steel-700 pb-0.5 text-[11px] font-semibold tracking-wide text-steel-400 uppercase">
+                <span>{sec.title}</span>
+                {sec.rows.length > 1 && <span className="tabular-nums">{money(sec.total, cur)}</span>}
+              </div>
+              <ul className="divide-y divide-steel-800">
+                {sec.rows.map((r, i) => (
+                  <li key={i} className="py-1.5">
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="text-steel-200">{r.label}</span>
+                      <span className="shrink-0 tabular-nums text-steel-100">{money(r.amount, cur)}</span>
+                    </div>
+                    <div className="text-[11px] text-steel-500">{r.detail}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <div className="flex justify-between border-t border-spark-500/60 pt-1.5 text-sm font-semibold text-spark-300">
+            <span>Ukupno</span>
+            <span className="tabular-nums">{money(props.costing.total, cur)}</span>
+          </div>
+          <button className="btn btn-ghost w-full" onClick={props.onPrintCosting}>
+            🖨 Obračun (PDF)
+          </button>
+        </div>
+      </details>
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button className="btn btn-primary" onClick={props.onPrintQuote}>

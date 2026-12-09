@@ -7,9 +7,9 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { recall3D } from "@/lib/sketch/viewState";
 import type { Vec3 } from "@/lib/types";
 import { renderModelImage } from "@/lib/viewer3d/snapshot";
-import { QuoteSheet, ShopSheet, type Business, type ModelImage, type QuoteOptions, type SheetData, type ShopOptions } from "./sheets";
+import { CostingSheet, QuoteSheet, ShopSheet, type Business, type ModelImage, type QuoteOptions, type SheetData, type ShopOptions } from "./sheets";
 
-export type PrintKind = "shop" | "quote";
+export type PrintKind = "shop" | "quote" | "costing";
 
 /**
  * Prepares a printed sheet: options on the left, a preview on the right, and the browser's own print
@@ -48,7 +48,7 @@ export function PrintDialog({
     model: true,
   });
   const [image, setImage] = useState<ModelImage>(null);
-  const wantImage = kind === "shop" ? shop.model : quote.model;
+  const wantImage = kind === "shop" ? shop.model : kind === "quote" ? quote.model : false;
 
   // The picture is drawn once, on first need, after the dialog has shown its "making it" placeholder.
   useEffect(() => {
@@ -103,7 +103,14 @@ export function PrintDialog({
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const sheet = kind === "shop" ? <ShopSheet data={data} options={shop} image={image} /> : <QuoteSheet data={data} options={quote} image={image} />;
+  const sheet =
+    kind === "shop" ? (
+      <ShopSheet data={data} options={shop} image={image} />
+    ) : kind === "quote" ? (
+      <QuoteSheet data={data} options={quote} image={image} />
+    ) : (
+      <CostingSheet data={data} />
+    );
   const check = (label: string, value: boolean, set: (v: boolean) => void) => (
     <label className="flex items-center gap-2 text-sm text-steel-200">
       <input type="checkbox" className="h-4 w-4 accent-spark-500" checked={value} onChange={(e) => set(e.target.checked)} />
@@ -121,6 +128,7 @@ export function PrintDialog({
                 [
                   ["shop", "Radionički list"],
                   ["quote", "Ponuda za kupca"],
+                  ["costing", "Obračun"],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -153,6 +161,11 @@ export function PrintDialog({
                   {check("Crtež sa merama", shop.drawing, (drawing) => setShop({ ...shop, drawing }))}
                   {check("Nabavka i plan sečenja", shop.plan, (plan) => setShop({ ...shop, plan }))}
                 </>
+              ) : kind === "costing" ? (
+                <p className="text-xs text-steel-400">
+                  Za vas: svaka stavka sa cenom i kako je izračunata – čelik po profilu, oprema, rad, režija i marža. Ne daje se kupcu. Sačuvaj ga uz
+                  projekat kad ga završiš.
+                </p>
               ) : (
                 <>
                   <p className="text-xs text-steel-400">
