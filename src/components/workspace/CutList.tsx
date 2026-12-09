@@ -1,7 +1,7 @@
 "use client";
 
 import type { KeyboardEvent, MouseEvent } from "react";
-import type { Position, StockPlan } from "@/lib/cutlist";
+import { pickPosition, type Position, type StockPlan } from "@/lib/cutlist";
 import { money, number, plural } from "@/lib/format";
 import { panelMaterial, panelPurchases, panelRows } from "@/lib/panels";
 import type { PanelDraft } from "@/lib/types";
@@ -47,7 +47,6 @@ export function CutList({
   if (!positions.length && !panels.length) return null;
   const totalPieces = positions.reduce((s, p) => s + p.quantity, 0);
   const totalKg = positions.reduce((s, p) => s + p.weightKg, 0);
-  const selSet = new Set(selected);
   /** Positions with at least one selected piece, and how many of their pieces are selected. */
   const selCount = new Map<number, number>();
   for (const i of selected) {
@@ -56,13 +55,7 @@ export function CutList({
   }
 
   function pick(pos: number, e: MouseEvent) {
-    const pieces = memberPos.flatMap((p, i) => (p === pos ? [i] : []));
-    if (e.ctrlKey || e.metaKey || e.shiftKey) {
-      const all = pieces.every((i) => selSet.has(i));
-      onSelect(all ? selected.filter((i) => !pieces.includes(i)) : [...selected, ...pieces.filter((i) => !selSet.has(i))]);
-    } else {
-      onSelect(pieces);
-    }
+    onSelect(pickPosition(memberPos, selected, pos, e.ctrlKey || e.metaKey || e.shiftKey));
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>) {
