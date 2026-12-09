@@ -1,13 +1,19 @@
 import { carportGenerator } from "./carport";
 import { fenceGenerator } from "./fence";
 import { gateGenerator } from "./gate";
+import { gateSetGenerator } from "./gate-set";
+import { grillGenerator } from "./grill";
 import { defaultsOf, settleJoints } from "./helpers";
+import { kennelGenerator } from "./kennel";
 import { railingGenerator } from "./railing";
+import { shelvingGenerator } from "./shelving";
 import { slidingGateGenerator } from "./sliding-gate";
 import { stairsGenerator } from "./stairs";
 import { tableFrameGenerator, tableLegsGenerator } from "./table";
 import { trailerGenerator } from "./trailer";
 import { windowGrilleGenerator } from "./window-grille";
+import { wineRackGenerator } from "./wine-rack";
+import { barStoolGenerator, workbenchGenerator } from "./workbench";
 import type { Generator, GeneratorContext, GeneratorResult } from "./types";
 import type { Params, ProfileLite } from "../types";
 
@@ -16,6 +22,7 @@ export const CUSTOM = "custom";
 export const generators: Generator[] = [
   gateGenerator,
   slidingGateGenerator,
+  gateSetGenerator,
   fenceGenerator,
   railingGenerator,
   windowGrilleGenerator,
@@ -23,7 +30,13 @@ export const generators: Generator[] = [
   carportGenerator,
   tableFrameGenerator,
   tableLegsGenerator,
+  workbenchGenerator,
+  barStoolGenerator,
   trailerGenerator,
+  kennelGenerator,
+  shelvingGenerator,
+  wineRackGenerator,
+  grillGenerator,
 ];
 
 export function getGenerator(key: string): Generator | undefined {

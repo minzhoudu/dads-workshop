@@ -24,6 +24,9 @@ const CATEGORY_ICONS: Record<string, string> = {
   Nadstrešnice: "⛱️",
   Stolovi: "🪑",
   Prikolice: "🚚",
+  Boksovi: "🐕",
+  Police: "🗄️",
+  Roštilji: "🔥",
   Ostalo: "🔧",
 };
 
