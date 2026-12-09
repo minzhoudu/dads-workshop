@@ -1,5 +1,7 @@
+import type { MouseEvent } from "react";
 import { faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
+import { pickPosition } from "@/lib/cutlist";
 import { resolveCuts, type MemberCut } from "@/lib/joints";
 import { placeBalloons } from "@/lib/sketch/balloons";
 import { outline } from "@/lib/sketch/ops";
@@ -19,6 +21,10 @@ interface Props {
   memberPos: number[];
   highlight?: number | null;
   onHighlight?: (pos: number | null) => void;
+  /** Pieces picked on the cut list or here; they stay marked until the pick changes. */
+  selected?: number[];
+  /** Clicking a piece or its number picks the whole position (Ctrl/Shift adds or removes). */
+  onSelect?: (sel: number[]) => void;
   /** Black on white for printing, instead of the blue blueprint look. */
   paper?: boolean;
 }
@@ -68,12 +74,18 @@ const PAPER: Palette = {
   maxHeight: 330,
 };
 
-export function Blueprint({ members, panels = [], profiles, memberPos, highlight, onHighlight, paper }: Props) {
+export function Blueprint({ members, panels = [], profiles, memberPos, highlight, onHighlight, selected = [], onSelect, paper }: Props) {
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   const cuts = resolveCuts(members, byCode);
+  const selSet = new Set(selected);
   const drawable = members
-    .map((m, i) => ({ m, pos: memberPos[i], profile: byCode.get(m.profileCode), cut: cuts[i] }))
+    .map((m, i) => ({ m, pos: memberPos[i], profile: byCode.get(m.profileCode), cut: cuts[i], picked: selSet.has(i) }))
     .filter((d): d is Drawable => !!d.profile);
+  const pickedPos = new Set(selected.map((i) => memberPos[i]));
+  const onPick = onSelect
+    ? (pos: number, additive: boolean) => onSelect(pickPosition(memberPos, selected, pos, additive))
+    : undefined;
+  const onClear = onSelect && selected.length ? () => onSelect([]) : undefined;
 
   if (!drawable.length) {
     return (
@@ -100,6 +112,9 @@ export function Blueprint({ members, panels = [], profiles, memberPos, highlight
             panels={panels}
             highlight={highlight ?? null}
             onHighlight={onHighlight}
+            pickedPos={pickedPos}
+            onPick={onPick}
+            onClear={onClear}
             palette={paper ? PAPER : SCREEN}
           />
         </div>
@@ -113,10 +128,12 @@ interface Drawable {
   pos: number;
   profile: ProfileLite;
   cut: MemberCut;
+  picked: boolean;
 }
 
 interface Shape {
   pos: number;
+  picked: boolean;
   depth: number;
   points: [number, number][];
   round: boolean;
@@ -135,6 +152,9 @@ function BlueprintView({
   panels,
   highlight,
   onHighlight,
+  pickedPos,
+  onPick,
+  onClear,
   palette: pal,
 }: {
   view: ViewDef;
@@ -142,11 +162,28 @@ function BlueprintView({
   panels: PanelDraft[];
   highlight: number | null;
   onHighlight?: (pos: number | null) => void;
+  /** Positions with a picked piece: their numbers stay marked. */
+  pickedPos: Set<number>;
+  onPick?: (pos: number, additive: boolean) => void;
+  /** A click on empty paper drops the pick. */
+  onClear?: () => void;
   palette: Palette;
 }) {
+  const interactive = !!(onHighlight || onPick);
+  const pickProps = (pos: number) => ({
+    onMouseEnter: onHighlight ? () => onHighlight(pos) : undefined,
+    onMouseLeave: onHighlight ? () => onHighlight(null) : undefined,
+    onClick: onPick
+      ? (e: MouseEvent) => {
+          e.stopPropagation();
+          onPick(pos, e.ctrlKey || e.metaKey || e.shiftKey);
+        }
+      : undefined,
+    style: { cursor: interactive ? "pointer" : undefined },
+  });
   const project = (p: [number, number, number]): [number, number] => [p[view.u], view.flipV ? -p[view.v] : p[view.v]];
 
-  const shapes: Shape[] = drawable.map(({ m, pos, profile, cut }) => {
+  const shapes: Shape[] = drawable.map(({ m, pos, profile, cut, picked }) => {
     const t = faceSize(profile);
     const round = profile.kind === "round_tube" || profile.kind === "round_bar";
     const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
@@ -160,6 +197,7 @@ function BlueprintView({
       const h = t / 2;
       return {
         pos,
+        picked,
         depth,
         round,
         a,
@@ -176,7 +214,7 @@ function BlueprintView({
       };
     }
     const dir = len2d < 0.5 ? "o" : Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
-    return { pos, depth, round: false, a, b, center, len2d, dir, points: outline(view, m, profile, cut) };
+    return { pos, picked, depth, round: false, a, b, center, len2d, dir, points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
@@ -212,7 +250,7 @@ function BlueprintView({
         <span>{view.title}</span>
         <span className={pal.captionNote}>mere u mm</span>
       </figcaption>
-      <svg viewBox={vb.join(" ")} className="block h-auto w-full" style={{ maxHeight: pal.maxHeight }}>
+      <svg viewBox={vb.join(" ")} className="block h-auto w-full" style={{ maxHeight: pal.maxHeight }} onClick={onClear}>
         <g>
           {plates.map((p, i) => (
             <polygon
@@ -226,15 +264,14 @@ function BlueprintView({
             />
           ))}
           {shapes.map((s, i) => {
-            const active = highlight === s.pos;
+            // A picked piece stays orange; the position under the pointer is shown lighter.
+            const hover = highlight === s.pos && !s.picked;
             const common = {
-              fill: active ? "rgba(255,138,61,0.55)" : pal.fill,
-              stroke: active ? "#ff8a3d" : pal.stroke,
-              strokeWidth: active ? 2 : 1,
+              fill: s.picked ? "rgba(255,138,61,0.6)" : hover ? "rgba(255,138,61,0.35)" : pal.fill,
+              stroke: s.picked || hover ? "#ff8a3d" : pal.stroke,
+              strokeWidth: s.picked || hover ? 2 : 1,
               vectorEffect: "non-scaling-stroke" as const,
-              onMouseEnter: onHighlight ? () => onHighlight(s.pos) : undefined,
-              onMouseLeave: onHighlight ? () => onHighlight(null) : undefined,
-              style: { cursor: onHighlight ? "pointer" : undefined },
+              ...pickProps(s.pos),
             };
             if (s.round && s.dir === "o" && s.len2d < 0.5) {
               const r = (s.points[1][0] - s.points[0][0]) / 2;
@@ -256,18 +293,14 @@ function BlueprintView({
           ))}
 
         {balloons.map((s) => (
-          <g
-            key={`b${s.pos}`}
-            onMouseEnter={onHighlight ? () => onHighlight(s.pos) : undefined}
-            onMouseLeave={onHighlight ? () => onHighlight(null) : undefined}
-          >
+          <g key={`b${s.pos}`} {...pickProps(s.pos)}>
             <circle
               cx={s.x}
               cy={s.y}
               r={balloonR}
-              fill={highlight === s.pos ? "#ff8a3d" : pal.balloonFill}
-              stroke={pal.balloonStroke}
-              strokeWidth={1}
+              fill={pickedPos.has(s.pos) ? "#ff8a3d" : highlight === s.pos ? "#c2622a" : pal.balloonFill}
+              stroke={pickedPos.has(s.pos) ? "#ffd8bd" : pal.balloonStroke}
+              strokeWidth={pickedPos.has(s.pos) ? 2 : 1}
               vectorEffect="non-scaling-stroke"
             />
             <text

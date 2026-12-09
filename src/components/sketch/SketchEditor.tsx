@@ -100,7 +100,6 @@ type Drag =
       rect: Rect;
       others: Placed[];
     }
-  | { kind: "measure"; startX: number; startY: number; moved: boolean; a: P2 }
   /** Pulling one piece with everything beyond it, the pieces across getting longer (tool "Razvuci"). */
   | { kind: "stretch"; startX: number; startY: number; moved: boolean; i: number; startP: P2; start: MemberDraft[]; key: string }
   /** Selection rectangle; `base` is kept when Ctrl/Shift was held, `tap` decides what a plain click does. */
@@ -199,7 +198,11 @@ export function SketchEditor(props: SketchEditorProps) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [coarse, setCoarse] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
-  const [measure, setMeasure] = useState<{ a: P2; b: P2 } | null>(null);
+  /**
+   * The tape ("📏 Meri"): a click sets `a`, the next one `b`. Until then `b` follows the pointer, and
+   * the view can still be zoomed and panned (wheel, middle button) to reach a far point.
+   */
+  const [measure, setMeasure] = useState<{ a: P2; b: P2; done: boolean } | null>(null);
   /** The protractor ("📐 Ugao"): the vertex first, then a point on each arm; `cursor` previews the next point. */
   const [protractor, setProtractor] = useState<{ pts: P2[]; cursor: P2 | null } | null>(null);
   /** Depth of the working plane; null works across all planes. */
@@ -528,9 +531,10 @@ export function SketchEditor(props: SketchEditorProps) {
     if (drag.current?.kind === "draw") cancelDraw();
     drag.current = null;
     pointers.current.clear();
-    if (tool === "angle") {
-      // Measuring an angle, a right click gives up the angle begun or clears the one shown.
+    if (tool === "angle" || tool === "measure") {
+      // Measuring, a right click gives up the measurement begun or clears the one shown.
       setProtractor(null);
+      setMeasure(null);
       setHint(null);
       return;
     }
@@ -884,10 +888,12 @@ export function SketchEditor(props: SketchEditorProps) {
       return;
     }
     if (tool === "measure") {
-      const t = measureTarget(toSvg(e.clientX, e.clientY), null, !snapOn || e.shiftKey);
-      drag.current = { kind: "measure", ...base, a: t.p };
-      setMeasure({ a: t.p, b: t.p });
+      // First click sets the start, the second the end; a click after that starts anew.
+      const from = measure && !measure.done ? measure.a : null;
+      const t = measureTarget(toSvg(e.clientX, e.clientY), from, !snapOn || e.shiftKey);
+      setMeasure(from ? { a: from, b: t.p, done: true } : { a: t.p, b: t.p, done: false });
       setHint(t.snap);
+      drag.current = null;
       return;
     }
     if (tool === "angle") {
@@ -987,14 +993,6 @@ export function SketchEditor(props: SketchEditorProps) {
       return;
     }
 
-    if (d?.kind === "measure") {
-      const t = measureTarget(toSvg(e.clientX, e.clientY), d.a, free);
-      if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) >= DRAG_PX) d.moved = true;
-      setMeasure({ a: d.a, b: t.p });
-      setHint(t.snap);
-      return;
-    }
-
     if (!d || (d.kind !== "pinch" && !d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < DRAG_PX)) {
       if (drawing && e.pointerType === "mouse") {
         // Hovering: show where the bar would start.
@@ -1002,7 +1000,10 @@ export function SketchEditor(props: SketchEditorProps) {
         setCursor(t.p);
         setHint(t.snap);
       } else if (tool === "measure" && !d && e.pointerType === "mouse") {
-        setHint(measureTarget(toSvg(e.clientX, e.clientY), null, free).snap);
+        const from = measure && !measure.done ? measure.a : null;
+        const t = measureTarget(toSvg(e.clientX, e.clientY), from, free);
+        setHint(t.snap);
+        if (from) setMeasure({ a: from, b: t.p, done: false });
       } else if (tool === "angle" && !d && e.pointerType === "mouse") {
         const pts = protractor && protractor.pts.length < 3 ? protractor.pts : [];
         const t = measureTarget(toSvg(e.clientX, e.clientY), pts[0] ?? null, free);
@@ -1160,11 +1161,6 @@ export function SketchEditor(props: SketchEditorProps) {
         props.onSelect([]);
         setSelPanel(null);
       }
-      return;
-    }
-    if (d.kind === "measure") {
-      // A click without dragging clears the measurement.
-      if (!d.moved) setMeasure(null);
       return;
     }
     if (d.kind === "draw") {
@@ -1463,9 +1459,18 @@ export function SketchEditor(props: SketchEditorProps) {
 
       {tool === "measure" && (
         <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
-          {measure && dist2(measure.a, measure.b) > 0
-            ? "Pritisni i vuci za novo merenje. Klik ili Esc briše merenje."
-            : "Pritisni na prvu tačku, drži i vuci do druge, pa pusti. Lepi se za krajeve, uglove i ivice delova (Shift isključuje); vodoravno i uspravno se samo poravna."}
+          {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
+          <span className="grid">
+            {[
+              "Klikni prvu tačku, pa drugu. Lepi se za krajeve, uglove i ivice delova (Shift isključuje); vodoravno i uspravno se samo poravna.",
+              "Klikni drugu tačku. Do nje možeš da zumiraš točkićem i pomeriš crtež srednjim tasterom. Esc ili desni klik poništava.",
+              "Novi klik počinje novo merenje. Esc ili desni klik briše merenje.",
+            ].map((t, k) => (
+              <span key={k} className={`col-start-1 row-start-1 ${k === (!measure ? 0 : measure.done ? 2 : 1) ? "" : "invisible"}`}>
+                {t}
+              </span>
+            ))}
+          </span>
         </div>
       )}
 

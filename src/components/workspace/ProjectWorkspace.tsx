@@ -658,6 +658,8 @@ export function ProjectWorkspace({
                   memberPos={memberPos}
                   highlight={highlight}
                   onHighlight={setHighlight}
+                  selected={selected}
+                  onSelect={setSelected}
                 />
               )}
             </section>
