@@ -24,6 +24,7 @@ const memberSchema = z.object({
   miterB: z.boolean().optional(),
   fitA: z.boolean().optional(),
   fitB: z.boolean().optional(),
+  turned: z.boolean().optional(),
 });
 
 const panelSchema = z.object({

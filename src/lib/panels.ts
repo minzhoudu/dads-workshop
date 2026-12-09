@@ -105,7 +105,7 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
   const bars = indices.flatMap((i) => {
     const m = members[i];
     const p = m && byCode.get(m.profileCode);
-    const f = m && sectionFrame(m.a, m.b);
+    const f = m && sectionFrame(m.a, m.b, m.turned);
     return p && f ? [{ i, m, p, f }] : [];
   });
   if (bars.length < 2) return { error: "Izaberi bar dve šipke koje okružuju polje (npr. sve četiri strane rama)." };
@@ -291,7 +291,7 @@ export function barsOf(members: MemberDraft[], byCode: Map<string, ProfileLite>,
   const out: number[] = [];
   members.forEach((m, i) => {
     const prof = byCode.get(m.profileCode);
-    const f = sectionFrame(m.a, m.b);
+    const f = sectionFrame(m.a, m.b, m.turned);
     if (!prof || !f || Math.abs(dot(f.dir, n)) > 0.2) return;
     const size = Math.max(prof.widthMm, prof.heightMm);
     const centre = mul(add(m.a, m.b), 0.5);

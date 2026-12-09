@@ -1,5 +1,5 @@
 import { distance, faceSize } from "@/lib/geometry";
-import { isSlanted, type MemberCut } from "@/lib/joints";
+import { isSlanted, sectionFrame, sectionReach, type MemberCut } from "@/lib/joints";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { angleOf, project, roundVec, unproject, worldDelta, type P2, type ViewDef } from "./views";
 
@@ -44,6 +44,50 @@ export function setAngle(m: MemberDraft, view: ViewDef, deg: number, anchor: End
   return rotate(m, view, deg - current, anchor);
 }
 
+const axisVec = (k: number): Vec3 => [k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0];
+
+/**
+ * How wide the piece shows in the view, as half-widths: `across` its drawn centreline (its section's
+ * reach across the bar within the view plane), and for a piece seen end-on `u`/`v` along the view's
+ * two axes. A 60×40 rail standing upright is 60 high from the front and 40 wide from above.
+ */
+export function viewHalf(view: ViewDef, m: MemberDraft, profile: ProfileLite): { across: number; u: number; v: number } {
+  const f = sectionFrame(m.a, m.b, m.turned);
+  if (!f) {
+    const h = faceSize(profile) / 2;
+    return { across: h, u: h, v: h };
+  }
+  const look = axisVec(view.depth);
+  const n: Vec3 = [f.dir[1] * look[2] - f.dir[2] * look[1], f.dir[2] * look[0] - f.dir[0] * look[2], f.dir[0] * look[1] - f.dir[1] * look[0]];
+  const nl = Math.hypot(n[0], n[1], n[2]);
+  return {
+    across: nl < 1e-6 ? faceSize(profile) / 2 : sectionReach([n[0] / nl, n[1] / nl, n[2] / nl], f, profile),
+    u: sectionReach(axisVec(view.u), f, profile),
+    v: sectionReach(axisVec(view.v), f, profile),
+  };
+}
+
+/** Whether turning the piece's section a quarter changes anything: a rectangular (not square, not round) section. */
+export function canTurn(profile: ProfileLite | undefined): boolean {
+  return !!profile && profile.kind !== "round_tube" && profile.kind !== "round_bar" && Math.abs(profile.widthMm - profile.heightMm) > 0.01;
+}
+
+/** How the piece's section lies, in words: where its larger side points ("uspravno" for a rail standing on edge). */
+export function lieWord(m: MemberDraft): string {
+  const f = sectionFrame(m.a, m.b, m.turned);
+  if (!f) return "";
+  const k = [0, 1, 2].reduce((best, i) => (Math.abs(f.ex[i]) > Math.abs(f.ex[best]) ? i : best), 0);
+  const along = [0, 1, 2].reduce((best, i) => (Math.abs(f.dir[i]) > Math.abs(f.dir[best]) ? i : best), 0);
+  if (along !== 1) return k === 1 ? "uspravno (veća strana gore–dole)" : "položeno (veća strana vodoravno)";
+  return k === 0 ? "veća strana levo–desno" : "veća strana napred–nazad";
+}
+
+/** Half the piece's thickness along the view's line of sight (how far it reaches in front of and behind its centreline). */
+export function depthHalf(view: ViewDef, m: MemberDraft, profile: ProfileLite): number {
+  const f = sectionFrame(m.a, m.b, m.turned);
+  return f ? sectionReach(axisVec(view.depth), f, profile) : faceSize(profile) / 2;
+}
+
 /** Bounding box of the drawn pieces (outer faces) in view coordinates. */
 export function boundsOf(view: ViewDef, members: MemberDraft[], byCode: Map<string, ProfileLite>) {
   let minX = Infinity;
@@ -52,13 +96,13 @@ export function boundsOf(view: ViewDef, members: MemberDraft[], byCode: Map<stri
   let maxY = -Infinity;
   for (const m of members) {
     const p = byCode.get(m.profileCode);
-    const h = p ? faceSize(p) / 2 : 0;
+    const h = p ? viewHalf(view, m, p) : { across: 0, u: 0, v: 0 };
     const a = project(view, m.a);
     const b = project(view, m.b);
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     // The profile only widens the piece sideways; its ends are the cut ends.
-    const ox = len < 0.5 ? h : (Math.abs(b[1] - a[1]) / len) * h;
-    const oy = len < 0.5 ? h : (Math.abs(b[0] - a[0]) / len) * h;
+    const ox = len < 0.5 ? h.u : (Math.abs(b[1] - a[1]) / len) * h.across;
+    const oy = len < 0.5 ? h.v : (Math.abs(b[0] - a[0]) / len) * h.across;
     for (const q of [a, b]) {
       minX = Math.min(minX, q[0] - ox);
       maxX = Math.max(maxX, q[0] + ox);
@@ -86,23 +130,24 @@ export function mirrorCopies(
 }
 
 /**
- * Corners of the piece's outline as drawn in the view (a square for a piece seen end-on). With `cut`,
- * a mitered end is drawn slanted, as the saw cuts it.
+ * Corners of the piece's outline as drawn in the view: as wide as the side it shows there (`viewHalf`),
+ * a rectangle of its section for a piece seen end-on. With `cut`, a mitered end is drawn slanted, as
+ * the saw cuts it.
  */
 export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite, cut?: MemberCut): P2[] {
-  const t = faceSize(profile);
+  const half = viewHalf(view, m, profile);
+  const t = half.across * 2;
   const a = project(view, m.a);
   const b = project(view, m.b);
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const len = Math.hypot(dx, dy);
   if (len < 0.5) {
-    const h = t / 2;
     return [
-      [a[0] - h, a[1] - h],
-      [a[0] + h, a[1] - h],
-      [a[0] + h, a[1] + h],
-      [a[0] - h, a[1] + h],
+      [a[0] - half.u, a[1] - half.v],
+      [a[0] + half.u, a[1] - half.v],
+      [a[0] + half.u, a[1] + half.v],
+      [a[0] - half.u, a[1] + half.v],
     ];
   }
   if (cut && isSlanted(cut)) return slanted(view, m, t, cut);

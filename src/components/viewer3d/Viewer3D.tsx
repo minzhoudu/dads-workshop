@@ -128,7 +128,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
     members.forEach((m, index) => {
       const shape = shapes.get(m.profileCode);
       if (!shape || !isSlanted(cuts[index])) return;
-      const geometry = cutGeometry(shape.geometry, m.a, m.b, cuts[index]);
+      const geometry = cutGeometry(shape.geometry, m.a, m.b, cuts[index], m.turned);
       out.set(index, { geometry, edges: new EdgesGeometry(geometry, 25) });
     });
     return out;
@@ -187,7 +187,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
     const out: Piece[] = [];
     members.forEach((m, index) => {
       const shape = mitered.get(index) ?? shapes.get(m.profileCode);
-      const matrix = memberMatrix(m.a, m.b);
+      const matrix = memberMatrix(m.a, m.b, m.turned);
       if (!shape || !matrix) return;
       // Groups move away from the model's centre, and pieces away from their group's centre.
       const g = groupCenters.get(m.group)!;

@@ -1,7 +1,18 @@
 import { memberLength } from "../geometry";
-import { makeMiters } from "../joints";
+import { makeMiters, sectionFrame } from "../joints";
 import type { MemberDraft, Params, ProfileLite, Vec3 } from "../types";
 import type { GeneratedItem, GeneratorContext, ParamField } from "./types";
+
+/**
+ * The bar with its section turned, if need be, so the larger side stands as upright as it can: a
+ * trailer's rails and drawbar, a stair stringer. Generators that place such a bar by its larger side
+ * in height use this, so the 3D view and the joints agree with them.
+ */
+export function upright(m: MemberDraft): MemberDraft {
+  const f = sectionFrame(m.a, m.b);
+  if (!f) return m;
+  return Math.abs(f.ey[1]) > Math.abs(f.ex[1]) + 1e-9 ? { ...m, turned: true } : m;
+}
 
 export function bar(
   group: string,

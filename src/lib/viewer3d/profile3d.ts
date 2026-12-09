@@ -78,11 +78,11 @@ export function profileGeometry(p: Pick<ProfileLite, "kind" | "widthMm" | "heigh
 
 /**
  * Places a unit-length profile on the bar from `a` to `b`: local Z runs along the bar and is
- * scaled to its length, local X/Y follow `sectionFrame` (the larger side along the model's depth).
- * Returns null for a bar of no length.
+ * scaled to its length, local X/Y follow `sectionFrame` (the larger side along the model's depth,
+ * or upright for a turned bar). Returns null for a bar of no length.
  */
-export function memberMatrix(a: Vec3, b: Vec3): Matrix4 | null {
-  const f = sectionFrame(a, b);
+export function memberMatrix(a: Vec3, b: Vec3, turned?: boolean): Matrix4 | null {
+  const f = sectionFrame(a, b, turned);
   if (!f) return null;
   const v = (p: Vec3) => new Vector3(p[0], p[1], p[2]);
   return new Matrix4()
@@ -92,11 +92,11 @@ export function memberMatrix(a: Vec3, b: Vec3): Matrix4 | null {
 }
 
 /**
- * The unit-length profile with its ends cut as `cut` says, for a bar placed by `memberMatrix(a, b)`:
+ * The unit-length profile with its ends cut as `cut` says, for a bar placed by `memberMatrix(a, b, turned)`:
  * each end face is tilted so the bar reaches `k·s` past its centreline end at section point s.
  */
-export function cutGeometry(base: BufferGeometry, a: Vec3, b: Vec3, cut: MemberCut): BufferGeometry {
-  const f = sectionFrame(a, b);
+export function cutGeometry(base: BufferGeometry, a: Vec3, b: Vec3, cut: MemberCut, turned?: boolean): BufferGeometry {
+  const f = sectionFrame(a, b, turned);
   const g = base.clone();
   if (!f) return g;
   const dot = (u: Vec3, w: Vec3) => u[0] * w[0] + u[1] * w[1] + u[2] * w[2];

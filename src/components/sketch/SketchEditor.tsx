@@ -12,14 +12,14 @@ import {
 } from "react";
 import { DimH, DimV } from "@/components/blueprint/dims";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
-import { distance, faceSize } from "@/lib/geometry";
+import { distance } from "@/lib/geometry";
 import { endsTo, resolveCuts, type EndTo } from "@/lib/joints";
 import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { placeBalloons } from "@/lib/sketch/balloons";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { nextBarLabel, numberCopies } from "@/lib/sketch/labels";
-import { boundsOf, depthRange, mirrorDepth, outline, toDepth, translate } from "@/lib/sketch/ops";
+import { boundsOf, canTurn, depthHalf, depthRange, mirrorDepth, outline, toDepth, translate, viewHalf } from "@/lib/sketch/ops";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
   centerShift,
@@ -300,7 +300,10 @@ export function SketchEditor(props: SketchEditorProps) {
 
   // ---- working plane ----
   const planes = planesOf(view, members, byCode);
-  const planeTol = (m: MemberDraft) => (byCode.get(m.profileCode) ? faceSize(byCode.get(m.profileCode)!) / 2 : 0) + 0.5;
+  const planeTol = (m: MemberDraft) => {
+    const prof = byCode.get(m.profileCode);
+    return (prof ? depthHalf(view, m, prof) : 0) + 0.5;
+  };
   /** Pieces outside the working plane: dimmed, not clickable, not snapped to. */
   const offPlane = new Set<number>();
   if (plane !== null) {
@@ -586,6 +589,12 @@ export function SketchEditor(props: SketchEditorProps) {
       "separator",
       ...jointItems(),
       {
+        label: "Okreni profil 90°",
+        disabled: !sel.some((i) => canTurn(byCode.get(members[i].profileCode))),
+        title: "Pravougaona cev se okreće oko svoje ose: uspravna postaje položena i obrnuto",
+        onClick: turnSelection,
+      },
+      {
         label: n > 1 ? `Krajevi šipki (${n})` : "Krajevi šipke",
         title: "Za šipke koje krajem ulaze u drugu šipku (stubići između gornje i donje cevi)",
         items: [
@@ -701,6 +710,13 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   /** Corner joints between the selected pieces, as a submenu; nothing when no two of them meet. */
+  /** Turns every selected rectangular tube a quarter about its own axis (upright ↔ flat). */
+  function turnSelection() {
+    const set = new Set(sel.filter((i) => canTurn(byCode.get(members[i].profileCode))));
+    if (!editing || !set.size) return;
+    onChange(members.map((m, i) => (set.has(i) ? { ...m, turned: !m.turned } : m)));
+  }
+
   /** Puts the ends of the selected bars that stop inside another bar on its near face, its centreline or its far face. */
   function endsOfSelection(to: EndTo) {
     if (!editing || !sel.length) return;
@@ -1282,7 +1298,7 @@ export function SketchEditor(props: SketchEditorProps) {
     .map((m, i) => {
       const profile = byCode.get(m.profileCode);
       if (!profile) return null;
-      const t = faceSize(profile);
+      const t = viewHalf(view, m, profile).across * 2;
       const a = project(view, m.a);
       const b = project(view, m.b);
       const dx = b[0] - a[0];
@@ -1860,7 +1876,7 @@ function planesOf(view: ViewDef, members: MemberDraft[], byCode: Map<string, Pro
     const [lo, hi] = depthRange(view, m);
     const prof = byCode.get(m.profileCode);
     if (hi - lo > 0.5 || !prof) continue;
-    items.push({ d: (lo + hi) / 2, h: faceSize(prof) / 2 });
+    items.push({ d: (lo + hi) / 2, h: depthHalf(view, m, prof) });
   }
   items.sort((p, q) => p.d - p.h - (q.d - q.h));
   const clusters: { end: number; best: { d: number; h: number } }[] = [];

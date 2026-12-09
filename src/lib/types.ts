@@ -56,6 +56,11 @@ export interface MemberDraft {
   /** End A / B stops against the side of another piece at a slant, and is cut to lie flat against it. */
   fitA?: boolean;
   fitB?: boolean;
+  /**
+   * The section is turned a quarter about the bar's axis from the default lie (`sectionFrame`):
+   * a rectangular tube that would lie flat stands upright, and the other way round.
+   */
+  turned?: boolean;
 }
 
 /**

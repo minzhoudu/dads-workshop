@@ -149,14 +149,14 @@ function BlueprintView({
   const shapes: Shape[] = drawable.map(({ m, pos, profile, cut }) => {
     const t = faceSize(profile);
     const round = profile.kind === "round_tube" || profile.kind === "round_bar";
+    const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
     const a = project(m.a);
     const b = project(m.b);
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const len2d = Math.hypot(dx, dy);
     const center: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
-    if (len2d < 0.5) {
+    if (len2d < 0.5 && round) {
       const h = t / 2;
       return {
         pos,
@@ -175,7 +175,7 @@ function BlueprintView({
         ],
       };
     }
-    const dir = Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
+    const dir = len2d < 0.5 ? "o" : Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
     return { pos, depth, round: false, a, b, center, len2d, dir, points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);

@@ -195,6 +195,8 @@ export const projectMembers = pgTable("project_members", {
   miterB: boolean("miter_b").notNull().default(false),
   fitA: boolean("fit_a").notNull().default(false),
   fitB: boolean("fit_b").notNull().default(false),
+  /** The section turned a quarter about the bar's axis (upright instead of flat, or the other way). */
+  turned: boolean("turned").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 

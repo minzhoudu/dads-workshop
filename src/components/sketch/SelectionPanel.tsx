@@ -8,7 +8,7 @@ import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
 import { buttNote } from "./jointMenu";
-import { arrayCopies, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
+import { arrayCopies, canTurn, lieWord, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
 
@@ -82,6 +82,7 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
   const ang = angleOf(pa, pb);
   const replace = (next: MemberDraft, key?: string) => onChange(members.map((x, j) => (j === index ? next : x)), key);
   const coords = (p: MemberDraft["a"]) => formatPoint(p, (v) => number(round1(v)));
+  const turnable = canTurn(byCode.get(m.profileCode));
 
   if (!editing) {
     return (
@@ -89,6 +90,7 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
         <Info label="Naziv" value={m.label} />
         <Info label="Grupa" value={m.group} />
         <Info label="Profil" value={byCode.get(m.profileCode)?.name ?? m.profileCode} />
+        {turnable && <Info label="Profil stoji" value={lieWord(m)} />}
         <Info label="Dužina sečenja" value={`${number(Math.round(cut.longMm))} mm`} strong />
         {cutText && <Info label="Krajevi" value={cutText} />}
         <Info label="Ugao u ovom pogledu" value={flat ? "upravan na pogled" : `${number(ang)}°`} />
@@ -111,6 +113,18 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
       <div className="sm:col-span-2">
         <label className="label">Profil</label>
         <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => replace({ ...m, profileCode })} />
+        {turnable && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-steel-300">
+            Stoji: {lieWord(m)}
+            <button
+              className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
+              onClick={() => replace({ ...m, turned: !m.turned })}
+              title="Okreće cev oko njene ose: uspravna postaje položena i obrnuto. Osa i dužina ostaju iste."
+            >
+              ⤾ Okreni profil 90°
+            </button>
+          </div>
+        )}
       </div>
       <div>
         <label className="label">{cutText ? "Dužina po sredini profila" : "Dužina sečenja"}</label>
@@ -177,6 +191,8 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
   const sameCode = codes.size === 1 ? list[0].profileCode : null;
   const groups = new Set(list.map((m) => m.group));
   const sameGroup = groups.size === 1 ? list[0].group : null;
+  const turnable = selected.filter((i) => canTurn(byCode.get(members[i].profileCode)));
+  const lies = new Set(turnable.map((i) => lieWord(members[i])));
 
   return (
     <div className="flex flex-wrap items-end gap-4">
@@ -203,6 +219,26 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
         <div>
           <div className="label">Profil</div>
           <div className="text-sm">{sameCode ? (byCode.get(sameCode)?.name ?? sameCode) : "različiti"}</div>
+        </div>
+      )}
+      {turnable.length > 0 && (
+        <div>
+          <div className="label">Profil stoji</div>
+          <div className="flex items-center gap-2 text-sm">
+            {lies.size === 1 ? [...lies][0] : "različito"}
+            {editing && (
+              <button
+                className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
+                onClick={() => {
+                  const set = new Set(turnable);
+                  onChange(members.map((m, i) => (set.has(i) ? { ...m, turned: !m.turned } : m)));
+                }}
+                title="Svaka izabrana pravougaona cev se okreće oko svoje ose: uspravna postaje položena i obrnuto"
+              >
+                ⤾ Okreni profil 90°{turnable.length > 1 ? ` (${turnable.length})` : ""}
+              </button>
+            )}
+          </div>
         </div>
       )}
       <div>

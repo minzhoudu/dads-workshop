@@ -14,6 +14,7 @@ import {
   posts,
   str,
   surfaceArea,
+  upright,
   wantsMiter,
 } from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
@@ -62,8 +63,8 @@ export const trailerGenerator: Generator = {
     // x = length (front at x = L), y = up, z = width.
     const yf = fh / 2;
     members.push(
-      bar("Ram", "Uzdužni nosač", frameCode, [0, yf, f / 2], [L, yf, f / 2]),
-      bar("Ram", "Uzdužni nosač", frameCode, [0, yf, W - f / 2], [L, yf, W - f / 2]),
+      upright(bar("Ram", "Uzdužni nosač", frameCode, [0, yf, f / 2], [L, yf, f / 2])),
+      upright(bar("Ram", "Uzdužni nosač", frameCode, [0, yf, W - f / 2], [L, yf, W - f / 2])),
     );
 
     const yc = fh - c / 2;
@@ -77,8 +78,8 @@ export const trailerGenerator: Generator = {
     const ydb = dbh / 2;
     const hitch: [number, number, number] = [L + D, ydb, W / 2];
     members.push(
-      bar("Rudo", "Krak ruda (levi)", dbCode, [L, ydb, f / 2], hitch),
-      bar("Rudo", "Krak ruda (desni)", dbCode, [L, ydb, W - f / 2], hitch),
+      upright(bar("Rudo", "Krak ruda (levi)", dbCode, [L, ydb, f / 2], hitch)),
+      upright(bar("Rudo", "Krak ruda (desni)", dbCode, [L, ydb, W - f / 2], hitch)),
     );
 
     if (SH > 0) {
