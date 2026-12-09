@@ -107,7 +107,7 @@ type Drag =
   | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none"; panel?: number }
   | { kind: "pinch"; lastDist: number; lastMid: P2 };
 
-type Tool = "select" | "draw" | "measure" | "stretch";
+type Tool = "select" | "draw" | "measure" | "angle" | "stretch";
 
 /** A depth plane pieces lie in, e.g. the left or right side of a table in the side view. */
 interface Plane {
@@ -200,6 +200,8 @@ export function SketchEditor(props: SketchEditorProps) {
   const [coarse, setCoarse] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
   const [measure, setMeasure] = useState<{ a: P2; b: P2 } | null>(null);
+  /** The protractor ("📐 Ugao"): the vertex first, then a point on each arm; `cursor` previews the next point. */
+  const [protractor, setProtractor] = useState<{ pts: P2[]; cursor: P2 | null } | null>(null);
   /** Depth of the working plane; null works across all planes. */
   const [plane, setPlane] = useState<number | null>(null);
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
@@ -336,6 +338,7 @@ export function SketchEditor(props: SketchEditorProps) {
     setVb(recallBox(scene, k) ?? fitBox(getView(k), members, byCode));
     setDrawStart(null);
     setMeasure(null);
+    setProtractor(null);
     setPlane(null);
   }
 
@@ -525,6 +528,12 @@ export function SketchEditor(props: SketchEditorProps) {
     if (drag.current?.kind === "draw") cancelDraw();
     drag.current = null;
     pointers.current.clear();
+    if (tool === "angle") {
+      // Measuring an angle, a right click gives up the angle begun or clears the one shown.
+      setProtractor(null);
+      setHint(null);
+      return;
+    }
     const el = (e.target as Element).closest("[data-member]");
     const attr = el?.getAttribute("data-member");
     if (attr != null) {
@@ -881,6 +890,15 @@ export function SketchEditor(props: SketchEditorProps) {
       setHint(t.snap);
       return;
     }
+    if (tool === "angle") {
+      // Each press sets the next point (snapped like the tape); a fourth starts a new angle.
+      const pts = protractor && protractor.pts.length < 3 ? protractor.pts : [];
+      const t = measureTarget(toSvg(e.clientX, e.clientY), pts[0] ?? null, !snapOn || e.shiftKey);
+      setProtractor({ pts: [...pts, t.p], cursor: null });
+      setHint(t.snap);
+      drag.current = null;
+      return;
+    }
     const resizeAttr = (e.target as Element).closest("[data-resize]")?.getAttribute("data-resize");
     if (resizeAttr && editing) {
       drag.current = null;
@@ -985,6 +1003,11 @@ export function SketchEditor(props: SketchEditorProps) {
         setHint(t.snap);
       } else if (tool === "measure" && !d && e.pointerType === "mouse") {
         setHint(measureTarget(toSvg(e.clientX, e.clientY), null, free).snap);
+      } else if (tool === "angle" && !d && e.pointerType === "mouse") {
+        const pts = protractor && protractor.pts.length < 3 ? protractor.pts : [];
+        const t = measureTarget(toSvg(e.clientX, e.clientY), pts[0] ?? null, free);
+        setHint(t.snap);
+        if (pts.length) setProtractor({ pts, cursor: t.p });
       } else if (!d) {
         const el = (e.target as Element).closest("[data-member]");
         const attr = el?.getAttribute("data-member");
@@ -1237,6 +1260,7 @@ export function SketchEditor(props: SketchEditorProps) {
       }
       if (drawStart) cancelDraw();
       else if (measure) setMeasure(null);
+      else if (protractor) setProtractor(null);
       else if (tool !== "select") setTool("select");
       else {
         props.onSelect([]);
@@ -1349,12 +1373,14 @@ export function SketchEditor(props: SketchEditorProps) {
             setLive(null);
             setHint(null);
             if (t !== "measure") setMeasure(null);
+            setProtractor(null);
           }}
           options={[
             { value: "select", label: "↖ Izbor" },
             ...(editing ? [{ value: "draw" as const, label: "✏ Crtaj" }] : []),
             ...(editing ? [{ value: "stretch" as const, label: "↔ Razvuci" }] : []),
             { value: "measure", label: "📏 Meri" },
+            { value: "angle", label: "📐 Ugao" },
           ]}
         />
         {editing && (
@@ -1443,6 +1469,24 @@ export function SketchEditor(props: SketchEditorProps) {
         </div>
       )}
 
+      {tool === "angle" && (
+        <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
+          {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
+          <span className="grid">
+            {[
+              "Klikni teme ugla (gde se šipke sastaju), pa po jednu tačku na svakom kraku. Lepi se za krajeve, uglove i ivice delova (Shift isključuje).",
+              "Klikni tačku na prvom kraku. Esc ili desni klik poništava.",
+              "Klikni tačku na drugom kraku. Esc ili desni klik poništava.",
+              "Ugao je na crtežu, uz dopunu do 180°. Novi klik počinje novo merenje, Esc ili desni klik ga briše.",
+            ].map((t, k) => (
+              <span key={k} className={`col-start-1 row-start-1 ${k === Math.min(protractor?.pts.length ?? 0, 3) ? "" : "invisible"}`}>
+                {t} Ovo je ugao kako se vidi u ovom pogledu; za šipke koje ne leže u njemu izmeri u 3D.
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+
       {editing && tool === "stretch" && (
         <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
           Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju. Po
@@ -1476,7 +1520,7 @@ export function SketchEditor(props: SketchEditorProps) {
           // fingers move the drawing, like an embedded map; editing and measuring take every touch.
           className={`block h-full w-full select-none ${editing || tool !== "select" ? "touch-none" : "touch-pan-x touch-pan-y"}`}
           style={{
-            cursor: spaceHeld ? "grab" : drawing || tool === "measure" ? "crosshair" : "default",
+            cursor: spaceHeld ? "grab" : drawing || tool === "measure" || tool === "angle" ? "crosshair" : "default",
             fontFamily: "var(--font-geist-mono), monospace",
           }}
           onPointerDown={onPointerDown}
@@ -1492,7 +1536,7 @@ export function SketchEditor(props: SketchEditorProps) {
             hoverP.current = null;
             if (!drag.current) {
               setCursor(null);
-              if (drawing || tool === "measure") setHint(null);
+              if (drawing || tool === "measure" || tool === "angle") setHint(null);
               if (highlight !== null) onHighlight(null);
             }
           }}
@@ -1535,7 +1579,7 @@ export function SketchEditor(props: SketchEditorProps) {
                   strokeWidth={on ? 2 : 1}
                   strokeDasharray={on ? undefined : "6 3"}
                   vectorEffect="non-scaling-stroke"
-                  pointerEvents={drawing || tool === "measure" ? "none" : undefined}
+                  pointerEvents={drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
                   style={{ cursor: "pointer" }}
                 >
                   <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}`}</title>
@@ -1548,7 +1592,7 @@ export function SketchEditor(props: SketchEditorProps) {
             const isHi = !isSel && highlight !== null && memberPos[s.i] === highlight;
             const fill = isSel ? "rgba(255,138,61,0.5)" : isHi ? "rgba(255,178,125,0.28)" : "rgba(186,230,253,0.12)";
             const stroke = isSel ? "#ff8a3d" : isHi ? "#ffb27d" : "#e0f2fe";
-            const cur = drawing || tool === "measure" ? "crosshair" : editing && tool === "stretch" ? "col-resize" : editing ? "move" : "pointer";
+            const cur = drawing || tool === "measure" || tool === "angle" ? "crosshair" : editing && tool === "stretch" ? "col-resize" : editing ? "move" : "pointer";
             return (
               <g
                 key={s.i}
@@ -1674,6 +1718,9 @@ export function SketchEditor(props: SketchEditorProps) {
           ))}
 
           {measure && dist2(measure.a, measure.b) > 0 && <Measurement a={measure.a} b={measure.b} fs={fs} px={pxSize} />}
+          {protractor && protractor.pts.length > 0 && (
+            <Protractor pts={protractor.pts.length < 3 && protractor.cursor ? [...protractor.pts, protractor.cursor] : protractor.pts} fs={fs} px={pxSize} />
+          )}
           {marquee && <MarqueeBox a={marquee.a} b={marquee.b} inside={marquee.inside} />}
 
           {editing && tool === "select" && single && single.len2d >= 0.5 && (
@@ -2048,6 +2095,82 @@ function MarqueeBox({ a, b, inside }: { a: P2; b: P2; inside: boolean }) {
   );
 }
 
+/** The angle at `v` between the rays to `p` and `q`, 0–180°. */
+function angleAt(v: P2, p: P2, q: P2): number {
+  const a = Math.atan2(p[1] - v[1], p[0] - v[0]);
+  const b = Math.atan2(q[1] - v[1], q[0] - v[0]);
+  let d = Math.abs(a - b) % (2 * Math.PI);
+  if (d > Math.PI) d = 2 * Math.PI - d;
+  return (d * 180) / Math.PI;
+}
+
+const fmtDeg = (deg: number) => `${number(Math.round(deg * 10) / 10, 1)}°`;
+
+/**
+ * The protractor: from the vertex `pts[0]` to a point on each arm, with an arc between the arms and
+ * the angle (and what it lacks to 180°, the other angle a welder may need).
+ */
+function Protractor({ pts, fs, px }: { pts: P2[]; fs: number; px: number }) {
+  const color = "#facc15";
+  const [v, p, q] = pts;
+  const lines = pts.slice(1).map(([x, y], k) => (
+    <line key={k} x1={v[0]} y1={v[1]} x2={x} y2={y} stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+  ));
+  let arc = null;
+  if (p && q && dist2(v, p) > 0 && dist2(v, q) > 0) {
+    const deg = angleAt(v, p, q);
+    const r = Math.min(dist2(v, p), dist2(v, q), 70 * px) * 0.8;
+    const a1 = Math.atan2(p[1] - v[1], p[0] - v[0]);
+    let a2 = Math.atan2(q[1] - v[1], q[0] - v[0]);
+    // Sweep the short way round, from the first arm to the second.
+    let sweep = a2 - a1;
+    while (sweep > Math.PI) sweep -= 2 * Math.PI;
+    while (sweep < -Math.PI) sweep += 2 * Math.PI;
+    a2 = a1 + sweep;
+    const at = (a: number, rr: number): P2 => [v[0] + rr * Math.cos(a), v[1] + rr * Math.sin(a)];
+    const [sx, sy] = at(a1, r);
+    const [ex, ey] = at(a2, r);
+    const [tx, ty] = at(a1 + sweep / 2, r + 30 * px);
+    arc = (
+      <>
+        <path
+          d={`M ${sx} ${sy} A ${r} ${r} 0 0 ${sweep > 0 ? 1 : 0} ${ex} ${ey}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+        />
+        <text
+          x={tx}
+          y={ty}
+          fontSize={fs * 1.25}
+          fill={color}
+          fontWeight={700}
+          stroke="#0c3a66"
+          strokeWidth={fs * 0.35}
+          paintOrder="stroke"
+          textAnchor="middle"
+          dominantBaseline="middle"
+        >
+          {fmtDeg(deg)}
+          <tspan x={tx} dy={fs * 1.3} fontSize={fs * 0.85} fontWeight={500}>
+            dopuna {fmtDeg(180 - deg)}
+          </tspan>
+        </text>
+      </>
+    );
+  }
+  return (
+    <g pointerEvents="none">
+      {lines}
+      {arc}
+      {pts.map(([x, y], k) => (
+        <circle key={k} cx={x} cy={y} r={(k === 0 ? 4.5 : 3.5) * px} fill={color} stroke="#0c3a66" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+      ))}
+    </g>
+  );
+}
+
 /** The measuring tape: length, and the horizontal and vertical parts when it is slanted. */
 function Measurement({ a, b, fs, px }: { a: P2; b: P2; fs: number; px: number }) {
   const len = dist2(a, b);
@@ -2088,7 +2211,7 @@ function Measurement({ a, b, fs, px }: { a: P2; b: P2; fs: number; px: number })
         {fmt(len)} mm
         {slanted && (
           <tspan x={mx + 10 * px} dy={fs * 1.3} fontSize={fs * 0.9} fontWeight={500}>
-            ↔ {fmt(dx)} · ↕ {fmt(dy)}
+            ↔ {fmt(dx)} · ↕ {fmt(dy)} · {fmtDeg((Math.atan2(dy, dx) * 180) / Math.PI)} od vodoravne
           </tspan>
         )}
       </text>
