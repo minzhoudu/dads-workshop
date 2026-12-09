@@ -25,7 +25,7 @@ export function AddPieceDialog({
   profiles,
   defaultProfile,
   defaultGroup,
-  nextNumber,
+  nextLabel,
   onAdd,
   onClose,
 }: {
@@ -35,12 +35,12 @@ export function AddPieceDialog({
   profiles: ProfileLite[];
   defaultProfile: string;
   defaultGroup: string;
-  nextNumber: number;
+  nextLabel: string;
   onAdd: (m: MemberDraft) => void;
   onClose: () => void;
 }) {
   const startA = roundVec(pointAt(view, start, depth));
-  const [label, setLabel] = useState(`Šipka ${nextNumber}`);
+  const [label, setLabel] = useState(nextLabel);
   const [group, setGroup] = useState(defaultGroup);
   const [profileCode, setProfileCode] = useState(defaultProfile);
   const [mode, setMode] = useState<"polar" | "coords">("polar");
@@ -67,7 +67,7 @@ export function AddPieceDialog({
 
   function submit() {
     if (!valid) return;
-    onAdd({ group: group.trim() || "Delovi", label: label.trim() || `Šipka ${nextNumber}`, profileCode, a: roundVec(a), b: roundVec(end) });
+    onAdd({ group: group.trim() || "Delovi", label: label.trim() || nextLabel, profileCode, a: roundVec(a), b: roundVec(end) });
   }
 
   const setCoord = (which: "a" | "b", axis: number, v: number) => {

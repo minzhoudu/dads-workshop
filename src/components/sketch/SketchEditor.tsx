@@ -18,12 +18,15 @@ import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { placeBalloons } from "@/lib/sketch/balloons";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
+import { nextBarLabel, numberCopies } from "@/lib/sketch/labels";
 import { boundsOf, depthRange, mirrorDepth, outline, toDepth, translate } from "@/lib/sketch/ops";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
   centerShift,
   distribute,
+  nearest,
   neighborGaps,
+  opposite,
   rectOf,
   shiftRect,
   snapAlign,
@@ -31,6 +34,7 @@ import {
   unionRect,
   type Axis2,
   type Gap,
+  type GapDir,
   type Placed,
   type Rect,
 } from "@/lib/sketch/spacing";
@@ -58,7 +62,7 @@ import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { jointError, jointMenuItems } from "./jointMenu";
 import { GroupDialog } from "./GroupDialog";
-import { ResizePopup, type StretchSide } from "./ResizePopup";
+import { ResizePopup, stretchPlan, type ResizePlan, type StretchSide } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
 import { SelectionPanel } from "./SelectionPanel";
 
@@ -216,8 +220,10 @@ export function SketchEditor(props: SketchEditorProps) {
     y: number;
     title: string;
     current: number;
-    sides: [StretchSide, StretchSide];
+    sides: [string, string] | null;
     initial: 0 | 1;
+    plan: ResizePlan;
+    allowZero?: boolean;
   } | null>(null);
   /** Space held: dragging with the mouse pans instead of selecting. */
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -369,7 +375,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const group = members[sel[0]]?.group ?? members[members.length - 1]?.group ?? "Delovi";
     const m: MemberDraft = {
       group,
-      label: `Šipka ${members.length + 1}`,
+      label: nextBarLabel(members),
       profileCode: drawProfile,
       a: roundVec(pointAt(view, start, depth)),
       b: roundVec(pointAt(view, end, depth)),
@@ -397,7 +403,7 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     const d = worldDelta(view, delta);
     const start = members.length;
-    onChange([...members, ...pieces.map((m) => translate(m, d))]);
+    onChange([...members, ...numberCopies(members, pieces.map((m) => translate(m, d)))]);
     props.onSelect(pieces.map((_, k) => start + k));
   }
 
@@ -460,7 +466,7 @@ export function SketchEditor(props: SketchEditorProps) {
     );
     if (copy) {
       const start = members.length;
-      onChange([...members, ...mirrored]);
+      onChange([...members, ...numberCopies(members, mirrored)]);
       props.onSelect(mirrored.map((_, k) => start + k));
     } else {
       const byIdx = new Map(sel.map((i, k) => [i, mirrored[k]]));
@@ -607,7 +613,11 @@ export function SketchEditor(props: SketchEditorProps) {
     });
   }
 
-  /** Opens the new-size box for a clicked dimension: "w"/"h" the overall size, "p<i>" a piece's length. */
+  /**
+   * Opens the new-size box for a clicked dimension: "w"/"h" the overall size, "p<i>" a piece's
+   * length (both stretch the model), "g<dir>" the clear distance from the selection to its
+   * neighbour on that side (moves the selection).
+   */
   function openResize(which: string, clientX: number, clientY: number) {
     const r = svgRef.current?.getBoundingClientRect();
     if (!r || !members.length) return;
@@ -616,26 +626,25 @@ export function SketchEditor(props: SketchEditorProps) {
       const dir = unit(worldDelta(view, screen));
       return { label, dir, at: dot3(through, dir) };
     };
+    const stretching = (title: string, current: number, sides: [StretchSide, StretchSide], initial: 0 | 1) =>
+      setResize({ ...at, title, current, sides: [sides[0].label, sides[1].label], initial, plan: stretchPlan(current, sides) });
     if (which === "w" || which === "h") {
       const b = boundsOf(view, members, byCode);
       const centre = worldDelta(view, [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2]);
       if (which === "w") {
-        setResize({
-          ...at,
-          title: `Ukupna ${AXIS_DIMS[view.u]}`,
-          current: b.maxX - b.minX,
-          sides: [side([-1, 0], "← levo", centre), side([1, 0], "desno →", centre)],
-          initial: 1,
-        });
+        stretching(`Ukupna ${AXIS_DIMS[view.u]}`, b.maxX - b.minX, [side([-1, 0], "← levo", centre), side([1, 0], "desno →", centre)], 1);
       } else {
-        setResize({
-          ...at,
-          title: `Ukupna ${AXIS_DIMS[view.v]}`,
-          current: b.maxY - b.minY,
-          sides: [side([0, -1], "↑ gore", centre), side([0, 1], "↓ dole", centre)],
-          initial: 0,
-        });
+        stretching(`Ukupna ${AXIS_DIMS[view.v]}`, b.maxY - b.minY, [side([0, -1], "↑ gore", centre), side([0, 1], "↓ dole", centre)], 0);
       }
+      return;
+    }
+    if (which.startsWith("g")) {
+      const dir = which.slice(1) as GapDir;
+      const box = selRect(members, sel);
+      const gap = box && nearest(box, placed(members, selSet), dir);
+      if (!gap) return;
+      const neighbor = members[gap.neighbor]?.label || "susednog dela";
+      setResize({ ...at, title: `Razmak do: ${neighbor}`, current: gap.gap, sides: null, initial: 0, plan: gapPlan(dir, gap.gap), allowZero: true });
       return;
     }
     const i = Number(which.slice(1));
@@ -652,13 +661,35 @@ export function SketchEditor(props: SketchEditorProps) {
     const away = sideOf(back, [-toB[0], -toB[1]]);
     // Grows to the right, or up for a piece standing more upright than lying.
     const bFirst = Math.abs(toB[0]) >= Math.abs(toB[1]) ? toB[0] > 0 : toB[1] < 0;
-    setResize({
-      ...at,
-      title: `Dužina: ${m.label || "deo"}`,
-      current: cuts[i].longMm,
-      sides: bFirst ? [away, toward] : [toward, away],
-      initial: 1,
-    });
+    stretching(`Dužina: ${m.label || "deo"}`, cuts[i].longMm, bFirst ? [away, toward] : [toward, away], 1);
+  }
+
+  /**
+   * Typing a clear distance to the neighbour on side `dir`: the selection moves straight toward or
+   * away from it, and nothing else moves. Refused when that would run into the piece on the other side.
+   */
+  function gapPlan(dir: GapDir, current: number): ResizePlan {
+    const picked = new Set(sel);
+    return (list, value) => {
+      const box = selRect(list, sel);
+      if (!box) return { error: "Ništa nije izabrano." };
+      const others = placed(list, picked);
+      // Moving by `shift` away from the neighbour grows this gap and shrinks the one behind.
+      const shift = value - current;
+      const behind = nearest(box, others, opposite(dir));
+      if (behind && shift > behind.gap + 0.05) {
+        const who = list[behind.neighbor]?.label || "drugi deo";
+        return { error: `Udario bi u ${who}: na drugoj strani ima mesta za najviše ${number(round1(current + behind.gap))} mm.` };
+      }
+      const toward = GAP_WAY[dir];
+      const screen: P2 = [-toward[0] * shift, -toward[1] * shift];
+      const d = worldDelta(view, screen);
+      const mm = number(Math.abs(round1(shift)), shift % 1 ? 1 : 0);
+      return {
+        members: list.map((m, i) => (picked.has(i) ? translate(m, d) : m)),
+        note: `Pomera se ${picked.size === 1 ? "izabrani deo" : `izabrano (${countPieces(picked.size)})`} ${mm} mm, ${screenWay(screen)}. Ostali delovi ostaju na mestu.`,
+      };
+    };
   }
 
   function cancelDraw() {
@@ -1283,8 +1314,7 @@ export function SketchEditor(props: SketchEditorProps) {
       )}
 
       <div
-        className={`relative overflow-hidden rounded-lg bg-[#0c3a66] ${editing ? "ring-2 ring-spark-500/70" : "ring-1 ring-sky-200/10"}`}
-        style={{ height: "min(68vh, 560px)" }}
+        className={`drawing-area relative overflow-hidden rounded-lg bg-[#0c3a66] ${editing ? "ring-2 ring-spark-500/70" : "ring-1 ring-sky-200/10"}`}
       >
         <svg
           ref={svgRef}
@@ -1461,7 +1491,7 @@ export function SketchEditor(props: SketchEditorProps) {
           )}
 
           {gaps.map((g, k) => (
-            <GapDim key={k} gap={g} fs={fs} px={pxSize} />
+            <GapDim key={k} gap={g} fs={fs} px={pxSize} editable={editing && !g.chained} />
           ))}
 
           {measure && dist2(measure.a, measure.b) > 0 && <Measurement a={measure.a} b={measure.b} fs={fs} px={pxSize} />}
@@ -1534,6 +1564,8 @@ export function SketchEditor(props: SketchEditorProps) {
             sides={resize.sides}
             initialSide={resize.initial}
             members={members}
+            plan={resize.plan}
+            allowZero={resize.allowZero}
             onApply={(next) => {
               onChange(next);
               setResize(null);
@@ -1567,7 +1599,7 @@ export function SketchEditor(props: SketchEditorProps) {
           profiles={profiles}
           defaultProfile={members[sel[0]]?.profileCode ?? drawProfile}
           defaultGroup={members[sel[0]]?.group ?? members[members.length - 1]?.group ?? "Delovi"}
-          nextNumber={members.length + 1}
+          nextLabel={nextBarLabel(members)}
           onClose={() => {
             setAddAt(null);
             wrapRef.current?.focus({ preventScroll: true });
@@ -1737,8 +1769,11 @@ function DimHit({ which, cx, cy, w, h, px }: { which: "w" | "h"; cx: number; cy:
   );
 }
 
-/** A clear-distance dimension between the selection and a neighbour, with end ticks. */
-function GapDim({ gap, fs, px }: { gap: Gap; fs: number; px: number }) {
+/** Screen direction from the selection toward a neighbour on each side. */
+const GAP_WAY: Record<GapDir, P2> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+
+/** A clear-distance dimension between the selection and a neighbour, with end ticks; while editing, its number can be clicked to type a new distance. */
+function GapDim({ gap, fs, px, editable }: { gap: Gap; fs: number; px: number; editable: boolean }) {
   const [x1, y1] = gap.from;
   const [x2, y2] = gap.to;
   const color = gap.equal ? EQUAL_COLOR : GAP_COLOR;
@@ -1768,7 +1803,11 @@ function GapDim({ gap, fs, px }: { gap: Gap; fs: number; px: number }) {
         stroke="#0c3a66"
         strokeWidth={fs * 0.32}
         paintOrder="stroke"
+        pointerEvents={editable ? "auto" : "none"}
+        data-resize={editable ? `g${gap.dir}` : undefined}
+        style={editable ? { cursor: "pointer", textDecoration: "underline dotted" } : undefined}
       >
+        {editable && <title>Klikni da upišeš tačan razmak; pomera se izabrano</title>}
         {label}
       </text>
     </g>

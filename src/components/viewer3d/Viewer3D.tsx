@@ -458,8 +458,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
       <div
         ref={box}
         tabIndex={-1}
-        className="relative overflow-hidden rounded-lg bg-gradient-to-b from-steel-800 to-steel-950 ring-1 ring-sky-200/10 outline-none"
-        style={{ height: "min(68vh, 560px)" }}
+        className="drawing-area relative overflow-hidden rounded-lg bg-gradient-to-b from-steel-800 to-steel-950 ring-1 ring-sky-200/10 outline-none"
         onPointerDownCapture={(e) => {
           // Runs before the pieces' handlers, which fill in the piece under the pointer.
           rightDown.current = e.button === 2 ? { x: e.clientX, y: e.clientY, index: null } : null;

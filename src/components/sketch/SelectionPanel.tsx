@@ -1,5 +1,6 @@
 "use client";
 
+import { numberCopies } from "@/lib/sketch/labels";
 import { useState } from "react";
 import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
@@ -228,7 +229,7 @@ function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDele
 
   function append(copies: MemberDraft[], keepOriginals: boolean) {
     const start = members.length;
-    onChange([...members, ...copies]);
+    onChange([...members, ...numberCopies(members, copies)]);
     const added = copies.map((_, k) => start + k);
     onSelect(keepOriginals ? [...selected, ...added] : added);
   }

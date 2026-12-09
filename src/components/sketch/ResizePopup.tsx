@@ -12,9 +12,30 @@ export interface StretchSide {
   at: number;
 }
 
+/** What typing `value` would do (with the side chosen, when there are sides): the new pieces and a sentence, or why not. */
+export type ResizePlan = (members: MemberDraft[], value: number, side: 0 | 1) => { members: MemberDraft[]; note: string } | { error: string };
+
 /**
- * A small box over the drawing for typing a new size for a dimension: the far side of the model moves
- * and the pieces across the cut get longer or shorter, so everything stays welded together.
+ * Stretching for a typed size: the far side of the model moves and the pieces across the cut get
+ * longer or shorter, so everything stays welded together.
+ */
+export function stretchPlan(current: number, sides: [StretchSide, StretchSide]): ResizePlan {
+  return (members, value, side) => {
+    const delta = value - current;
+    const s = sides[side];
+    const r = stretch(members, s.dir, s.at, delta);
+    if ("error" in r) return r;
+    const mm = number(Math.abs(Math.round(delta * 10) / 10), delta % 1 ? 1 : 0);
+    return {
+      members: r.members,
+      note: `${delta > 0 ? "Produžava" : "Skraćuje"} se ${pieces(r.stretched)} za ${mm} mm, pomera se ${pieces(r.moved)}. Spojevi ostaju spojeni.`,
+    };
+  };
+}
+
+/**
+ * A small box over the drawing for typing a new size for a dimension; `plan` says what that does,
+ * e.g. stretch the model (`stretchPlan`) or move the selection.
  */
 export function ResizePopup({
   x,
@@ -25,6 +46,8 @@ export function ResizePopup({
   sides,
   initialSide,
   members,
+  plan,
+  allowZero = false,
   onApply,
   onClose,
 }: {
@@ -34,9 +57,13 @@ export function ResizePopup({
   area: { w: number; h: number };
   title: string;
   current: number;
-  sides: [StretchSide, StretchSide];
+  /** Labels for the two ways it can go, or none when there is only one. */
+  sides: [string, string] | null;
   initialSide: 0 | 1;
   members: MemberDraft[];
+  plan: ResizePlan;
+  /** A clear distance may be typed as 0 (touching); a size may not. */
+  allowZero?: boolean;
   onApply: (next: MemberDraft[]) => void;
   onClose: () => void;
 }) {
@@ -49,10 +76,8 @@ export function ResizePopup({
   }, []);
 
   const value = Number(text.replace(",", ".").trim());
-  const valid = text.trim() !== "" && Number.isFinite(value) && value > 0;
-  const delta = valid ? value - current : 0;
-  const s = sides[side];
-  const result = valid && Math.abs(delta) >= 0.05 ? stretch(members, s.dir, s.at, delta) : null;
+  const valid = text.trim() !== "" && Number.isFinite(value) && (allowZero ? value >= 0 : value > 0);
+  const result = valid && Math.abs(value - current) >= 0.05 ? plan(members, value, side) : null;
   const error = !valid ? "Upiši meru u milimetrima." : result && "error" in result ? result.error : null;
 
   function apply() {
@@ -96,23 +121,25 @@ export function ResizePopup({
         />
         <span className="text-xs text-steel-400">mm</span>
       </div>
-      <div className="mt-2.5 text-xs text-steel-400">Na koju stranu raste:</div>
-      <div className="mt-1 flex rounded-md border border-steel-700 p-0.5 text-xs">
-        {sides.map((o, k) => (
-          <button
-            key={k}
-            onClick={() => setSide(k as 0 | 1)}
-            className={`flex-1 rounded px-2 py-1 ${side === k ? "bg-steel-700 text-steel-100" : "text-steel-400 hover:text-steel-200"}`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      {sides && (
+        <>
+          <div className="mt-2.5 text-xs text-steel-400">Na koju stranu raste:</div>
+          <div className="mt-1 flex rounded-md border border-steel-700 p-0.5 text-xs">
+            {sides.map((label, k) => (
+              <button
+                key={k}
+                onClick={() => setSide(k as 0 | 1)}
+                className={`flex-1 rounded px-2 py-1 ${side === k ? "bg-steel-700 text-steel-100" : "text-steel-400 hover:text-steel-200"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <p className={`mt-2 min-h-8 text-xs leading-snug ${error ? "text-red-300" : "text-steel-400"}`}>
         {error ??
-          (result && !("error" in result)
-            ? `${delta > 0 ? "Produžava" : "Skraćuje"} se ${pieces(result.stretched)} za ${number(Math.abs(Math.round(delta * 10) / 10), delta % 1 ? 1 : 0)} mm, pomera se ${pieces(result.moved)}. Spojevi ostaju spojeni.`
-            : "Upiši novu meru i pritisni Enter.")}
+          (result && !("error" in result) ? result.note : "Upiši novu meru i pritisni Enter.")}
       </p>
       <div className="mt-2 flex justify-end gap-2">
         <button className="btn btn-ghost px-3 py-1.5 text-xs" onClick={onClose}>
