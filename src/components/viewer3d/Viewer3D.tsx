@@ -13,6 +13,7 @@ import { cutGeometry, memberMatrix, modelBounds, profileGeometry } from "@/lib/v
 import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
+import { showMessage } from "@/components/ui/dialogs";
 
 /** Editing the drawing from the 3D view: the same edit mode as the interactive drawing. */
 export interface Edit3D {
@@ -280,7 +281,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     return [
       ...(edit
         ? jointMenuItems(members, sel, byCode, (r) => {
-            if ("error" in r) window.alert(jointError(members, r));
+            if ("error" in r) void showMessage({ title: "Spoj nije moguć", message: jointError(members, r) });
             else edit.apply(r);
           })
         : []),

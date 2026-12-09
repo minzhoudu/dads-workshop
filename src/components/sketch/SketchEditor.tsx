@@ -52,11 +52,14 @@ import {
   type ViewDef,
   type ViewKey,
 } from "@/lib/sketch/views";
-import type { MemberDraft, ProfileLite } from "@/lib/types";
+import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { jointError, jointMenuItems } from "./jointMenu";
 import { GroupDialog } from "./GroupDialog";
+import { ResizePopup, type StretchSide } from "./ResizePopup";
+import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
 import { SelectionPanel } from "./SelectionPanel";
 
 /** Grid and length rounding, in mm. */
@@ -91,11 +94,13 @@ type Drag =
       others: Placed[];
     }
   | { kind: "measure"; startX: number; startY: number; moved: boolean; a: P2 }
+  /** Pulling one piece with everything beyond it, the pieces across getting longer (tool "Razvuci"). */
+  | { kind: "stretch"; startX: number; startY: number; moved: boolean; i: number; startP: P2; start: MemberDraft[]; key: string }
   /** Selection rectangle; `base` is kept when Ctrl/Shift was held, `tap` decides what a plain click does. */
   | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none" }
   | { kind: "pinch"; lastDist: number; lastMid: P2 };
 
-type Tool = "select" | "draw" | "measure";
+type Tool = "select" | "draw" | "measure" | "stretch";
 
 /** A depth plane pieces lie in, e.g. the left or right side of a table in the side view. */
 interface Plane {
@@ -205,6 +210,15 @@ export function SketchEditor(props: SketchEditorProps) {
   const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean } | null>(null);
   const [addAt, setAddAt] = useState<{ p: P2; depth: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: P2; b: P2; inside: boolean } | null>(null);
+  /** A dimension being changed by typing a new size (see ResizePopup). */
+  const [resize, setResize] = useState<{
+    x: number;
+    y: number;
+    title: string;
+    current: number;
+    sides: [StretchSide, StretchSide];
+    initial: 0 | 1;
+  } | null>(null);
   /** Space held: dragging with the mouse pans instead of selecting. */
   const [spaceHeld, setSpaceHeld] = useState(false);
 
@@ -262,7 +276,7 @@ export function SketchEditor(props: SketchEditorProps) {
   if (wasEditing !== editing) {
     setWasEditing(editing);
     if (!editing) {
-      if (tool === "draw") setTool("select");
+      if (tool === "draw" || tool === "stretch") setTool("select");
       setDrawStart(null);
       setCursor(null);
     }
@@ -589,7 +603,61 @@ export function SketchEditor(props: SketchEditorProps) {
   function jointItems(): MenuItem[] {
     return jointMenuItems(members, sel, byCode, (r) => {
       if (!("error" in r)) onChange(r);
-      else window.alert(jointError(members, r));
+      else void showMessage({ title: "Spoj nije moguć", message: jointError(members, r) });
+    });
+  }
+
+  /** Opens the new-size box for a clicked dimension: "w"/"h" the overall size, "p<i>" a piece's length. */
+  function openResize(which: string, clientX: number, clientY: number) {
+    const r = svgRef.current?.getBoundingClientRect();
+    if (!r || !members.length) return;
+    const at = { x: clientX - r.left, y: clientY - r.top };
+    const side = (screen: P2, label: string, through: Vec3): StretchSide => {
+      const dir = unit(worldDelta(view, screen));
+      return { label, dir, at: dot3(through, dir) };
+    };
+    if (which === "w" || which === "h") {
+      const b = boundsOf(view, members, byCode);
+      const centre = worldDelta(view, [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2]);
+      if (which === "w") {
+        setResize({
+          ...at,
+          title: `Ukupna ${AXIS_DIMS[view.u]}`,
+          current: b.maxX - b.minX,
+          sides: [side([-1, 0], "← levo", centre), side([1, 0], "desno →", centre)],
+          initial: 1,
+        });
+      } else {
+        setResize({
+          ...at,
+          title: `Ukupna ${AXIS_DIMS[view.v]}`,
+          current: b.maxY - b.minY,
+          sides: [side([0, -1], "↑ gore", centre), side([0, 1], "↓ dole", centre)],
+          initial: 0,
+        });
+      }
+      return;
+    }
+    const i = Number(which.slice(1));
+    const m = members[i];
+    if (!m) return;
+    const along = unit([m.b[0] - m.a[0], m.b[1] - m.a[1], m.b[2] - m.a[2]]);
+    const mid: Vec3 = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2, (m.a[2] + m.b[2]) / 2];
+    const sa = project(view, m.a);
+    const sb = project(view, m.b);
+    const toB: P2 = [sb[0] - sa[0], sb[1] - sa[1]];
+    const back: Vec3 = [-along[0], -along[1], -along[2]];
+    const sideOf = (dir: Vec3, screen: P2): StretchSide => ({ label: screenWay(screen), dir, at: dot3(mid, dir) });
+    const toward = sideOf(along, toB);
+    const away = sideOf(back, [-toB[0], -toB[1]]);
+    // Grows to the right, or up for a piece standing more upright than lying.
+    const bFirst = Math.abs(toB[0]) >= Math.abs(toB[1]) ? toB[0] > 0 : toB[1] < 0;
+    setResize({
+      ...at,
+      title: `Dužina: ${m.label || "deo"}`,
+      current: cuts[i].longMm,
+      sides: bFirst ? [away, toward] : [toward, away],
+      initial: 1,
     });
   }
 
@@ -616,6 +684,7 @@ export function SketchEditor(props: SketchEditorProps) {
 
   function onPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
     const mouse = e.pointerType === "mouse";
+    if (resize) setResize(null);
     // Middle button, or Space + left button, pans the drawing with the mouse.
     const panButton = mouse && (e.button === 1 || (e.button === 0 && spaceHeld));
     if (mouse && e.button !== 0 && !panButton) return;
@@ -654,6 +723,12 @@ export function SketchEditor(props: SketchEditorProps) {
       setHint(t.snap);
       return;
     }
+    const resizeAttr = (e.target as Element).closest("[data-resize]")?.getAttribute("data-resize");
+    if (resizeAttr && editing) {
+      drag.current = null;
+      openResize(resizeAttr, e.clientX, e.clientY);
+      return;
+    }
     const el = (e.target as Element).closest("[data-handle],[data-member]");
     const handle = el?.getAttribute("data-handle");
     const memberAttr = el?.getAttribute("data-member");
@@ -663,6 +738,12 @@ export function SketchEditor(props: SketchEditorProps) {
       const idx = Number(i);
       const m = members[idx];
       drag.current = { kind: "end", ...base, i: idx, end, fixed: project(view, m[end === "a" ? "b" : "a"]), start: members, key: nextKey() };
+      return;
+    }
+    if (editing && tool === "stretch" && memberAttr != null) {
+      const i = Number(memberAttr);
+      props.onSelect([i]);
+      drag.current = { kind: "stretch", ...base, i, startP: toSvg(e.clientX, e.clientY), start: members, key: nextKey() };
       return;
     }
     if (!drawing && memberAttr != null) {
@@ -781,6 +862,10 @@ export function SketchEditor(props: SketchEditorProps) {
       if (next.length !== sel.length || next.some((i, k) => i !== sel[k])) props.onSelect(next);
       setMarquee({ a: d.a, b: p, inside: e.altKey });
       setLive({ p, text: `${countPieces(next.length)}${e.altKey ? " · samo ceo deo unutra (Alt)" : ""}` });
+      return;
+    }
+    if (d.kind === "stretch") {
+      stretchDrag(d, p, free);
       return;
     }
     if (d.kind === "end") {
@@ -902,6 +987,46 @@ export function SketchEditor(props: SketchEditorProps) {
     } else if (d.kind === "move" && sel.length > 1) {
       props.onSelect([d.tap]);
     }
+  }
+
+  /**
+   * Pulling a piece sideways or up and down: the piece and everything on its side of the model (away
+   * from the middle) moves with the pointer, and the pieces running across get longer or shorter.
+   */
+  function stretchDrag(d: Extract<Drag, { kind: "stretch" }>, p: P2, free: boolean) {
+    const raw: P2 = [p[0] - d.startP[0], p[1] - d.startP[1]];
+    const horizontal = Math.abs(raw[0]) >= Math.abs(raw[1]);
+    const axis = unit(worldDelta(view, horizontal ? [1, 0] : [0, -1]));
+    const m = d.start[d.i];
+    const ts = d.start.flatMap((x) => [dot3(x.a, axis), dot3(x.b, axis)]);
+    const centre = (Math.min(...ts) + Math.max(...ts)) / 2;
+    const [p0, p1] = [dot3(m.a, axis), dot3(m.b, axis)].sort((x, y) => x - y);
+    const pulled = dot3(worldDelta(view, raw), axis);
+    const mid = (p0 + p1) / 2;
+    const positive = Math.abs(mid - centre) > 0.5 ? mid > centre : pulled >= 0;
+    const dir: Vec3 = positive ? axis : [-axis[0], -axis[1], -axis[2]];
+    // The piece and everything beyond it moves; the cut goes through the widest gap before it.
+    const at = positive ? pullCut(d.start, dir, p0, centre) : pullCut(d.start, dir, -p1, -centre);
+    let delta = positive ? pulled : -pulled;
+    delta = free ? round1(delta) : Math.round(delta / STEP) * STEP;
+    const gap = at === null ? null : stretchGap(d.start, dir, at);
+    const dimName = AXIS_DIMS[horizontal ? view.u : view.v];
+    if (at === null || !gap) {
+      onChange(d.start, d.key);
+      setLive({ p, text: "Ovaj deo ide celom dužinom: vuci ga popreko ili uhvati deo na kraju" });
+      return;
+    }
+    delta = Math.max(delta, -Math.floor(gap.hi - gap.lo - MIN_GAP));
+    const r = stretch(d.start, dir, at, delta);
+    if ("error" in r) {
+      onChange(d.start, d.key);
+      setLive({ p, text: r.error });
+      return;
+    }
+    onChange(r.members, d.key);
+    const b = boundsOf(view, r.members, byCode);
+    const size = horizontal ? b.maxX - b.minX : b.maxY - b.minY;
+    setLive({ p, text: `${delta >= 0 ? "+" : "−"}${number(Math.abs(delta), delta % 1 ? 1 : 0)} mm · ${dimName} ${number(size)} mm` });
   }
 
   function deleteSelected() {
@@ -1044,6 +1169,7 @@ export function SketchEditor(props: SketchEditorProps) {
           options={[
             { value: "select", label: "↖ Izbor" },
             ...(editing ? [{ value: "draw" as const, label: "✏ Crtaj" }] : []),
+            ...(editing ? [{ value: "stretch" as const, label: "↔ Razvuci" }] : []),
             { value: "measure", label: "📏 Meri" },
           ]}
         />
@@ -1133,6 +1259,13 @@ export function SketchEditor(props: SketchEditorProps) {
         </div>
       )}
 
+      {editing && tool === "stretch" && (
+        <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
+          Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju. Po
+          10 mm, Shift po 1 mm. Tačnu meru upiši klikom na kotu.
+        </div>
+      )}
+
       {drawing && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
           <span className="w-56">
@@ -1206,7 +1339,7 @@ export function SketchEditor(props: SketchEditorProps) {
             const isHi = !isSel && highlight !== null && memberPos[s.i] === highlight;
             const fill = isSel ? "rgba(255,138,61,0.5)" : isHi ? "rgba(255,178,125,0.28)" : "rgba(186,230,253,0.12)";
             const stroke = isSel ? "#ff8a3d" : isHi ? "#ffb27d" : "#e0f2fe";
-            const cur = drawing || tool === "measure" ? "crosshair" : editing ? "move" : "pointer";
+            const cur = drawing || tool === "measure" ? "crosshair" : editing && tool === "stretch" ? "col-resize" : editing ? "move" : "pointer";
             return (
               <g
                 key={s.i}
@@ -1287,11 +1420,14 @@ export function SketchEditor(props: SketchEditorProps) {
                   textAnchor="middle"
                   dominantBaseline="central"
                   transform={`rotate(${ang} ${cx} ${cy})`}
-                  pointerEvents="none"
+                  pointerEvents={editing && tool === "select" ? "auto" : "none"}
+                  data-resize={`p${s.i}`}
+                  style={editing ? { cursor: "pointer", textDecoration: "underline dotted" } : undefined}
                   stroke="#0c3a66"
                   strokeWidth={fs * 0.3}
                   paintOrder="stroke"
                 >
+                  {editing && <title>Klikni da upišeš novu dužinu</title>}
                   {number(Math.round(cuts[s.i].longMm))}
                 </text>
               );
@@ -1301,6 +1437,26 @@ export function SketchEditor(props: SketchEditorProps) {
             <>
               <DimH x1={bounds.minX} x2={bounds.maxX} y={bounds.maxY + fs * 2.4} fs={fs} label={number(bounds.maxX - bounds.minX)} />
               <DimV y1={bounds.minY} y2={bounds.maxY} x={bounds.minX - fs * 2.4} fs={fs} label={number(bounds.maxY - bounds.minY)} />
+              {editing && tool === "select" && (
+                <>
+                  <DimHit
+                    which="w"
+                    cx={(bounds.minX + bounds.maxX) / 2}
+                    cy={bounds.maxY + fs * 2.4 - fs * 0.7}
+                    w={fs * 0.62 * number(bounds.maxX - bounds.minX).length + fs}
+                    h={fs * 1.35}
+                    px={pxSize}
+                  />
+                  <DimHit
+                    which="h"
+                    cx={bounds.minX - fs * 2.4 - fs * 0.7}
+                    cy={(bounds.minY + bounds.maxY) / 2}
+                    w={fs * 1.35}
+                    h={fs * 0.62 * number(bounds.maxY - bounds.minY).length + fs}
+                    px={pxSize}
+                  />
+                </>
+              )}
             </>
           )}
 
@@ -1367,6 +1523,28 @@ export function SketchEditor(props: SketchEditorProps) {
             </text>
           )}
         </svg>
+        {resize && editing && (
+          <ResizePopup
+            key={`${resize.x},${resize.y},${resize.title}`}
+            x={resize.x}
+            y={resize.y}
+            area={size}
+            title={resize.title}
+            current={resize.current}
+            sides={resize.sides}
+            initialSide={resize.initial}
+            members={members}
+            onApply={(next) => {
+              onChange(next);
+              setResize(null);
+              wrapRef.current?.focus({ preventScroll: true });
+            }}
+            onClose={() => {
+              setResize(null);
+              wrapRef.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
         {plane !== null && (
           <div className="pointer-events-none absolute top-2 left-2 rounded bg-steel-950/80 px-2 py-1 text-xs text-sky-100">
             Radna ravan: <b>{planeLabel(plane)}</b> · ostali delovi su prigušeni
@@ -1523,6 +1701,41 @@ function PlaneBar({ axis, planes, value, onChange }: { axis: string; planes: Pla
 
 const GAP_COLOR = "#f472b6";
 const EQUAL_COLOR = "#4ade80";
+
+const dot3 = (p: Vec3, d: Vec3) => p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+function unit(v: Vec3): Vec3 {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return l < 1e-9 ? [1, 0, 0] : [v[0] / l, v[1] / l, v[2] / l];
+}
+
+/** A screen direction as an arrow and a word, e.g. "desno →" or "↗ gore desno". */
+function screenWay([dx, dy]: P2): string {
+  const deg = ((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360;
+  const k = Math.round(deg / 45) % 8;
+  return ["desno →", "↗ gore desno", "↑ gore", "↖ gore levo", "← levo", "↙ dole levo", "↓ dole", "↘ dole desno"][k];
+}
+
+/** The clickable area over an overall dimension's number, shown as a dashed box while editing. */
+function DimHit({ which, cx, cy, w, h, px }: { which: "w" | "h"; cx: number; cy: number; w: number; h: number; px: number }) {
+  return (
+    <rect
+      data-resize={which}
+      x={cx - w / 2}
+      y={cy - h / 2}
+      width={w}
+      height={h}
+      rx={3 * px}
+      fill="rgba(125,211,252,0.1)"
+      stroke="rgba(125,211,252,0.55)"
+      strokeDasharray="3 2"
+      strokeWidth={1}
+      vectorEffect="non-scaling-stroke"
+      style={{ cursor: "pointer" }}
+    >
+      <title>Klikni da upišeš novu meru; konstrukcija se razvuče, a spojevi ostaju</title>
+    </rect>
+  );
+}
 
 /** A clear-distance dimension between the selection and a neighbour, with end ticks. */
 function GapDim({ gap, fs, px }: { gap: Gap; fs: number; px: number }) {

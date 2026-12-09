@@ -7,6 +7,7 @@ import { deleteProject, revalidateProject, saveProject, type SavePayload } from 
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import { PrintDialog, type PrintKind } from "@/components/print/PrintDialog";
 import { SketchEditor } from "@/components/sketch/SketchEditor";
+import { askConfirm } from "@/components/ui/dialogs";
 
 import { moveViewState, recallTab, rememberTab } from "@/lib/sketch/viewState";
 import { buildPositions, planStock } from "@/lib/cutlist";
@@ -301,12 +302,15 @@ export function ProjectWorkspace({
   };
 
   /** Starts edit mode; it opens the interactive drawing unless `stay` (the 3D view edits too). False when the user declined. */
-  function startEditing(opts: { stay?: boolean } = {}): boolean {
+  async function startEditing(opts: { stay?: boolean } = {}): Promise<boolean> {
     const snapshot: EditSnapshot = { generator, members: customMembers, manualItems, dirty };
     if (generator !== CUSTOM) {
-      const ok = window.confirm(
-        "Za slobodno uređivanje crteža projekat se pretvara u ručni: svaki deo postaje nezavisan, a mere iz forme „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži u editoru, sve se vraća kako je bilo. Nastaviti?",
-      );
+      const ok = await askConfirm({
+        title: "Pretvoriti u ručni projekat?",
+        message:
+          "Za slobodno uređivanje crteža svaki deo postaje nezavisan, a mere iz „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži u editoru, sve se vraća kako je bilo.",
+        confirmLabel: "Nastavi",
+      });
       if (!ok) return false;
       history.reset(generated.members);
       setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
@@ -320,8 +324,8 @@ export function ProjectWorkspace({
   }
 
   /** A change made in the 3D view (a joint, removing pieces): edit mode starts first when needed. */
-  function applyFrom3D(next: MemberDraft[]) {
-    if (!editing && !startEditing({ stay: true })) return;
+  async function applyFrom3D(next: MemberDraft[]) {
+    if (!editing && !(await startEditing({ stay: true }))) return;
     setMembers(next);
   }
 
@@ -707,8 +711,14 @@ export function ProjectWorkspace({
             <div className="flex justify-end">
               <button
                 className="btn btn-danger"
-                onClick={() => {
-                  if (window.confirm("Obrisati ovaj projekat?")) startTransition(() => deleteProject(project.id));
+                onClick={async () => {
+                  const ok = await askConfirm({
+                    title: "Obrisati projekat?",
+                    message: `„${name}“ se briše zajedno sa crtežom, krojnom listom i cenom. Brisanje ne može da se poništi.`,
+                    confirmLabel: "Obriši",
+                    danger: true,
+                  });
+                  if (ok) startTransition(() => deleteProject(project.id));
                 }}
               >
                 Obriši projekat

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { deleteCatalogItem, deleteProfile, saveCatalogItem, saveProfile } from "@/app/cenovnik/actions";
+import { askConfirm } from "@/components/ui/dialogs";
 import { number } from "@/lib/format";
 import { dimsOf, PROFILE_KINDS, profileName, profileWeight } from "@/lib/prices/profileSpec";
 import type { ProfileKind } from "@/lib/types";
@@ -124,8 +125,8 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
     });
   }
 
-  function remove() {
-    if (!row || !window.confirm(`Obrisati „${row.name}“ iz cenovnika?`)) return;
+  async function remove() {
+    if (!row || !(await askConfirm({ title: "Obrisati iz cenovnika?", message: `„${row.name}“ se briše iz cenovnika.`, confirmLabel: "Obriši", danger: true }))) return;
     startSaving(async () => {
       const res = await deleteProfile(row.id);
       if ("error" in res) setError(res.error);
@@ -245,8 +246,15 @@ export function CatalogEditor({
     });
   }
 
-  function remove() {
-    if (!row || !window.confirm(`Obrisati „${row.name}“ iz cenovnika? Projekti u kojima je dodata zadržavaju je sa svojom cenom.`)) return;
+  async function remove() {
+    if (!row) return;
+    const ok = await askConfirm({
+      title: "Obrisati iz cenovnika?",
+      message: `„${row.name}“ se briše iz cenovnika. Projekti u kojima je dodata zadržavaju je sa svojom cenom.`,
+      confirmLabel: "Obriši",
+      danger: true,
+    });
+    if (!ok) return;
     startSaving(async () => {
       const res = await deleteCatalogItem(row.id);
       if ("error" in res) setError(res.error);
