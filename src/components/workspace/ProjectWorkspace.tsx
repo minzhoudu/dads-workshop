@@ -8,7 +8,7 @@ import { Blueprint } from "@/components/blueprint/Blueprint";
 import { PrintDialog, type PrintKind } from "@/components/print/PrintDialog";
 import { SketchEditor } from "@/components/sketch/SketchEditor";
 
-import { moveViewState } from "@/lib/sketch/viewState";
+import { moveViewState, recallTab, rememberTab } from "@/lib/sketch/viewState";
 import { buildPositions, planStock } from "@/lib/cutlist";
 import { statusLabels } from "@/lib/format";
 import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generators";
@@ -82,7 +82,8 @@ export function ProjectWorkspace({
   const customMembers = history.value;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">("editor");
+  const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">(() => (recallTab(String(project.id)) as "editor" | "drawing" | "3d" | null) ?? "editor");
+  useEffect(() => rememberTab(String(project.id), sketchTab), [project.id, sketchTab]);
   /** Cut list, parts table and hardware share one tabbed area under the drawing, so none of them needs long scrolling. */
   const [detailTab, setDetailTab] = useState<"cut" | "members" | "items">("cut");
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -299,13 +300,14 @@ export function ProjectWorkspace({
     markDirty();
   };
 
-  function startEditing() {
+  /** Starts edit mode; it opens the interactive drawing unless `stay` (the 3D view edits too). False when the user declined. */
+  function startEditing(opts: { stay?: boolean } = {}): boolean {
     const snapshot: EditSnapshot = { generator, members: customMembers, manualItems, dirty };
     if (generator !== CUSTOM) {
       const ok = window.confirm(
         "Za slobodno uređivanje crteža projekat se pretvara u ručni: svaki deo postaje nezavisan, a mere iz forme „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži u editoru, sve se vraća kako je bilo. Nastaviti?",
       );
-      if (!ok) return;
+      if (!ok) return false;
       history.reset(generated.members);
       setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
       setGenerator(CUSTOM);
@@ -313,7 +315,14 @@ export function ProjectWorkspace({
       history.reset(customMembers);
     }
     setEditing(snapshot);
-    setSketchTab("editor");
+    if (!opts.stay) setSketchTab("editor");
+    return true;
+  }
+
+  /** A change made in the 3D view (a joint, removing pieces): edit mode starts first when needed. */
+  function applyFrom3D(next: MemberDraft[]) {
+    if (!editing && !startEditing({ stay: true })) return;
+    setMembers(next);
   }
 
   function cancelEditing() {
@@ -430,6 +439,7 @@ export function ProjectWorkspace({
         <PrintDialog
           initialKind={printing}
           onClose={() => setPrinting(null)}
+          scene={String(project.id)}
           quoteNo={isTemplate ? null : `${project.id}/${new Date().getFullYear() % 100}`}
           description={project.description}
           business={{ name: settings.businessName, details: settings.businessDetails }}
@@ -572,7 +582,7 @@ export function ProjectWorkspace({
                   }}
                   canUndo={history.canUndo}
                   canRedo={history.canRedo}
-                  onStartEdit={startEditing}
+                  onStartEdit={() => startEditing()}
                   onSave={finishEditing}
                   onCancel={cancelEditing}
                   saving={pending}
@@ -589,6 +599,29 @@ export function ProjectWorkspace({
                   onHighlight={setHighlight}
                   selected={selected}
                   onSelect={setSelected}
+                  scene={String(project.id)}
+                  edit={{
+                    editing: !!editing,
+                    apply: applyFrom3D,
+                    onStartEdit: () => startEditing({ stay: true }),
+                    onSave: finishEditing,
+                    onCancel: cancelEditing,
+                    onUndo: () => {
+                      history.undo();
+                      markDirty();
+                    },
+                    onRedo: () => {
+                      history.redo();
+                      markDirty();
+                    },
+                    canUndo: history.canUndo,
+                    canRedo: history.canRedo,
+                    saving: pending,
+                    saveLabel: isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo",
+                    saveStatus,
+                    editHint: generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined,
+                    onOpenDrawing: () => setSketchTab("editor"),
+                  }}
                 />
               ) : (
                 <Blueprint

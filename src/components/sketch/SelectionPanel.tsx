@@ -5,7 +5,7 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
-import { cutSummary, describeCorner, makeButt, makeMiter, resolveCuts, type CornerInfo } from "@/lib/joints";
+import { MAX_JOINT_PIECES, cornersAmong, cutSummary, isSquareCorner, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
 import { arrayCopies, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
@@ -38,8 +38,8 @@ export function SelectionPanel(props: Props) {
             <b className="text-steel-200">Klik</b> na deo ga bira (Ctrl + klik dodaje još delova).{" "}
             <b className="text-steel-200">Prevuci pravougaonik</b> preko praznog prostora da izabereš više delova odjednom (bira sve što dodirne; sa Alt
             samo delove koji su ceo unutra). Crtež pomeraš srednjim točkićem ili sa Space + prevlačenje. <b className="text-steel-200">Povuci deo</b> da ga
-            pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu promeniš dužinu i ugao. Krajevi se sami lepe za krajeve i
-            sredine drugih delova. <b className="text-steel-200">Izaberi dve šipke</b> koje se sastaju u uglu (ili ceo ram) da im spoj
+            pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu promeniš dužinu i ugao. Krajevi se sami lepe za krajeve,
+            sredine i stranice drugih delova. <b className="text-steel-200">Izaberi dve šipke</b> koje se sastaju u uglu (ili ceo ram) da im spoj
             prebaciš u gerung ili sučeono. Pomoću <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju. <b className="text-steel-200">Strelice</b> pomeraju
             izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo, <span className="text-pink-300">roze kote</span> pokazuju čist
             razmak do susednih delova, a <span className="text-green-300">zelene</span> znače da su razmaci jednaki. Pri pomeranju deo se sam
@@ -301,39 +301,18 @@ function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDele
   );
 }
 
-/** Pairs of selected pieces that meet in a corner, as many as a frame of a few dozen pieces has. */
-const MAX_JOINT_PIECES = 40;
-
 /** Corner joints between the selected pieces: miter or butt, for one corner or every corner at once. */
 function Joints({ members, selected, byCode, editing, onChange }: Props) {
   const [error, setError] = useState<{ for: string; text: string } | null>(null);
   if (selected.length > MAX_JOINT_PIECES) return null;
   const key = selected.join(",");
 
-  const corners: { i: number; j: number; info: CornerInfo }[] = [];
-  let reason = "";
-  for (let p = 0; p < selected.length; p++) {
-    for (let q = p + 1; q < selected.length; q++) {
-      const info = describeCorner(members, selected[p], selected[q], byCode);
-      if ("error" in info) reason = info.error;
-      else corners.push({ i: selected[p], j: selected[q], info });
-    }
-  }
+  const { corners, reason } = cornersAmong(members, selected, byCode);
   if (!corners.length) {
     return selected.length === 2 ? <p className="mt-3 border-t border-steel-800 pt-3 text-xs text-steel-500">Spoj: {reason}</p> : null;
   }
 
-  type Corner = (typeof corners)[number];
   const name = (i: number) => members[i].label || `deo ${i + 1}`;
-  /** For "all butt": the more upright piece runs through, as stiles do on a gate; otherwise the longer one. */
-  const throughOf = (i: number, j: number) => {
-    const up = (k: number) => {
-      const m = members[k];
-      return Math.abs(m.b[1] - m.a[1]) / (distance(m.a, m.b) || 1);
-    };
-    if (Math.abs(up(i) - up(j)) > 0.01) return up(i) > up(j) ? i : j;
-    return distance(members[i].a, members[i].b) >= distance(members[j].a, members[j].b) ? i : j;
-  };
   const apply = (list: Corner[], join: (ms: MemberDraft[], c: Corner) => MemberDraft[] | { error: string }) => {
     let next = members;
     for (const c of list) {
@@ -348,8 +327,15 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
     onChange(next);
   };
   const toMiter = (ms: MemberDraft[], c: Corner) => makeMiter(ms, c.i, c.j, byCode);
-  const toButt = (through?: number) => (ms: MemberDraft[], c: Corner) => makeButt(ms, c.i, c.j, through ?? throughOf(c.i, c.j), byCode);
-  const square = (c: Corner) => Math.abs(c.info.angle - 90) < 10;
+  const toButt = (through: number) => (ms: MemberDraft[], c: Corner) => makeButt(ms, c.i, c.j, through, byCode);
+  const square = isSquareCorner;
+  const applyAll = (r: MemberDraft[] | { error: string; pair: [number, number] }) => {
+    if ("error" in r) setError({ for: key, text: `${name(r.pair[0])} + ${name(r.pair[1])}: ${r.error}` });
+    else {
+      setError(null);
+      onChange(r);
+    }
+  };
   const btn = (active: boolean) =>
     `rounded-md border px-2.5 py-1 text-xs font-semibold disabled:opacity-40 ${active ? "border-spark-500 bg-spark-500/20 text-spark-200" : "border-steel-600 bg-steel-800 text-steel-300 hover:border-steel-400"}`;
   const err = error?.for === key ? error.text : null;
@@ -399,13 +385,25 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
       </div>
       {editing && (
         <div className="flex flex-wrap gap-1.5">
-          <button className={btn(mitered === corners.length)} onClick={() => apply(corners, toMiter)}>
+          <button
+            className={btn(mitered === corners.length)}
+            onClick={() =>
+              applyAll(
+                makeMiters(
+                  members,
+                  corners.map((c) => [c.i, c.j]),
+                  byCode,
+                ),
+              )
+            }
+            title="Gde se sastaju tri dela (npr. ugao stola), u gerung idu dva vodoravna, a treći se ravno naslanja ispod njih"
+          >
             ◸ Svi uglovi u gerung
           </button>
           <button
             disabled={!corners.every(square)}
             className={btn(false)}
-            onClick={() => apply(corners, toButt())}
+            onClick={() => applyAll(makeButts(members, corners, byCode))}
             title={corners.every(square) ? "Uspravni delovi prolaze, ostali se naslanjaju na njih" : "Sučeono samo za uglove od 90°"}
           >
             ┗ Svi uglovi sučeono

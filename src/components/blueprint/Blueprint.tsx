@@ -1,6 +1,7 @@
 import { faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import { resolveCuts, type MemberCut } from "@/lib/joints";
+import { placeBalloons } from "@/lib/sketch/balloons";
 import { outline } from "@/lib/sketch/ops";
 import { VIEWS, type Axis, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
@@ -109,6 +110,9 @@ interface Shape {
   depth: number;
   points: [number, number][];
   round: boolean;
+  /** Projected ends of the centreline. */
+  a: [number, number];
+  b: [number, number];
   center: [number, number];
   len2d: number;
   /** Direction: "u" parallel to horizontal axis, "v" to vertical, "o" oblique or a point. */
@@ -146,6 +150,8 @@ function BlueprintView({
         pos,
         depth,
         round,
+        a,
+        b,
         center,
         len2d,
         dir: "o",
@@ -158,7 +164,7 @@ function BlueprintView({
       };
     }
     const dir = Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
-    return { pos, depth, round: false, center, len2d, dir, points: outline(view, m, profile, cut) };
+    return { pos, depth, round: false, a, b, center, len2d, dir, points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
@@ -182,12 +188,8 @@ function BlueprintView({
   const pad = gap * 2.6;
   const vb = [minX - pad, minY - (showChainU ? pad : gap), w + pad * 2, h + pad + (showChainU ? pad : gap)];
 
-  const balloons = new Map<number, Shape>();
-  for (const s of shapes) {
-    if (s.len2d < fs * 2) continue;
-    const best = balloons.get(s.pos);
-    if (!best || s.len2d > best.len2d) balloons.set(s.pos, s);
-  }
+  const balloonR = fs * 0.85;
+  const balloons = placeBalloons(shapes, balloonR);
 
   return (
     <figure className={pal.figure}>
@@ -227,25 +229,25 @@ function BlueprintView({
             <DimV key={`cv${i}`} y1={chainV[i]} y2={y} x={maxX + gap} fs={fs * 0.8} label={number(y - chainV[i])} light colors={pal.dims} />
           ))}
 
-        {[...balloons.values()].map((s) => (
+        {balloons.map((s) => (
           <g
             key={`b${s.pos}`}
             onMouseEnter={onHighlight ? () => onHighlight(s.pos) : undefined}
             onMouseLeave={onHighlight ? () => onHighlight(null) : undefined}
           >
             <circle
-              cx={s.center[0]}
-              cy={s.center[1]}
-              r={fs * 0.85}
+              cx={s.x}
+              cy={s.y}
+              r={balloonR}
               fill={highlight === s.pos ? "#ff8a3d" : pal.balloonFill}
               stroke={pal.balloonStroke}
               strokeWidth={1}
               vectorEffect="non-scaling-stroke"
             />
             <text
-              x={s.center[0]}
-              y={s.center[1]}
-              fontSize={fs}
+              x={s.x}
+              y={s.y}
+              fontSize={s.pos > 99 ? fs * 0.75 : fs}
               fill={pal.balloonText}
               textAnchor="middle"
               dominantBaseline="central"

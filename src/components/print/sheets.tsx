@@ -28,7 +28,12 @@ export interface SheetData {
 export interface ShopOptions {
   drawing: boolean;
   plan: boolean;
+  /** A 3D picture of the piece. */
+  model: boolean;
 }
+
+/** The 3D picture for a sheet: its data URL, null while it is being made, or "none" when it cannot be. */
+export type ModelImage = string | null | "none";
 
 /** The workshop as it appears at the top of a quote. */
 export interface Business {
@@ -47,6 +52,25 @@ export interface QuoteOptions {
   /** "split" shows material and work separately, "total" only the final price. */
   priceMode: "split" | "total";
   drawing: boolean;
+  /** A 3D picture of the piece. */
+  model: boolean;
+}
+
+/** The 3D picture, kept to a part of the page whatever the shape of the piece. */
+function ModelPicture({ image, title }: { image: ModelImage; title: string }) {
+  if (image === "none") return null;
+  return (
+    <section className="break-inside-avoid">
+      <SheetTitle>{title}</SheetTitle>
+      {image ? (
+        // A data URL made in the browser; next/image has nothing to optimise here.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={image} alt="3D izgled" className="mx-auto block max-h-[95mm] w-auto max-w-full object-contain" />
+      ) : (
+        <div className="flex h-24 items-center justify-center text-xs text-gray-400">Pravim 3D sliku…</div>
+      )}
+    </section>
+  );
 }
 
 /** End cuts of a position for the saw: "45° / 45°", "45° / ravno" or "ravno". */
@@ -87,7 +111,7 @@ function barGroups(s: StockPlan, kerfMm: number) {
 }
 
 /** A4 sheet for the workbench: what to cut, at which angle, from which bars, plus the drawing. No prices. */
-export function ShopSheet({ data, options }: { data: SheetData; options: ShopOptions }) {
+export function ShopSheet({ data, options, image }: { data: SheetData; options: ShopOptions; image: ModelImage }) {
   const pieces = data.positions.reduce((s, p) => s + p.quantity, 0);
   const kg = data.positions.reduce((s, p) => s + p.weightKg, 0);
   return (
@@ -105,6 +129,8 @@ export function ShopSheet({ data, options }: { data: SheetData; options: ShopOpt
           </div>
         </div>
       </header>
+
+      {options.model && <ModelPicture image={image} title="Izgled" />}
 
       {options.drawing && (
         <>
@@ -221,7 +247,7 @@ export function customerLines(input: Pick<SheetData, "price" | "extraFee" | "ove
 }
 
 /** A4 offer for the customer: what is made, what is included and the price. No cut list and no internal costs. */
-export function QuoteSheet({ data, options }: { data: SheetData; options: QuoteOptions }) {
+export function QuoteSheet({ data, options, image }: { data: SheetData; options: QuoteOptions; image: ModelImage }) {
   const lines = customerLines(data);
   const cur = data.currency;
   const validUntil = new Date(data.today.getTime() + options.validDays * 86_400_000);
@@ -261,6 +287,8 @@ export function QuoteSheet({ data, options }: { data: SheetData; options: QuoteO
           </>
         )}
       </dl>
+
+      {options.model && <ModelPicture image={image} title="Izgled" />}
 
       {options.drawing && (
         <>

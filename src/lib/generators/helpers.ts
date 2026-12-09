@@ -1,5 +1,5 @@
 import { memberLength } from "../geometry";
-import { makeMiter } from "../joints";
+import { makeMiters } from "../joints";
 import type { MemberDraft, Params, ProfileLite, Vec3 } from "../types";
 import type { GeneratedItem, GeneratorContext, ParamField } from "./types";
 
@@ -122,12 +122,8 @@ export const MITER_HOURS = 0.15;
 export function miterCorners(members: MemberDraft[], pairs: [number, number][], ctx: GeneratorContext): MemberDraft[] {
   const byCode = new Map<string, ProfileLite>();
   for (const m of members) if (!byCode.has(m.profileCode)) byCode.set(m.profileCode, ctx.profile(m.profileCode));
-  let out = members;
-  for (const [i, j] of pairs) {
-    const next = makeMiter(out, i, j, byCode);
-    if (!("error" in next)) out = next;
-  }
-  return out;
+  const out = makeMiters(members, pairs, byCode, true);
+  return "error" in out ? members : out;
 }
 
 export function defaultsOf(fields: ParamField[]): Params {

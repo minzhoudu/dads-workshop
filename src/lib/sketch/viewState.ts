@@ -38,4 +38,47 @@ export function rememberView(scene: string, view: ViewKey, box: ViewBox) {
 /** A template saved as a new project keeps the view it was edited in. */
 export function moveViewState(from: string, to: string) {
   if (state?.scene === from) state.scene = to;
+  if (state3d?.scene === from) state3d.scene = to;
+  if (tabState?.scene === from) tabState.scene = to;
+}
+
+/** Which of the drawing tabs (interactive, dimensioned, 3D) was open, so a save does not switch it. */
+let tabState: { scene: string; tab: string } | null = null;
+
+export function recallTab(scene: string): string | null {
+  return tabState?.scene === scene ? tabState.tab : null;
+}
+
+export function rememberTab(scene: string, tab: string) {
+  tabState = { scene, tab };
+}
+
+type V3 = [number, number, number];
+
+/** How the 3D view was left: camera, preset, colours, hidden groups and pieces, exploded view. */
+export interface View3D {
+  camera: { position: V3; target: V3; up: V3 } | null;
+  preset: string;
+  colorMode: string;
+  hidden: string[];
+  /** Hidden single pieces, by index; only valid while the model has `pieceCount` pieces. */
+  hiddenPieces: number[];
+  pieceCount: number;
+  explode: number;
+  groupsOpen: boolean;
+}
+
+/**
+ * The 3D view unmounts when another tab is opened (and on save), so what the user set up there is
+ * kept here and restored when they come back to the same project.
+ */
+let state3d: { scene: string; view: View3D } | null = null;
+
+export function recall3D(scene: string): View3D | null {
+  return state3d?.scene === scene ? state3d.view : null;
+}
+
+export function remember3D(scene: string, view: Partial<View3D>) {
+  const base: View3D = state3d?.scene === scene ? state3d.view : { camera: null, preset: "iso", colorMode: "steel", hidden: [], hiddenPieces: [], pieceCount: 0, explode: 0, groupsOpen: false };
+  state3d = { scene, view: { ...base, ...view } };
 }
