@@ -1,5 +1,5 @@
 import { distance, faceSize } from "@/lib/geometry";
-import { isMitered, type MemberCut } from "@/lib/joints";
+import { isSlanted, type MemberCut } from "@/lib/joints";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { angleOf, project, roundVec, unproject, worldDelta, type P2, type ViewDef } from "./views";
 
@@ -105,7 +105,7 @@ export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite, cut
       [a[0] - h, a[1] + h],
     ];
   }
-  if (cut && isMitered(cut)) return slanted(view, m, t, cut);
+  if (cut && isSlanted(cut)) return slanted(view, m, t, cut);
   const nx = (-dy / len) * (t / 2);
   const ny = (dx / len) * (t / 2);
   return [

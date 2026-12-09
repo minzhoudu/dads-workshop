@@ -5,7 +5,8 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
-import { MAX_JOINT_PIECES, cornersAmong, cutSummary, isSquareCorner, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
+import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
+import { buttNote } from "./jointMenu";
 import { arrayCopies, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
@@ -328,7 +329,6 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
   };
   const toMiter = (ms: MemberDraft[], c: Corner) => makeMiter(ms, c.i, c.j, byCode);
   const toButt = (through: number) => (ms: MemberDraft[], c: Corner) => makeButt(ms, c.i, c.j, through, byCode);
-  const square = isSquareCorner;
   const applyAll = (r: MemberDraft[] | { error: string; pair: [number, number] }) => {
     if ("error" in r) setError({ for: key, text: `${name(r.pair[0])} + ${name(r.pair[1])}: ${r.error}` });
     else {
@@ -343,12 +343,15 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
   if (corners.length === 1 && selected.length === 2) {
     const c = corners[0];
     const miterAngle = number(Math.round((90 - c.info.angle / 2) * 10) / 10);
+    const tee = c.info.tee;
     const now =
       c.info.kind === "miter"
         ? `gerung ${miterAngle}° na oba dela`
         : c.info.kind === "butt" && c.info.through !== null
-          ? `sučeono, ${name(c.info.through)} prolazi`
-          : "krajevi se ne poklapaju";
+          ? `sučeono, ${name(c.info.through)} prolazi${buttNote(c)}`
+          : tee !== null
+            ? `${name(tee === c.i ? c.j : c.i)} ulazi u ${name(tee)}`
+            : "krajevi se ne poklapaju";
     return (
       <div className="mt-3 border-t border-steel-800 pt-3">
         <div className="label">
@@ -356,18 +359,23 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
         </div>
         {editing && (
           <div className="flex flex-wrap gap-1.5">
-            <button className={btn(c.info.kind === "miter")} onClick={() => apply([c], toMiter)} title="Oba dela se seku pod uglom i sastaju po dijagonali">
-              ◸ Gerung {miterAngle}°
-            </button>
-            {[c.i, c.j].map((t) => (
+            {tee === null && (
+              <button className={btn(c.info.kind === "miter")} onClick={() => apply([c], toMiter)} title="Oba dela se seku pod uglom i sastaju po dijagonali">
+                ◸ Gerung {miterAngle}°
+              </button>
+            )}
+            {(tee !== null ? [tee] : [c.i, c.j]).map((t) => (
               <button
                 key={t}
-                disabled={!square(c)}
                 className={btn(c.info.kind === "butt" && c.info.through === t)}
                 onClick={() => apply([c], toButt(t))}
-                title={square(c) ? "Ravan rez; jedan deo ide do kraja, drugi se naslanja na njega" : "Sučeono samo za ugao od 90°"}
+                title={
+                  buttNote(c)
+                    ? `${name(t === c.i ? c.j : c.i)} se seče koso i staje ravno uz ${name(t)}`
+                    : "Ravan rez; jedan deo ide do kraja, drugi se naslanja na njega"
+                }
               >
-                ┗ Sučeono – {name(t)} prolazi
+                ┗ Sučeono – {name(t)} prolazi{buttNote(c)}
               </button>
             ))}
           </div>
@@ -378,6 +386,7 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
   }
 
   const mitered = corners.filter((c) => c.info.kind === "miter").length;
+  const cornerPairs = corners.filter((c) => c.info.tee === null).map((c): [number, number] => [c.i, c.j]);
   return (
     <div className="mt-3 border-t border-steel-800 pt-3">
       <div className="label">
@@ -387,24 +396,20 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
         <div className="flex flex-wrap gap-1.5">
           <button
             className={btn(mitered === corners.length)}
-            onClick={() =>
-              applyAll(
-                makeMiters(
-                  members,
-                  corners.map((c) => [c.i, c.j]),
-                  byCode,
-                ),
-              )
+            disabled={!cornerPairs.length}
+            onClick={() => applyAll(makeMiters(members, cornerPairs, byCode))}
+            title={
+              cornerPairs.length
+                ? "Gde se sastaju tri dela (npr. ugao stola), u gerung idu dva vodoravna, a treći se ravno naslanja ispod njih"
+                : "Spoj u obliku slova T: jedna šipka prolazi, pa ide samo sučeono"
             }
-            title="Gde se sastaju tri dela (npr. ugao stola), u gerung idu dva vodoravna, a treći se ravno naslanja ispod njih"
           >
             ◸ Svi uglovi u gerung
           </button>
           <button
-            disabled={!corners.every(square)}
             className={btn(false)}
             onClick={() => applyAll(makeButts(members, corners, byCode))}
-            title={corners.every(square) ? "Uspravni delovi prolaze, ostali se naslanjaju na njih" : "Sučeono samo za uglove od 90°"}
+            title="Šipka koja prolazi ostaje cela (inače uspravna), ostale staju uz nju; pod kosim uglom se seku koso"
           >
             ┗ Svi uglovi sučeono
           </button>

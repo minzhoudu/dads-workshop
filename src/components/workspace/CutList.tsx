@@ -4,10 +4,10 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { money, number, plural } from "@/lib/format";
 
-/** The end cuts of a position, e.g. "gerung 45° / 45° · unutra 920". */
+/** The end cuts of a position, e.g. "gerung 45° / 45° · unutra 920" or "kosi rez 45° / ravno · unutra 659". */
 function cutLabel(p: Position): string {
   const [a, b] = p.angles;
-  const ends = b > 0 ? `gerung ${number(a)}° / ${number(b)}°` : `gerung ${number(a)}° / ravno`;
+  const ends = `${p.cutKind} ${number(a)}° / ${b > 0 ? `${number(b)}°` : "ravno"}`;
   return p.shortMm < p.lengthMm ? `${ends} · unutra ${number(p.shortMm)}` : ends;
 }
 

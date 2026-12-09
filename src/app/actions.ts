@@ -22,6 +22,8 @@ const memberSchema = z.object({
   b: vec3,
   miterA: z.boolean().optional(),
   miterB: z.boolean().optional(),
+  fitA: z.boolean().optional(),
+  fitB: z.boolean().optional(),
 });
 
 const itemSchema = z.object({

@@ -190,6 +190,8 @@ export const projectMembers = pgTable("project_members", {
   /** The end is cut at an angle to meet another piece (miter); otherwise it is cut square. */
   miterA: boolean("miter_a").notNull().default(false),
   miterB: boolean("miter_b").notNull().default(false),
+  fitA: boolean("fit_a").notNull().default(false),
+  fitB: boolean("fit_b").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 

@@ -53,6 +53,9 @@ export interface MemberDraft {
   /** End A / B is cut at an angle to meet the piece whose end touches it (miter, "gerung"). */
   miterA?: boolean;
   miterB?: boolean;
+  /** End A / B stops against the side of another piece at a slant, and is cut to lie flat against it. */
+  fitA?: boolean;
+  fitB?: boolean;
 }
 
 export interface ItemDraft {

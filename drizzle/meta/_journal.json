@@ -43,6 +43,13 @@
       "when": 1796765940251,
       "tag": "0005_custom_price_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796813037209,
+      "tag": "0006_slanted_butt",
+      "breakpoints": true
     }
   ]
 }

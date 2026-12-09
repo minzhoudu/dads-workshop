@@ -173,7 +173,7 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
       </table>
       <p className="mt-1 text-[11px] text-gray-500">
         Dužina je mera na dužoj (spoljnoj) ivici. Rez: ugao testere od pravog reza na svakom kraju; „unutra“ je dužina na unutrašnjoj ivici
-        dela sečenog u gerung.
+        dela sečenog u gerung ili koso.
       </p>
 
       {options.plan && (
