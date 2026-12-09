@@ -64,6 +64,13 @@
       "when": 1796824687384,
       "tag": "0008_turned_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796832147470,
+      "tag": "0009_roll_sections",
+      "breakpoints": true
     }
   ]
 }

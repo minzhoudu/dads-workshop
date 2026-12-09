@@ -1,3 +1,4 @@
+import { number } from "@/lib/format";
 import { distance, faceSize } from "@/lib/geometry";
 import { isSlanted, sectionFrame, sectionReach, type MemberCut } from "@/lib/joints";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
@@ -52,7 +53,7 @@ const axisVec = (k: number): Vec3 => [k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 
  * two axes. A 60×40 rail standing upright is 60 high from the front and 40 wide from above.
  */
 export function viewHalf(view: ViewDef, m: MemberDraft, profile: ProfileLite): { across: number; u: number; v: number } {
-  const f = sectionFrame(m.a, m.b, m.turned);
+  const f = sectionFrame(m.a, m.b, m);
   if (!f) {
     const h = faceSize(profile) / 2;
     return { across: h, u: h, v: h };
@@ -74,17 +75,18 @@ export function canTurn(profile: ProfileLite | undefined): boolean {
 
 /** How the piece's section lies, in words: where its larger side points ("uspravno" for a rail standing on edge). */
 export function lieWord(m: MemberDraft): string {
-  const f = sectionFrame(m.a, m.b, m.turned);
+  const f = sectionFrame(m.a, m.b, m);
   if (!f) return "";
   const k = [0, 1, 2].reduce((best, i) => (Math.abs(f.ex[i]) > Math.abs(f.ex[best]) ? i : best), 0);
   const along = [0, 1, 2].reduce((best, i) => (Math.abs(f.dir[i]) > Math.abs(f.dir[best]) ? i : best), 0);
-  if (along !== 1) return k === 1 ? "uspravno (veća strana gore–dole)" : "položeno (veća strana vodoravno)";
-  return k === 0 ? "veća strana levo–desno" : "veća strana napred–nazad";
+  const tilt = m.roll ? `, nagnuto ${number(Math.round(m.roll * 10) / 10, 1)}°` : "";
+  if (along !== 1) return (k === 1 ? "uspravno (veća strana gore–dole)" : "položeno (veća strana vodoravno)") + tilt;
+  return (k === 0 ? "veća strana levo–desno" : "veća strana napred–nazad") + tilt;
 }
 
 /** Half the piece's thickness along the view's line of sight (how far it reaches in front of and behind its centreline). */
 export function depthHalf(view: ViewDef, m: MemberDraft, profile: ProfileLite): number {
-  const f = sectionFrame(m.a, m.b, m.turned);
+  const f = sectionFrame(m.a, m.b, m);
   return f ? sectionReach(axisVec(view.depth), f, profile) : faceSize(profile) / 2;
 }
 
@@ -143,6 +145,19 @@ export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite, cut
   const dy = b[1] - a[1];
   const len = Math.hypot(dx, dy);
   if (len < 0.5) {
+    // Seen end-on, a leaning (rolled) section shows as the tilted rectangle it is.
+    const f = m.roll ? sectionFrame(m.a, m.b, m) : null;
+    if (f && profile.kind !== "round_tube" && profile.kind !== "round_bar") {
+      const big = Math.max(profile.widthMm, profile.heightMm) / 2;
+      const small = Math.min(profile.widthMm, profile.heightMm) / 2;
+      return ([[1, 1], [1, -1], [-1, -1], [-1, 1]] as const).map(([i, j]) =>
+        project(view, [
+          m.a[0] + i * big * f.ex[0] + j * small * f.ey[0],
+          m.a[1] + i * big * f.ex[1] + j * small * f.ey[1],
+          m.a[2] + i * big * f.ex[2] + j * small * f.ey[2],
+        ]),
+      );
+    }
     return [
       [a[0] - half.u, a[1] - half.v],
       [a[0] + half.u, a[1] - half.v],

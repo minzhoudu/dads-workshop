@@ -197,6 +197,8 @@ export const projectMembers = pgTable("project_members", {
   fitB: boolean("fit_b").notNull().default(false),
   /** The section turned a quarter about the bar's axis (upright instead of flat, or the other way). */
   turned: boolean("turned").notNull().default(false),
+  /** A further turn of the section about the bar's axis, in degrees (a purlin leaning with the roof). */
+  rollDeg: num("roll_deg").notNull().default(0),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 

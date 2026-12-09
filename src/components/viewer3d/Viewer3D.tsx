@@ -15,6 +15,7 @@ import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
 import { showMessage } from "@/components/ui/dialogs";
+import { LEAN_TITLE, leanSelection } from "@/components/sketch/jointMenu";
 
 /** Editing the drawing from the 3D view: the same edit mode as the interactive drawing. */
 export interface Edit3D {
@@ -128,7 +129,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
     members.forEach((m, index) => {
       const shape = shapes.get(m.profileCode);
       if (!shape || !isSlanted(cuts[index])) return;
-      const geometry = cutGeometry(shape.geometry, m.a, m.b, cuts[index], m.turned);
+      const geometry = cutGeometry(shape.geometry, m.a, m.b, cuts[index], m);
       out.set(index, { geometry, edges: new EdgesGeometry(geometry, 25) });
     });
     return out;
@@ -187,7 +188,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
     const out: Piece[] = [];
     members.forEach((m, index) => {
       const shape = mitered.get(index) ?? shapes.get(m.profileCode);
-      const matrix = memberMatrix(m.a, m.b, m.turned);
+      const matrix = memberMatrix(m.a, m.b, m);
       if (!shape || !matrix) return;
       // Groups move away from the model's centre, and pieces away from their group's centre.
       const g = groupCenters.get(m.group)!;
@@ -329,6 +330,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
         ? ([
             "separator",
             { label: "Otvori na crtežu", onClick: edit.onOpenDrawing },
+            {
+              label: n > 1 ? `Nasloni na šipku ispod (${n})` : "Nasloni na šipku ispod",
+              title: LEAN_TITLE,
+              onClick: () => leanSelection(members, sel, byCode, edit.apply),
+            },
             {
               label: n > 1 ? `Ukloni (${n})` : "Ukloni",
               shortcut: editing ? "Del" : undefined,

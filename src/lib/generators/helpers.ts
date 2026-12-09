@@ -1,5 +1,5 @@
 import { memberLength } from "../geometry";
-import { describeCorner, endsTo, makeButt, makeMiters, sectionFrame } from "../joints";
+import { describeCorner, endsTo, leanOn, makeButt, makeMiters, sectionFrame } from "../joints";
 import type { MemberDraft, Params, ProfileLite, Vec3 } from "../types";
 import type { GeneratedItem, GeneratorContext, ParamField } from "./types";
 
@@ -137,6 +137,13 @@ export const MITER_HOURS = 0.15;
  * the piece it rests on is left as it is. Mitered ends and other corners stay.
  * Every generator's pieces go through this, so a template never shows a square end sunk into a tube.
  */
+/** Leans the pieces at `indices` on the bars under them (`leanOn`): purlins lying flat on sloping rafters. */
+export function leanPieces(members: MemberDraft[], indices: number[], ctx: GeneratorContext): MemberDraft[] {
+  const byCode = new Map<string, ProfileLite>();
+  for (const m of members) if (!byCode.has(m.profileCode)) byCode.set(m.profileCode, ctx.profile(m.profileCode));
+  return leanOn(members, indices, byCode).members;
+}
+
 export function settleJoints(members: MemberDraft[], ctx: GeneratorContext): MemberDraft[] {
   const byCode = new Map<string, ProfileLite>();
   for (const m of members) if (!byCode.has(m.profileCode)) byCode.set(m.profileCode, ctx.profile(m.profileCode));

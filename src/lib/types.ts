@@ -61,6 +61,11 @@ export interface MemberDraft {
    * a rectangular tube that would lie flat stands upright, and the other way round.
    */
   turned?: boolean;
+  /**
+   * A further turn of the section about the bar's axis, in degrees (counter-clockwise looking from B
+   * back to A): a purlin leaning with the roof so it lies flat on the rafters.
+   */
+  roll?: number;
 }
 
 /**

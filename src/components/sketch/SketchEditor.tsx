@@ -61,7 +61,7 @@ import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
-import { jointError, jointMenuItems } from "./jointMenu";
+import { LEAN_TITLE, jointError, jointMenuItems, leanSelection } from "./jointMenu";
 import { GroupDialog } from "./GroupDialog";
 import { ResizePopup, stretchPlan, type ResizePlan, type StretchSide } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
@@ -606,6 +606,11 @@ export function SketchEditor(props: SketchEditorProps) {
         disabled: !sel.some((i) => canTurn(byCode.get(members[i].profileCode))),
         title: "Pravougaona cev se okreće oko svoje ose: uspravna postaje položena i obrnuto",
         onClick: turnSelection,
+      },
+      {
+        label: n > 1 ? `Nasloni na šipku ispod (${n})` : "Nasloni na šipku ispod",
+        title: LEAN_TITLE,
+        onClick: () => editing && leanSelection(members, sel, byCode, onChange),
       },
       {
         label: n > 1 ? `Krajevi šipki (${n})` : "Krajevi šipke",

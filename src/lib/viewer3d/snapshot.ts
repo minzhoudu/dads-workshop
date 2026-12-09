@@ -54,7 +54,7 @@ export function renderModelImage(
 
   members.forEach((m, i) => {
     const p = byCode.get(m.profileCode);
-    const matrix = memberMatrix(m.a, m.b, m.turned);
+    const matrix = memberMatrix(m.a, m.b, m);
     if (!p || !matrix) return;
     let base = shapes.get(p.code);
     if (!base) {
@@ -62,7 +62,7 @@ export function renderModelImage(
       shapes.set(p.code, base);
       disposables.push(base);
     }
-    const geometry = isSlanted(cuts[i]) ? cutGeometry(base, m.a, m.b, cuts[i], m.turned) : base;
+    const geometry = isSlanted(cuts[i]) ? cutGeometry(base, m.a, m.b, cuts[i], m) : base;
     if (geometry !== base) disposables.push(geometry);
     const edges = new EdgesGeometry(geometry, 25);
     disposables.push(edges);

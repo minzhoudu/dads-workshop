@@ -7,7 +7,7 @@ import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
-import { buttNote } from "./jointMenu";
+import { LEAN_TITLE, buttNote, leanSelection } from "./jointMenu";
 import { arrayCopies, canTurn, lieWord, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
@@ -70,6 +70,18 @@ export function SelectionPanel(props: Props) {
   );
 }
 
+/** Whether the section can lean about its axis: anything but a round tube or bar. */
+function canRoll(profile: ProfileLite | undefined): boolean {
+  return !!profile && profile.kind !== "round_tube" && profile.kind !== "round_bar";
+}
+
+/** The piece with its section leaning `deg` degrees; 0 drops the field. */
+function withRoll(m: MemberDraft, deg: number): MemberDraft {
+  const next: MemberDraft = { ...m, roll: deg };
+  if (!deg) delete next.roll;
+  return next;
+}
+
 function Single({ members, index, view, profiles, byCode, editing, onChange }: Props & { index: number }) {
   const [anchor, setAnchor] = useState<End>("a");
   const m = members[index];
@@ -83,6 +95,7 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
   const replace = (next: MemberDraft, key?: string) => onChange(members.map((x, j) => (j === index ? next : x)), key);
   const coords = (p: MemberDraft["a"]) => formatPoint(p, (v) => number(round1(v)));
   const turnable = canTurn(byCode.get(m.profileCode));
+  const rollable = canRoll(byCode.get(m.profileCode));
 
   if (!editing) {
     return (
@@ -90,7 +103,7 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
         <Info label="Naziv" value={m.label} />
         <Info label="Grupa" value={m.group} />
         <Info label="Profil" value={byCode.get(m.profileCode)?.name ?? m.profileCode} />
-        {turnable && <Info label="Profil stoji" value={lieWord(m)} />}
+        {(turnable || (rollable && !!m.roll)) && <Info label="Profil stoji" value={lieWord(m)} />}
         <Info label="Dužina sečenja" value={`${number(Math.round(cut.longMm))} mm`} strong />
         {cutText && <Info label="Krajevi" value={cutText} />}
         <Info label="Ugao u ovom pogledu" value={flat ? "upravan na pogled" : `${number(ang)}°`} />
@@ -113,15 +126,32 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
       <div className="sm:col-span-2">
         <label className="label">Profil</label>
         <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => replace({ ...m, profileCode })} />
-        {turnable && (
+        {rollable && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-steel-300">
-            Stoji: {lieWord(m)}
+            {turnable && (
+              <>
+                Stoji: {lieWord(m)}
+                <button
+                  className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
+                  onClick={() => replace({ ...m, turned: !m.turned })}
+                  title="Okreće cev oko njene ose: uspravna postaje položena i obrnuto. Osa i dužina ostaju iste."
+                >
+                  ⤾ Okreni profil 90°
+                </button>
+              </>
+            )}
+            <span className="flex items-center gap-1.5" title="Nagib profila oko njegove ose, u stepenima (podrožnica nagnuta kao krov)">
+              Nagib
+              <span className="w-24">
+                <NumberField value={m.roll ?? 0} min={-180} max={180} unit="°" onChange={(v) => replace(withRoll(m, v), `roll${index}`)} />
+              </span>
+            </span>
             <button
               className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
-              onClick={() => replace({ ...m, turned: !m.turned })}
-              title="Okreće cev oko njene ose: uspravna postaje položena i obrnuto. Osa i dužina ostaju iste."
+              onClick={() => leanSelection(members, [index], byCode, onChange)}
+              title={LEAN_TITLE}
             >
-              ⤾ Okreni profil 90°
+              ⟋ Nasloni na šipku ispod
             </button>
           </div>
         )}
@@ -193,6 +223,7 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
   const sameGroup = groups.size === 1 ? list[0].group : null;
   const turnable = selected.filter((i) => canTurn(byCode.get(members[i].profileCode)));
   const lies = new Set(turnable.map((i) => lieWord(members[i])));
+  const rollable = selected.filter((i) => canRoll(byCode.get(members[i].profileCode)));
 
   return (
     <div className="flex flex-wrap items-end gap-4">
@@ -239,6 +270,18 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
               </button>
             )}
           </div>
+        </div>
+      )}
+      {editing && rollable.length > 0 && (
+        <div>
+          <div className="label">Nagib profila</div>
+          <button
+            className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
+            onClick={() => leanSelection(members, rollable, byCode, onChange)}
+            title={LEAN_TITLE}
+          >
+            ⟋ Nasloni na šipku ispod{rollable.length > 1 ? ` (${rollable.length})` : ""}
+          </button>
         </div>
       )}
       <div>

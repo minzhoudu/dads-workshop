@@ -1,6 +1,6 @@
 import { faceSize } from "../geometry";
 import type { MemberDraft, Vec3 } from "../types";
-import { bar, bool, estimateLabor, fmtMm, num, paintField, paintItems, posts, str, surfaceArea } from "./helpers";
+import { bar, bool, estimateLabor, fmtMm, leanPieces, num, paintField, paintItems, posts, str, surfaceArea } from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
 
 /** Polycarbonate sheet size, mm. */
@@ -94,7 +94,7 @@ export const carportGenerator: Generator = {
     const zB = wall ? D - bm / 2 : D - p / 2;
     const slope = (hHigh - hLow) / (zB - zF);
     const flat = slope === 0;
-    const members: MemberDraft[] = [];
+    let members: MemberDraft[] = [];
     const notes: string[] = [];
 
     const postXs = posts(p / 2, L - p / 2, num(params, "maxSpan"));
@@ -143,9 +143,12 @@ export const carportGenerator: Generator = {
     let purlins = 0;
     if (roofing === "sheet") {
       const zs = posts(z0 + sm / 2, z1 - sm / 2, PURLIN_SPAN);
-      // A purlin lies flat across the sloping rafters, resting on their top at its higher edge.
-      const yP = (z: number) => yAt(z) + r / 2 / cosA + slope * (sm / 2) + sm / 2;
+      // Each purlin leans with the roof and lies with a whole side on the rafters: put roughly on
+      // top of them first, then rolled and seated exactly.
+      const yP = (z: number) => yAt(z) + r / 2 / cosA + sm / 2;
+      const first = members.length;
       for (const z of zs) members.push(bar("Krov – podrožnice", "Podrožnica", smallCode, [0, yP(z), z], [L, yP(z), z]));
+      members = leanPieces(members, zs.map((_, k) => first + k), ctx);
       purlins = zs.length;
     }
 

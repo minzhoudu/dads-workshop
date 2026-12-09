@@ -1,0 +1,1 @@
+ALTER TABLE "project_members" ADD COLUMN "roll_deg" numeric(12, 3) DEFAULT 0 NOT NULL;
