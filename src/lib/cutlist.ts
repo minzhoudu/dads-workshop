@@ -82,7 +82,6 @@ export interface StockPlan {
   utilization: number;
 }
 
-/** First-fit decreasing: how many stock bars to buy per profile, accounting for saw kerf. */
 /**
  * Picking a position (on the cut list or a numbered balloon): its pieces become the selection, or
  * with `additive` (Ctrl/Shift) the position is added, or removed when all its pieces are picked.
@@ -95,6 +94,7 @@ export function pickPosition(memberPos: number[], selected: number[], pos: numbe
   return all ? selected.filter((i) => !pieces.includes(i)) : [...selected, ...pieces.filter((i) => !sel.has(i))];
 }
 
+/** First-fit decreasing: how many stock bars to buy per profile, accounting for saw kerf. */
 export function planStock(positions: Position[], kerfMm: number): StockPlan[] {
   const byProfile = new Map<string, { profile: ProfileLite; pieces: StockPiece[] }>();
   for (const pos of positions) {

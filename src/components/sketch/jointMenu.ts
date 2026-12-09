@@ -1,6 +1,28 @@
-import { MAX_JOINT_PIECES, buttCutAngle, cornersAmong, isSquareCorner, makeButt, makeButts, makeMiter, makeMiters, type Corner } from "@/lib/joints";
+import { MAX_JOINT_PIECES, buttCutAngle, cornersAmong, isSquareCorner, leanOn, makeButt, makeButts, makeMiter, makeMiters, type Corner } from "@/lib/joints";
+import { showMessage } from "@/components/ui/dialogs";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
 import type { MenuItem } from "./ContextMenu";
+
+/**
+ * "Nasloni na šipku ispod" for the drawing, the 3D view and the selection panel: leans the selected
+ * bars on the bars under them, hands the change to `apply`, and says which bars had nothing to lean on.
+ */
+export function leanSelection(members: MemberDraft[], sel: number[], byCode: Map<string, ProfileLite>, apply: (next: MemberDraft[]) => void) {
+  if (!sel.length) return;
+  const r = leanOn(members, sel, byCode);
+  if (r.done) apply(r.members);
+  if (r.missing)
+    void showMessage({
+      title: r.done ? "Neke šipke nisu naslonjene" : "Nema šipke ispod",
+      message:
+        (r.done ? `Naslonjeno ${r.done}, a ${r.missing} nema ` : "Ispod izabrane šipke nema ") +
+        "druge šipke preko koje prelazi (najviše 30 cm ispod nje). Šipka se naslanja na šipku koju poprečno prelazi, kao podrožnica na rog; okrugle cevi se ne naginju.",
+    });
+}
+
+/** The tip for the button and menu entry. */
+export const LEAN_TITLE =
+  "Šipka se okrene oko svoje ose pod istim nagibom kao šipka koju poprečno prelazi ispod sebe i spusti tako da cela strana nalegne na nju (podrožnica na kosom rogu)";
 
 export type JointResult = MemberDraft[] | { error: string; pair?: [number, number] };
 

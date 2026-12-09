@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { statusLabels } from "@/lib/format";
+import { LinkPending } from "@/components/ui/Spinner";
 
 export interface ProjectCard {
   id: number;
@@ -96,7 +97,7 @@ function Cards({ projects }: { projects: ProjectCard[] }) {
         <Link
           key={p.id}
           href={`/projekti/${p.id}`}
-          className="card group flex flex-col gap-2 transition-colors hover:border-spark-500/60"
+          className="card group relative flex flex-col gap-2 transition-colors hover:border-spark-500/60"
         >
           <div className="flex items-start justify-between gap-3">
             <span className="text-2xl">{icon(p.category)}</span>
@@ -110,6 +111,7 @@ function Cards({ projects }: { projects: ProjectCard[] }) {
           <h3 className="font-semibold group-hover:text-spark-300">{p.name}</h3>
           {p.customerName && <p className="text-xs text-spark-300">Kupac: {p.customerName}</p>}
           <p className="line-clamp-2 text-sm text-steel-400">{p.description}</p>
+          <LinkPending className="absolute right-3 bottom-3 text-spark-400" />
         </Link>
       ))}
     </div>

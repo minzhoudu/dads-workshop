@@ -25,6 +25,7 @@ const memberSchema = z.object({
   fitA: z.boolean().optional(),
   fitB: z.boolean().optional(),
   turned: z.boolean().optional(),
+  roll: z.number().min(-360).max(360).optional(),
 });
 
 const panelSchema = z.object({

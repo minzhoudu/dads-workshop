@@ -15,7 +15,7 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0
 type Box = { c: Vec3; ax: Vec3[]; h: number[] };
 function box(m: MemberDraft): Box | null {
   const p = byCode.get(m.profileCode)!;
-  const f = sectionFrame(m.a, m.b, m.turned);
+  const f = sectionFrame(m.a, m.b, m);
   if (!f) return null;
   const big = Math.max(p.widthMm, p.heightMm) / 2, small = Math.min(p.widthMm, p.heightMm) / 2;
   return { c: [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2, (m.a[2] + m.b[2]) / 2], ax: [f.dir, f.ex, f.ey], h: [f.length / 2, big, small] };
@@ -36,7 +36,7 @@ function pen(A: Box, B: Box): number {
 // How deep any corner of a piece's cut end sinks into box B (cut ends follow k, as resolveCuts gives).
 function endSink(m: MemberDraft, cut: { a: { k: Vec3 }; b: { k: Vec3 } }, B: Box): number {
   const p = byCode.get(m.profileCode)!;
-  const f = sectionFrame(m.a, m.b, m.turned)!;
+  const f = sectionFrame(m.a, m.b, m)!;
   const big = Math.max(p.widthMm, p.heightMm) / 2, small = Math.min(p.widthMm, p.heightMm) / 2;
   let worst = -Infinity;
   for (const end of ["a", "b"] as const) {
@@ -91,6 +91,6 @@ for (const t of templateSeeds) {
     }
   });
   console.log(`${t.name}: ${ms.length} pieces`);
-  if (process.argv[3]) ms.forEach((m) => console.log("   ", m.label, m.profileCode, m.a.map(Math.round), m.b.map(Math.round), m.miterA ? "mA" : "", m.miterB ? "mB" : "", m.fitA ? "fA" : "", m.fitB ? "fB" : "", m.turned ? "T" : ""));
+  if (process.argv[3]) ms.forEach((m) => console.log("   ", m.label, m.profileCode, m.a.map(Math.round), m.b.map(Math.round), m.miterA ? "mA" : "", m.miterB ? "mB" : "", m.fitA ? "fA" : "", m.fitB ? "fB" : "", m.turned ? "T" : "", m.roll ? `R${m.roll}` : ""));
   for (const l of [...new Set(lines)].slice(0, 14)) console.log(l);
 }

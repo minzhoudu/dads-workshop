@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { signOut } from "@/app/auth-actions";
 import { getSession } from "@/lib/session";
+import { SubmitButton } from "@/components/ui/Spinner";
 
 /** The header's links and account menu; signed out, only the way in. */
 export async function HeaderNav() {
@@ -34,7 +35,9 @@ export async function HeaderNav() {
         <span className="hidden max-w-48 truncate text-steel-400 md:inline" title={user.email}>
           {user.name}
         </span>
-        <button className="text-steel-300 hover:text-spark-400">Odjava</button>
+        <SubmitButton className="text-steel-300 hover:text-spark-400" pendingLabel="Odjavljujem…">
+          Odjava
+        </SubmitButton>
       </form>
     </>
   );

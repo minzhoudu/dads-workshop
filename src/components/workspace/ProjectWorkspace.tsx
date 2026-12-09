@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { deleteProject, revalidateProject, saveProject, type SavePayload } from "@/app/actions";
+import { BusyLabel, BusyOverlay } from "@/components/ui/Spinner";
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import { PrintDialog, type PrintKind } from "@/components/print/PrintDialog";
 import { SketchEditor } from "@/components/sketch/SketchEditor";
@@ -14,7 +15,7 @@ import { buildPositions, planStock } from "@/lib/cutlist";
 import { statusLabels } from "@/lib/format";
 import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generators";
 import { generatedItems } from "@/lib/materialize";
-import { computePrice, type SteelPricing } from "@/lib/pricing";
+import { computePrice, costSections, type PricingInput, type SteelPricing } from "@/lib/pricing";
 import { followPanels, panelItems } from "@/lib/panels";
 import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
 import { useHistory } from "@/lib/useHistory";
@@ -119,6 +120,8 @@ export function ProjectWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  // Deleting ends on the list of projects; until it gets there the page is covered.
+  const [deleting, startDeleting] = useTransition();
   // Own projects save themselves; templates keep the explicit "Sačuvaj kao moj projekat".
   const autosave = !isTemplate;
   const [autoState, setAutoState] = useState<AutosaveState>({ kind: "idle" });
@@ -162,14 +165,16 @@ export function ProjectWorkspace({
     overheadPct: overheadPct ?? settings.overheadPct,
     markupPct: markupPct ?? settings.markupPct,
   };
-  const price = computePrice({
+  const pricingInput: PricingInput = {
     stock,
     items: allItems,
     steelPricing,
     laborHours,
     extraFee,
     ...effective,
-  });
+  };
+  const price = computePrice(pricingInput);
+  const costing = costSections(pricingInput, settings.currency);
 
   const payload = useMemo<SavePayload>(
     () => ({
@@ -444,14 +449,18 @@ export function ProjectWorkspace({
               {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
               {editing && <span className="text-xs text-spark-300">Završi uređivanje crteža (Sačuvaj ili Otkaži)</span>}
               <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
-                {pending ? "Čuvam…" : "Sačuvaj kao moj projekat"}
+                <BusyLabel busy={pending} label="Čuvam…">
+                  Sačuvaj kao moj projekat
+                </BusyLabel>
               </button>
             </>
           ) : (
             <>
               {saveStatus}
               <button className="btn btn-ghost" disabled={pending || !!editing || nameMissing} onClick={() => save(true)}>
-                {pending ? "Pravim kopiju…" : "Napravi kopiju"}
+                <BusyLabel busy={pending} label="Pravim kopiju…">
+                  Napravi kopiju
+                </BusyLabel>
               </button>
             </>
           )}
@@ -479,6 +488,7 @@ export function ProjectWorkspace({
             items: allItems,
             kerfMm: settings.kerfMm,
             price,
+            costing,
             extraFee,
             overheadPct: effective.overheadPct,
             markupPct: effective.markupPct,
@@ -556,6 +566,8 @@ export function ProjectWorkspace({
             positions={positions}
             items={allItems}
             onPrintQuote={() => setPrinting("quote")}
+            costing={costing}
+            onPrintCosting={() => setPrinting("costing")}
           />
         </aside>
 
@@ -736,8 +748,10 @@ export function ProjectWorkspace({
 
           {!isTemplate && (
             <div className="flex justify-end">
+              {deleting && <BusyOverlay label="Brišem projekat…" />}
               <button
                 className="btn btn-danger"
+                disabled={deleting}
                 onClick={async () => {
                   const ok = await askConfirm({
                     title: "Obrisati projekat?",
@@ -745,10 +759,12 @@ export function ProjectWorkspace({
                     confirmLabel: "Obriši",
                     danger: true,
                   });
-                  if (ok) startTransition(() => deleteProject(project.id));
+                  if (ok) startDeleting(() => deleteProject(project.id));
                 }}
               >
-                Obriši projekat
+                <BusyLabel busy={deleting} label="Brišem…">
+                  Obriši projekat
+                </BusyLabel>
               </button>
             </div>
           )}

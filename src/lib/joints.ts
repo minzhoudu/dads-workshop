@@ -46,10 +46,11 @@ export interface SectionFrame {
 /**
  * How the section of the piece from `a` to `b` is turned: the larger side points along the model's
  * depth (Z); a piece that itself runs along Z turns it to X. With `turned` (the piece's own flag) it
- * is a quarter turn from that, so a frame rail stands upright. The 2D outlines and the 3D view use
- * the same frame. Null for a piece of no length.
+ * is a quarter turn from that, so a frame rail stands upright, and `roll` turns it further by that many
+ * degrees (a purlin leaning with a sloping roof). The 2D outlines and the 3D view use the same frame.
+ * Null for a piece of no length.
  */
-export function sectionFrame(a: Vec3, b: Vec3, turned = false): SectionFrame | null {
+export function sectionFrame(a: Vec3, b: Vec3, lie: SectionLie | boolean = false): SectionFrame | null {
   const d = sub(b, a);
   const length = len(d);
   if (length < 0.5) return null;
@@ -57,8 +58,20 @@ export function sectionFrame(a: Vec3, b: Vec3, turned = false): SectionFrame | n
   const ref: Vec3 = Math.abs(dir[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
   const ex = unit(sub(ref, mul(dir, dot(ref, dir))));
   const ey = cross(dir, ex);
-  // A quarter turn about the axis: the larger side goes where the smaller one was.
-  return turned ? { dir, ex: ey, ey: mul(ex, -1), length } : { dir, ex, ey, length };
+  const { turned = false, roll = 0 } = typeof lie === "boolean" ? { turned: lie } : lie;
+  // A quarter turn about the axis puts the larger side where the smaller one was; the roll turns on.
+  const t = ((turned ? 90 : 0) + roll) * (Math.PI / 180);
+  if (t === 0) return { dir, ex, ey, length };
+  const c = Math.cos(t);
+  const s = Math.sin(t);
+  const clean = (v: Vec3): Vec3 => v.map((x) => (Math.abs(x) < 1e-12 ? 0 : x)) as Vec3;
+  return { dir, ex: clean(add(mul(ex, c), mul(ey, s))), ey: clean(add(mul(ex, -s), mul(ey, c))), length };
+}
+
+/** How a piece's section is turned about its axis: a quarter (`turned`) and a further `roll` in degrees. */
+export interface SectionLie {
+  turned?: boolean;
+  roll?: number;
 }
 
 type Section = Pick<ProfileLite, "kind" | "widthMm" | "heightMm">;
@@ -210,7 +223,7 @@ function hostOf(members: MemberDraft[], byCode: Map<string, ProfileLite>, i: num
   members.forEach((h, j) => {
     if (j === i) return;
     const prof = byCode.get(h.profileCode);
-    const f = sectionFrame(h.a, h.b, h.turned);
+    const f = sectionFrame(h.a, h.b, h);
     if (!prof || !f || Math.abs(dot(u, f.dir)) > 0.999) return;
     const v = sub(p, h.a);
     const t = dot(v, f.dir);
@@ -262,7 +275,7 @@ export function resolveCuts(members: MemberDraft[], byCode: Map<string, ProfileL
     const a = endCut(i, "a");
     const b = endCut(i, "b");
     const profile = byCode.get(m.profileCode);
-    const frame = sectionFrame(m.a, m.b, m.turned);
+    const frame = sectionFrame(m.a, m.b, m);
     const spread = profile && frame && (slantedEnd(a) || slantedEnd(b)) ? reach(add(a.k, b.k), frame, profile) : 0;
     return { a, b, centreMm: centre, longMm: centre + spread, shortMm: centre - spread };
   });
@@ -466,7 +479,7 @@ function settleMeetings(members: MemberDraft[], byCode: Map<string, ProfileLite>
     if (g.length < 3) continue;
     const pair = mitrePair(members, g, prefer);
     if (!pair) continue;
-    const frames = pair.map((f) => ({ frame: sectionFrame(members[f.i].a, members[f.i].b, members[f.i].turned), profile: byCode.get(members[f.i].profileCode) }));
+    const frames = pair.map((f) => ({ frame: sectionFrame(members[f.i].a, members[f.i].b, members[f.i]), profile: byCode.get(members[f.i].profileCode) }));
     for (const f of g) {
       if (f === pair[0] || f === pair[1]) continue;
       const m = next[f.i];
@@ -540,8 +553,8 @@ export function makeButt(
   if (!oEnd) return { error: `${o.label || "Ova šipka"} prolazi dalje, pa ona mora da bude ta koja prolazi.` };
   const tProfile = byCode.get(t.profileCode);
   const oProfile = byCode.get(o.profileCode);
-  const tFrame = sectionFrame(t.a, t.b, t.turned);
-  const oFrame = sectionFrame(o.a, o.b, o.turned);
+  const tFrame = sectionFrame(t.a, t.b, t);
+  const oFrame = sectionFrame(o.a, o.b, o);
   if (!tProfile || !oProfile || !oFrame || !tFrame) return { error: "Nepoznat profil." };
   const oFar = oEnd === "a" ? o.b : o.a;
   const oOut = unit(sub(c.p, oFar));
@@ -631,7 +644,7 @@ export function endsTo(
       } else {
         const t = next[h.j];
         const tProfile = byCode.get(t.profileCode);
-        const tFrame = sectionFrame(t.a, t.b, t.turned);
+        const tFrame = sectionFrame(t.a, t.b, t);
         const oOut = unit(sub(h.p, far));
         const side = tProfile && tFrame
           ? sides(tFrame, tProfile, oOut).reduce<{ n: Vec3; half: number } | null>((best, s) => (!best || dot(s.n, oOut) > dot(best.n, oOut) ? s : best), null)
@@ -652,4 +665,91 @@ export function endsTo(
     }
   }
   return { members: next, moved: changed.size, skipped };
+}
+
+/** How far (mm) above the piece it should rest on a bar may be, and still be leaned on it. */
+const LEAN_REACH = 300;
+
+/**
+ * Leans each of the bars at `indices` on the bar it lies across underneath (a purlin on a sloping
+ * rafter): its section is rolled about its own axis so a side lies flat on that bar's top side, and
+ * the bar is moved straight off (or onto) that side until the two touch. Bars in `indices` are not
+ * leaned on each other. `done` counts the bars changed; `missing` those with nothing under them.
+ */
+export function leanOn(
+  members: MemberDraft[],
+  indices: number[],
+  byCode: Map<string, ProfileLite>,
+): { members: MemberDraft[]; done: number; missing: number } {
+  const chosen = new Set(indices);
+  const up: Vec3 = [0, 1, 0];
+  const next = [...members];
+  let done = 0;
+  let missing = 0;
+  for (const i of indices) {
+    const p = members[i];
+    const pProf = byCode.get(p.profileCode);
+    const lp = distance(p.a, p.b);
+    if (!pProf || isRound(pProf) || lp < 0.5) {
+      missing++;
+      continue;
+    }
+    const dP = unit(sub(p.b, p.a));
+    const pFrame = sectionFrame(p.a, p.b, p)!;
+    let best: { n: Vec3; gap: number; w: Vec3; half: number } | null = null;
+    members.forEach((h, j) => {
+      if (j === i || chosen.has(j)) return;
+      const hProf = byCode.get(h.profileCode);
+      const lh = distance(h.a, h.b);
+      if (!hProf || isRound(hProf) || lh < 0.5) return;
+      const dH = unit(sub(h.b, h.a));
+      const c = dot(dP, dH);
+      if (Math.abs(c) > 0.98) return;
+      // Closest points of the two centrelines; both must fall on the bars.
+      const w0 = sub(p.a, h.a);
+      const d = dot(dP, w0);
+      const e = dot(dH, w0);
+      const tP = (c * e - d) / (1 - c * c);
+      const tH = (e - c * d) / (1 - c * c);
+      const slack = Math.max(pProf.widthMm, pProf.heightMm, hProf.widthMm, hProf.heightMm);
+      if (tP < -slack || tP > lp + slack || tH < -slack || tH > lh + slack) return;
+      const w = sub(add(p.a, mul(dP, tP)), add(h.a, mul(dH, tH)));
+      const hFrame = sectionFrame(h.a, h.b, h)!;
+      const look = len(w) > 1e-6 ? unit(w) : up;
+      // The side of the lower bar facing this one, which must face upwards.
+      const n = [hFrame.ex, mul(hFrame.ex, -1), hFrame.ey, mul(hFrame.ey, -1)].reduce((b, f) => (dot(f, look) > dot(b, look) ? f : b));
+      if (dot(n, up) < 0.2 || dot(w, n) <= 0) return;
+      const half = reach(n, hFrame, hProf);
+      const gap = dot(w, n) - half - reach(mul(n, -1), pFrame, pProf);
+      if (gap > LEAN_REACH || gap < -(half + Math.max(pProf.widthMm, pProf.heightMm))) return;
+      if (!best || Math.abs(gap) < Math.abs(best.gap)) best = { n, gap, w, half };
+    });
+    if (!best) {
+      missing++;
+      continue;
+    }
+    const { n, w, half } = best as { n: Vec3; gap: number; w: Vec3; half: number };
+    // Roll so that one side of the section faces straight down onto that side: the one needing the
+    // least change from how the bar lies now.
+    const down = unit(mul(sub(n, mul(dP, dot(n, dP))), -1));
+    const f0 = sectionFrame(p.a, p.b, { turned: p.turned })!;
+    const x = dot(down, f0.ex);
+    const y = dot(down, f0.ey);
+    const deg = (r: number) => (r * 180) / Math.PI;
+    const now = p.roll ?? 0;
+    const norm = (a: number) => ((((a - now + 180) % 360) + 360) % 360) - 180 + now;
+    const roll = [deg(Math.atan2(y, x)), deg(Math.atan2(-y, -x)), deg(Math.atan2(-x, y)), deg(Math.atan2(x, -y))]
+      .map(norm)
+      .reduce((b, a) => (Math.abs(a - now) < Math.abs(b - now) ? a : b));
+    let r = Math.round((((roll % 360) + 540) % 360 - 180) * 100) / 100;
+    if (r === -180) r = 180;
+    const rolled: MemberDraft = { ...p, roll: Math.abs(r) < 0.005 ? undefined : r };
+    if (rolled.roll === undefined) delete rolled.roll;
+    const newFrame = sectionFrame(p.a, p.b, rolled)!;
+    const shift = half + reach(mul(n, -1), newFrame, pProf) - dot(w, n);
+    const moved: MemberDraft = { ...rolled, a: roundV(add(p.a, mul(n, shift))), b: roundV(add(p.b, mul(n, shift))) };
+    next[i] = moved;
+    done++;
+  }
+  return { members: next, done, missing };
 }
