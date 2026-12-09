@@ -1,6 +1,6 @@
 import { depthSize, faceSize } from "../geometry";
 import type { MemberDraft } from "../types";
-import { bar, bool, estimateLabor, fmtMm, num, paintField, paintItems, str, surfaceArea } from "./helpers";
+import { bar, bool, estimateLabor, fmtMm, num, paintField, paintItems, str, surfaceArea, upright } from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
 
 /** Steepest and shallowest comfortable rise per step. */
@@ -95,7 +95,7 @@ export const stairsGenerator: Generator = {
       [t / 2, "levi"],
       [W - t / 2, "desni"],
     ] as const) {
-      members.push(bar("Obrazi", `Obraz (${side})`, stringerCode, [x, yAt(zBottom), zBottom], [x, yAt(zTop), zTop]));
+      members.push(upright(bar("Obrazi", `Obraz (${side})`, stringerCode, [x, yAt(zBottom), zBottom], [x, yAt(zTop), zTop])));
     }
 
     for (let i = 1; i <= treads; i++) {

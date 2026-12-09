@@ -1,7 +1,18 @@
 import { memberLength } from "../geometry";
-import { makeMiters } from "../joints";
+import { describeCorner, endsTo, makeButt, makeMiters, sectionFrame } from "../joints";
 import type { MemberDraft, Params, ProfileLite, Vec3 } from "../types";
 import type { GeneratedItem, GeneratorContext, ParamField } from "./types";
+
+/**
+ * The bar with its section turned, if need be, so the larger side stands as upright as it can: a
+ * trailer's rails and drawbar, a stair stringer. Generators that place such a bar by its larger side
+ * in height use this, so the 3D view and the joints agree with them.
+ */
+export function upright(m: MemberDraft): MemberDraft {
+  const f = sectionFrame(m.a, m.b);
+  if (!f) return m;
+  return Math.abs(f.ey[1]) > Math.abs(f.ex[1]) + 1e-9 ? { ...m, turned: true } : m;
+}
 
 export function bar(
   group: string,
@@ -119,6 +130,35 @@ export const MITER_HOURS = 0.15;
  * through, one stopping at its side); both then end at the crossing point of their centrelines.
  * A pair that cannot be mitered (it is a T, or not in one plane) is left as it was.
  */
+/**
+ * Puts every joint the way it is welded: an end that stops in the side of a piece running past
+ * (a brace against a post, a baluster under a sloping rail) is brought to that side and, at a slant,
+ * cut to lie flat against it; the stopping piece of a butt corner at a slant gets the same, while
+ * the piece it rests on is left as it is. Mitered ends and other corners stay.
+ * Every generator's pieces go through this, so a template never shows a square end sunk into a tube.
+ */
+export function settleJoints(members: MemberDraft[], ctx: GeneratorContext): MemberDraft[] {
+  const byCode = new Map<string, ProfileLite>();
+  for (const m of members) if (!byCode.has(m.profileCode)) byCode.set(m.profileCode, ctx.profile(m.profileCode));
+  let next = endsTo(
+    members,
+    members.map((_, i) => i),
+    "face",
+    byCode,
+  ).members;
+  for (let i = 0; i < next.length; i++) {
+    for (let j = i + 1; j < next.length; j++) {
+      const c = describeCorner(next, i, j, byCode);
+      if ("error" in c || c.kind !== "butt" || c.tee !== null || c.through === null || Math.abs(c.angle - 90) < 1) continue;
+      // Only the stopping piece changes; the one it rests on keeps its length and place.
+      const r = makeButt(next, i, j, c.through, byCode);
+      const o = c.through === i ? j : i;
+      if (!("error" in r)) next = next.map((m, k) => (k === o ? r[o] : m));
+    }
+  }
+  return next;
+}
+
 export function miterCorners(members: MemberDraft[], pairs: [number, number][], ctx: GeneratorContext): MemberDraft[] {
   const byCode = new Map<string, ProfileLite>();
   for (const m of members) if (!byCode.has(m.profileCode)) byCode.set(m.profileCode, ctx.profile(m.profileCode));

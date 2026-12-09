@@ -1,6 +1,7 @@
-import { type BufferGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
+import { BoxGeometry, type BufferGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
 import { sectionFrame, type MemberCut } from "@/lib/joints";
-import type { ProfileLite, Vec3 } from "@/lib/types";
+import { panelCorners } from "@/lib/panels";
+import type { PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 
 /**
  * Cross-section of a profile in its own plane, centred on the bar's centreline, in mm.
@@ -77,11 +78,11 @@ export function profileGeometry(p: Pick<ProfileLite, "kind" | "widthMm" | "heigh
 
 /**
  * Places a unit-length profile on the bar from `a` to `b`: local Z runs along the bar and is
- * scaled to its length, local X/Y follow `sectionFrame` (the larger side along the model's depth).
- * Returns null for a bar of no length.
+ * scaled to its length, local X/Y follow `sectionFrame` (the larger side along the model's depth,
+ * or upright for a turned bar). Returns null for a bar of no length.
  */
-export function memberMatrix(a: Vec3, b: Vec3): Matrix4 | null {
-  const f = sectionFrame(a, b);
+export function memberMatrix(a: Vec3, b: Vec3, turned?: boolean): Matrix4 | null {
+  const f = sectionFrame(a, b, turned);
   if (!f) return null;
   const v = (p: Vec3) => new Vector3(p[0], p[1], p[2]);
   return new Matrix4()
@@ -91,11 +92,11 @@ export function memberMatrix(a: Vec3, b: Vec3): Matrix4 | null {
 }
 
 /**
- * The unit-length profile with its ends cut as `cut` says, for a bar placed by `memberMatrix(a, b)`:
+ * The unit-length profile with its ends cut as `cut` says, for a bar placed by `memberMatrix(a, b, turned)`:
  * each end face is tilted so the bar reaches `k·s` past its centreline end at section point s.
  */
-export function cutGeometry(base: BufferGeometry, a: Vec3, b: Vec3, cut: MemberCut): BufferGeometry {
-  const f = sectionFrame(a, b);
+export function cutGeometry(base: BufferGeometry, a: Vec3, b: Vec3, cut: MemberCut, turned?: boolean): BufferGeometry {
+  const f = sectionFrame(a, b, turned);
   const g = base.clone();
   if (!f) return g;
   const dot = (u: Vec3, w: Vec3) => u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
@@ -148,4 +149,17 @@ export function modelBounds(points: Vec3[], pad: number): [Vec3, Vec3] {
     }
   }
   return [min, max];
+}
+
+/** A plate as a box: the unit cube stretched along the panel's edges and thickness (see lib/panels). */
+export function panelGeometry(p: PanelDraft): BufferGeometry {
+  const c = panelCorners(p);
+  const o = new Vector3(...c[0]);
+  const u = new Vector3(...c[1]).sub(o);
+  const v = new Vector3(...c[3]).sub(o);
+  const t = new Vector3(...c[4]).sub(o);
+  // A plate of no thickness still needs a face to draw.
+  if (t.length() < 0.1) t.copy(new Vector3().crossVectors(u, v).normalize().multiplyScalar(0.1));
+  const m = new Matrix4().makeBasis(u, v, t).setPosition(o);
+  return new BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5).applyMatrix4(m);
 }

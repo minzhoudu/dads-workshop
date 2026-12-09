@@ -45,10 +45,11 @@ export interface SectionFrame {
 
 /**
  * How the section of the piece from `a` to `b` is turned: the larger side points along the model's
- * depth (Z), as the 2D views assume; a piece that itself runs along Z turns it to X. The 3D view
- * places profiles with the same frame. Null for a piece of no length.
+ * depth (Z); a piece that itself runs along Z turns it to X. With `turned` (the piece's own flag) it
+ * is a quarter turn from that, so a frame rail stands upright. The 2D outlines and the 3D view use
+ * the same frame. Null for a piece of no length.
  */
-export function sectionFrame(a: Vec3, b: Vec3): SectionFrame | null {
+export function sectionFrame(a: Vec3, b: Vec3, turned = false): SectionFrame | null {
   const d = sub(b, a);
   const length = len(d);
   if (length < 0.5) return null;
@@ -56,7 +57,8 @@ export function sectionFrame(a: Vec3, b: Vec3): SectionFrame | null {
   const ref: Vec3 = Math.abs(dir[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
   const ex = unit(sub(ref, mul(dir, dot(ref, dir))));
   const ey = cross(dir, ex);
-  return { dir, ex, ey, length };
+  // A quarter turn about the axis: the larger side goes where the smaller one was.
+  return turned ? { dir, ex: ey, ey: mul(ex, -1), length } : { dir, ex, ey, length };
 }
 
 type Section = Pick<ProfileLite, "kind" | "widthMm" | "heightMm">;
@@ -64,6 +66,10 @@ type Section = Pick<ProfileLite, "kind" | "widthMm" | "heightMm">;
 const isRound = (p: Section) => p.kind === "round_tube" || p.kind === "round_bar";
 
 /** The furthest the section reaches in direction `v` (scaled by |v|): max of v·s over the section's points s. */
+export function sectionReach(v: Vec3, f: SectionFrame, p: Section): number {
+  return reach(v, f, p);
+}
+
 function reach(v: Vec3, f: SectionFrame, p: Section): number {
   const big = Math.max(p.widthMm, p.heightMm) / 2;
   const small = Math.min(p.widthMm, p.heightMm) / 2;
@@ -204,7 +210,7 @@ function hostOf(members: MemberDraft[], byCode: Map<string, ProfileLite>, i: num
   members.forEach((h, j) => {
     if (j === i) return;
     const prof = byCode.get(h.profileCode);
-    const f = sectionFrame(h.a, h.b);
+    const f = sectionFrame(h.a, h.b, h.turned);
     if (!prof || !f || Math.abs(dot(u, f.dir)) > 0.999) return;
     const v = sub(p, h.a);
     const t = dot(v, f.dir);
@@ -256,7 +262,7 @@ export function resolveCuts(members: MemberDraft[], byCode: Map<string, ProfileL
     const a = endCut(i, "a");
     const b = endCut(i, "b");
     const profile = byCode.get(m.profileCode);
-    const frame = sectionFrame(m.a, m.b);
+    const frame = sectionFrame(m.a, m.b, m.turned);
     const spread = profile && frame && (slantedEnd(a) || slantedEnd(b)) ? reach(add(a.k, b.k), frame, profile) : 0;
     return { a, b, centreMm: centre, longMm: centre + spread, shortMm: centre - spread };
   });
@@ -284,6 +290,14 @@ function endNear(m: MemberDraft, p: Vec3, reachMm: number): "a" | "b" | null {
   return distance(m[end], p) <= reachMm ? end : null;
 }
 
+/** Whether the point `p` on the line of `m` lies along the piece itself, give or take `tol`. */
+function alongPiece(m: MemberDraft, p: Vec3, tol: number): boolean {
+  const l = distance(m.a, m.b);
+  if (l < 1e-6) return false;
+  const t = dot(sub(p, m.a), sub(m.b, m.a)) / l;
+  return t >= -tol && t <= l + tol;
+}
+
 const flagKey = (end: "a" | "b") => (end === "a" ? "miterA" : "miterB");
 const fitKey = (end: "a" | "b") => (end === "a" ? "fitA" : "fitB");
 
@@ -308,6 +322,8 @@ function cornerOf(members: MemberDraft[], i: number, j: number, byCode: Map<stri
   const e1 = endNear(m1, c.p, reachMm);
   const e2 = endNear(m2, c.p, reachMm);
   if (!e1 && !e2) return { error: "Šipke se ukrštaju sredinom, pa tu nema spoja." };
+  // A piece without an end there must run past the spot itself, not just along its line.
+  if ((!e1 && !alongPiece(m1, c.p, reachMm)) || (!e2 && !alongPiece(m2, c.p, reachMm))) return { error: "Šipke se ne dodiruju." };
   return { p: c.p, cos: c.cos, ends: [e1, e2] };
 }
 
@@ -450,7 +466,7 @@ function settleMeetings(members: MemberDraft[], byCode: Map<string, ProfileLite>
     if (g.length < 3) continue;
     const pair = mitrePair(members, g, prefer);
     if (!pair) continue;
-    const frames = pair.map((f) => ({ frame: sectionFrame(members[f.i].a, members[f.i].b), profile: byCode.get(members[f.i].profileCode) }));
+    const frames = pair.map((f) => ({ frame: sectionFrame(members[f.i].a, members[f.i].b, members[f.i].turned), profile: byCode.get(members[f.i].profileCode) }));
     for (const f of g) {
       if (f === pair[0] || f === pair[1]) continue;
       const m = next[f.i];
@@ -486,7 +502,7 @@ function miterPair(members: MemberDraft[], i: number, j: number, byCode: Map<str
 }
 
 /** Points around a section's outline, as offsets from the centreline (corners, or a circle's rim). */
-function sectionPoints(f: SectionFrame, p: Section): Vec3[] {
+export function sectionPoints(f: SectionFrame, p: Section): Vec3[] {
   const big = Math.max(p.widthMm, p.heightMm) / 2;
   const small = Math.min(p.widthMm, p.heightMm) / 2;
   if (isRound(p)) {
@@ -524,8 +540,8 @@ export function makeButt(
   if (!oEnd) return { error: `${o.label || "Ova šipka"} prolazi dalje, pa ona mora da bude ta koja prolazi.` };
   const tProfile = byCode.get(t.profileCode);
   const oProfile = byCode.get(o.profileCode);
-  const tFrame = sectionFrame(t.a, t.b);
-  const oFrame = sectionFrame(o.a, o.b);
+  const tFrame = sectionFrame(t.a, t.b, t.turned);
+  const oFrame = sectionFrame(o.a, o.b, o.turned);
   if (!tProfile || !oProfile || !oFrame || !tFrame) return { error: "Nepoznat profil." };
   const oFar = oEnd === "a" ? o.b : o.a;
   const oOut = unit(sub(c.p, oFar));
@@ -557,4 +573,83 @@ export function makeButt(
     next[tIdx] = { ...t, [tEnd]: tNew, [flagKey(tEnd)]: false, [fitKey(tEnd)]: false };
   }
   return next;
+}
+
+/** Where `endsTo` puts an end that stops in the side of a piece running past: its near face, its centreline, or its far face. */
+export type EndTo = "face" | "centre" | "outer";
+
+/**
+ * Moves every end of the pieces `indices` that stops in the side of another piece running past it
+ * (a T, like a gate's infill bars between its rails) to that piece's near face, its centreline or
+ * its far face. `moved` counts the pieces changed. Mitered ends and corners (where both pieces end)
+ * are left alone and counted in `skipped`; free ends are not counted.
+ */
+export function endsTo(
+  members: MemberDraft[],
+  indices: number[],
+  to: EndTo,
+  byCode: Map<string, ProfileLite>,
+): { members: MemberDraft[]; moved: number; skipped: number } {
+  let next = members;
+  const changed = new Set<number>();
+  let skipped = 0;
+  for (const i of indices) {
+    for (const end of ["a", "b"] as const) {
+      const m = next[i];
+      if (!m) continue;
+      if (m[flagKey(end)]) {
+        skipped++;
+        continue;
+      }
+      // The piece this end runs into: the nearest one it meets in a T; a corner partner only counts as skipped.
+      let host: { j: number; p: Vec3 } | null = null;
+      let corner = false;
+      next.forEach((_, j) => {
+        if (j === i) return;
+        const c = cornerOf(next, i, j, byCode);
+        if ("error" in c || c.ends[0] !== end) return;
+        if (c.ends[1]) {
+          corner = true;
+          return;
+        }
+        if (!host || distance(m[end], c.p) < distance(m[end], host.p)) host = { j, p: c.p };
+      });
+      const h = host as { j: number; p: Vec3 } | null;
+      // An end that also forms a corner (another piece ends there too) belongs to that corner's joint.
+      if (corner) {
+        skipped++;
+        continue;
+      }
+      if (!h) continue;
+      const far = end === "a" ? m.b : m.a;
+      let out: MemberDraft | null = null;
+      if (to === "face") {
+        const r = makeButt(next, i, h.j, h.j, byCode);
+        if (!("error" in r)) out = r[i];
+      } else if (to === "centre") {
+        out = { ...m, [end]: roundV(h.p), [flagKey(end)]: false, [fitKey(end)]: false };
+      } else {
+        const t = next[h.j];
+        const tProfile = byCode.get(t.profileCode);
+        const tFrame = sectionFrame(t.a, t.b, t.turned);
+        const oOut = unit(sub(h.p, far));
+        const side = tProfile && tFrame
+          ? sides(tFrame, tProfile, oOut).reduce<{ n: Vec3; half: number } | null>((best, s) => (!best || dot(s.n, oOut) > dot(best.n, oOut) ? s : best), null)
+          : null;
+        if (side && dot(oOut, side.n) > 0.05) {
+          const s = (side.half - dot(sub(far, h.p), side.n)) / dot(oOut, side.n);
+          out = { ...m, [end]: roundV(add(far, mul(oOut, s))), [flagKey(end)]: false, [fitKey(end)]: false };
+        }
+      }
+      if (!out || distance(out.a, out.b) < 1) {
+        skipped++;
+        continue;
+      }
+      if (distance(out[end], m[end]) < 0.05 && !!out[fitKey(end)] === !!m[fitKey(end)]) continue;
+      if (next === members) next = [...members];
+      next[i] = out;
+      changed.add(i);
+    }
+  }
+  return { members: next, moved: changed.size, skipped };
 }

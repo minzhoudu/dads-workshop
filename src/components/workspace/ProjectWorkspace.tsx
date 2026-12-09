@@ -15,7 +15,8 @@ import { statusLabels } from "@/lib/format";
 import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generators";
 import { generatedItems } from "@/lib/materialize";
 import { computePrice, type SteelPricing } from "@/lib/pricing";
-import type { CatalogItemLite, ItemDraft, MemberDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
+import { followPanels, panelItems } from "@/lib/panels";
+import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
 import { useHistory } from "@/lib/useHistory";
 import { CutList } from "./CutList";
 import { ItemsEditor } from "./ItemsEditor";
@@ -45,8 +46,17 @@ export interface WorkspaceProject {
   extraFee: number;
   notes: string;
   members: MemberDraft[];
+  panels: PanelDraft[];
   items: ItemDraft[];
 }
+
+/** The hand-built drawing: bars and the plates on them, kept together so one undo step covers both. */
+interface Drawing {
+  members: MemberDraft[];
+  panels: PanelDraft[];
+}
+
+const NO_PANELS: PanelDraft[] = [];
 
 type EditableStatus = SavePayload["status"];
 
@@ -58,7 +68,7 @@ type AutosaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; at
 /** State before "Uredi crtež", restored by "Otkaži". */
 interface EditSnapshot {
   generator: string;
-  members: MemberDraft[];
+  drawing: Drawing;
   manualItems: ItemDraft[];
   dirty: boolean;
 }
@@ -79,8 +89,9 @@ export function ProjectWorkspace({
   const [generator, setGenerator] = useState(project.generator);
   const gen = getGenerator(generator);
   const [params, setParams] = useState<Params>(() => (gen ? withDefaults(gen, project.params) : {}));
-  const history = useHistory<MemberDraft[]>(project.members);
-  const customMembers = history.value;
+  const history = useHistory<Drawing>({ members: project.members, panels: project.panels });
+  const customMembers = history.value.members;
+  const customPanels = history.value.panels;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">(() => (recallTab(String(project.id)) as "editor" | "drawing" | "3d" | null) ?? "editor");
@@ -143,7 +154,9 @@ export function ProjectWorkspace({
 
   const { positions, memberPos } = useMemo(() => buildPositions(generated.members, profiles), [generated.members, profiles]);
   const stock = useMemo(() => planStock(positions, settings.kerfMm), [positions, settings.kerfMm]);
-  const allItems = useMemo(() => [...generated.items, ...manualItems], [generated.items, manualItems]);
+  const panels = generator === CUSTOM ? customPanels : NO_PANELS;
+  const plateItems = useMemo(() => panelItems(panels, catalog), [panels, catalog]);
+  const allItems = useMemo(() => [...generated.items, ...plateItems, ...manualItems], [generated.items, plateItems, manualItems]);
   const effective = {
     laborRate: laborRate ?? settings.laborRate,
     overheadPct: overheadPct ?? settings.overheadPct,
@@ -169,6 +182,7 @@ export function ProjectWorkspace({
       generator,
       params,
       members: generator === CUSTOM ? customMembers : [],
+      panels: generator === CUSTOM ? customPanels : [],
       manualItems: manualItems.map(({ catalogCode, name, quantity, unit, unitPrice }) => ({
         catalogCode,
         name,
@@ -182,7 +196,7 @@ export function ProjectWorkspace({
       markupPct,
       extraFee,
     }),
-    [project.id, name, customerName, status, notes, generator, params, customMembers, manualItems, laborHours, laborRate, overheadPct, markupPct, extraFee],
+    [project.id, name, customerName, status, notes, generator, params, customMembers, customPanels, manualItems, laborHours, laborRate, overheadPct, markupPct, extraFee],
   );
   const nameMissing = !name.trim();
 
@@ -296,14 +310,19 @@ export function ProjectWorkspace({
     setDirty(true);
     setSaved(false);
   };
+  /** New bars; plates on them move along with the bar ends they sit at (see followPanels). */
   const setMembers = (members: MemberDraft[], mergeKey?: string) => {
-    history.set(members, mergeKey);
+    history.set({ members, panels: followPanels(customMembers, members, customPanels) }, mergeKey);
+    markDirty();
+  };
+  const setPanels = (next: PanelDraft[], mergeKey?: string) => {
+    history.set({ members: customMembers, panels: next }, mergeKey);
     markDirty();
   };
 
   /** Starts edit mode; it opens the interactive drawing unless `stay` (the 3D view edits too). False when the user declined. */
   async function startEditing(opts: { stay?: boolean } = {}): Promise<boolean> {
-    const snapshot: EditSnapshot = { generator, members: customMembers, manualItems, dirty };
+    const snapshot: EditSnapshot = { generator, drawing: history.value, manualItems, dirty };
     if (generator !== CUSTOM) {
       const ok = await askConfirm({
         title: "Pretvoriti u ručni projekat?",
@@ -312,11 +331,11 @@ export function ProjectWorkspace({
         confirmLabel: "Nastavi",
       });
       if (!ok) return false;
-      history.reset(generated.members);
+      history.reset({ members: generated.members, panels: [] });
       setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
       setGenerator(CUSTOM);
     } else {
-      history.reset(customMembers);
+      history.reset(history.value);
     }
     setEditing(snapshot);
     if (!opts.stay) setSketchTab("editor");
@@ -332,7 +351,7 @@ export function ProjectWorkspace({
   function cancelEditing() {
     if (!editing) return;
     setGenerator(editing.generator);
-    history.reset(editing.members);
+    history.reset(editing.drawing);
     setManualItems(editing.manualItems);
     // Autosave may already have stored the edits, so the restored drawing has to be saved again.
     setDirty(autosave || editing.dirty);
@@ -377,7 +396,7 @@ export function ProjectWorkspace({
   }
 
   function convertToCustom() {
-    history.reset(generated.members);
+    history.reset({ members: generated.members, panels: [] });
     setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
     setGenerator(CUSTOM);
     setDirty(true);
@@ -452,6 +471,7 @@ export function ProjectWorkspace({
             customerName,
             notes,
             members: generated.members,
+            panels,
             profiles,
             memberPos,
             positions,
@@ -576,6 +596,8 @@ export function ProjectWorkspace({
                   onSelect={setSelected}
                   editing={!!editing}
                   onChange={setMembers}
+                  panels={panels}
+                  onPanelsChange={setPanels}
                   onUndo={() => {
                     history.undo();
                     markDirty();
@@ -597,6 +619,7 @@ export function ProjectWorkspace({
               ) : sketchTab === "3d" ? (
                 <Viewer3D
                   members={generated.members}
+                  panels={panels}
                   profiles={profiles}
                   memberPos={memberPos}
                   highlight={highlight}
@@ -630,6 +653,7 @@ export function ProjectWorkspace({
               ) : (
                 <Blueprint
                   members={generated.members}
+                  panels={panels}
                   profiles={profiles}
                   memberPos={memberPos}
                   highlight={highlight}
@@ -674,6 +698,7 @@ export function ProjectWorkspace({
             {shownDetail === "cut" && (
               <CutList
                 positions={positions}
+                panels={panels}
                 stock={stock}
                 highlight={highlight}
                 onHighlight={setHighlight}
@@ -688,7 +713,7 @@ export function ProjectWorkspace({
 
             {shownDetail === "items" && (
               <ItemsEditor
-                generated={generated.items}
+                generated={[...generated.items, ...plateItems]}
                 manual={manualItems}
                 catalog={catalog}
                 onChange={touch(setManualItems)}

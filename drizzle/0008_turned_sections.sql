@@ -1,0 +1,1 @@
+ALTER TABLE "project_members" ADD COLUMN "turned" boolean DEFAULT false NOT NULL;

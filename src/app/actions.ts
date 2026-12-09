@@ -24,6 +24,19 @@ const memberSchema = z.object({
   miterB: z.boolean().optional(),
   fitA: z.boolean().optional(),
   fitB: z.boolean().optional(),
+  turned: z.boolean().optional(),
+});
+
+const panelSchema = z.object({
+  group: z.string().max(120),
+  label: z.string().max(120),
+  material: z.string().min(1).max(60),
+  origin: vec3,
+  u: vec3,
+  v: vec3,
+  side: z.union([z.literal(1), z.literal(0), z.literal(-1)]),
+  place: z.enum(["over+", "over-", "inside0", "inside+", "inside-"]).optional(),
+  inset: z.number().min(-500).max(500).optional(),
 });
 
 const itemSchema = z.object({
@@ -44,6 +57,7 @@ const saveSchema = z.object({
   generator: z.string(),
   params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])),
   members: z.array(memberSchema).max(2000),
+  panels: z.array(panelSchema).max(500),
   manualItems: z.array(itemSchema).max(500),
   laborHours: z.number().min(0),
   laborRate: z.number().min(0).nullable(),
@@ -99,6 +113,7 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
     notes: data.notes,
     generator: data.generator,
     params: data.generator === CUSTOM ? {} : data.params,
+    panels: data.generator === CUSTOM ? data.panels : [],
     laborHours: data.laborHours,
     laborRate: data.laborRate,
     overheadPct: data.overheadPct,

@@ -1,3 +1,4 @@
+import type { PanelDraft } from "@/lib/types";
 import { relations } from "drizzle-orm";
 import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
@@ -154,6 +155,8 @@ export const projects = pgTable(
     /** Key of the parametric generator, or "custom" for hand-built geometry. */
     generator: text("generator").notNull(),
     params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
+    /** Plates on or in the frame (custom projects); see PanelDraft. */
+    panels: jsonb("panels").$type<PanelDraft[]>().notNull().default([]),
     laborHours: num("labor_hours").notNull().default(0),
     /** Per-project overrides; null falls back to settings. */
     laborRate: num("labor_rate"),
@@ -192,6 +195,8 @@ export const projectMembers = pgTable("project_members", {
   miterB: boolean("miter_b").notNull().default(false),
   fitA: boolean("fit_a").notNull().default(false),
   fitB: boolean("fit_b").notNull().default(false),
+  /** The section turned a quarter about the bar's axis (upright instead of flat, or the other way). */
+  turned: boolean("turned").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 

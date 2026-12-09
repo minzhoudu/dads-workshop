@@ -6,10 +6,11 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { EdgesGeometry, type BufferGeometry, type Matrix4, type Mesh, MOUSE, TOUCH, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { number } from "@/lib/format";
-import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { PANEL_COLORS, panelCorners, panelMaterial } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { shareTouchWithPage } from "@/lib/touch";
 import { cutSummary, isSlanted, resolveCuts } from "@/lib/joints";
-import { cutGeometry, memberMatrix, modelBounds, profileGeometry } from "@/lib/viewer3d/profile3d";
+import { cutGeometry, memberMatrix, modelBounds, panelGeometry, profileGeometry } from "@/lib/viewer3d/profile3d";
 import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
@@ -35,8 +36,12 @@ export interface Edit3D {
   onOpenDrawing: () => void;
 }
 
+const NO_PANELS: PanelDraft[] = [];
+
 export interface Viewer3DProps {
   members: MemberDraft[];
+  /** Plates on the frame, drawn see-through so the bars under them show. */
+  panels?: PanelDraft[];
   profiles: ProfileLite[];
   /** Cut-list position of each member, for the highlight shared with the cut list. */
   memberPos: number[];
@@ -66,7 +71,7 @@ const COLORS = { steel: "#9aa6b2", edge: "#1b232b", selected: "#ff8a3d", highlig
 const PALETTE = ["#5fb3f9", "#ffb86b", "#7ddc7d", "#f78fb3", "#c9a0ff", "#ffe066", "#4fd8c8", "#ff8f70", "#a3b8ff", "#d4e157", "#e0a96d", "#9ee6ff"];
 
 type ColorMode = "steel" | "profile" | "group";
-type Tool = "select" | "measure";
+type Tool = "select" | "measure" | "angle";
 
 /** How far a measuring click looks for a corner to snap to, in screen pixels. */
 const SNAP_PX = 14;
@@ -90,7 +95,7 @@ interface Piece {
  * drawing and the tables. Groups can be hidden, the model coloured by group or profile, pulled
  * apart (exploded) and measured.
  */
-export default function Viewer3D({ members, profiles, memberPos, highlight, onHighlight, selected, onSelect, scene, edit }: Viewer3DProps) {
+export default function Viewer3D({ members, panels = NO_PANELS, profiles, memberPos, highlight, onHighlight, selected, onSelect, scene, edit }: Viewer3DProps) {
   // What the user had set up the last time this project's 3D view was open.
   const [recalled] = useState(() => recall3D(scene));
   const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
@@ -123,7 +128,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     members.forEach((m, index) => {
       const shape = shapes.get(m.profileCode);
       if (!shape || !isSlanted(cuts[index])) return;
-      const geometry = cutGeometry(shape.geometry, m.a, m.b, cuts[index]);
+      const geometry = cutGeometry(shape.geometry, m.a, m.b, cuts[index], m.turned);
       out.set(index, { geometry, edges: new EdgesGeometry(geometry, 25) });
     });
     return out;
@@ -138,14 +143,34 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     [mitered],
   );
 
+  const plates = useMemo(
+    () =>
+      panels.map((p) => {
+        const geometry = panelGeometry(p);
+        const c = panelCorners(p);
+        const mid = c.reduce((s, q) => s.add(new Vector3(...q)), new Vector3()).divideScalar(c.length);
+        return { p, geometry, edges: new EdgesGeometry(geometry, 25), kind: panelMaterial(p.material).kind, corners: c, mid };
+      }),
+    [panels],
+  );
+  useEffect(
+    () => () => {
+      for (const s of plates) {
+        s.geometry.dispose();
+        s.edges.dispose();
+      }
+    },
+    [plates],
+  );
+
   const pad = useMemo(() => Math.max(0, ...members.map((m) => byCode.get(m.profileCode)?.widthMm ?? 0)) / 2, [members, byCode]);
   const bounds = useMemo(
     () =>
       modelBounds(
-        members.flatMap((m) => [m.a, m.b]),
+        [...members.flatMap((m) => [m.a, m.b]), ...plates.flatMap((p) => p.corners)],
         pad,
       ),
-    [members, pad],
+    [members, plates, pad],
   );
 
   const pieces = useMemo(() => {
@@ -162,7 +187,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     const out: Piece[] = [];
     members.forEach((m, index) => {
       const shape = mitered.get(index) ?? shapes.get(m.profileCode);
-      const matrix = memberMatrix(m.a, m.b);
+      const matrix = memberMatrix(m.a, m.b, m.turned);
       if (!shape || !matrix) return;
       // Groups move away from the model's centre, and pieces away from their group's centre.
       const g = groupCenters.get(m.group)!;
@@ -233,9 +258,10 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     e.stopPropagation();
     // A drag that orbits the model ends in a click too; only a real click selects.
     if (e.delta > 4) return;
-    if (tool === "measure") {
+    if (tool === "measure" || tool === "angle") {
       const p = snapToCorner(e, box.current);
-      setPoints((prev) => (prev.length >= 2 ? [p] : [...prev, p]));
+      const full = tool === "measure" ? 2 : 3;
+      setPoints((prev) => (prev.length >= full ? [p] : [...prev, p]));
       return;
     }
     const additive = e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey;
@@ -330,7 +356,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
     setTool(t);
     setPoints([]);
     // Distances only mean something on the assembled model.
-    if (t === "measure") setExplode(0);
+    if (t !== "select") setExplode(0);
   }
 
   const toggleGroup = (g: string) =>
@@ -349,7 +375,21 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
   const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 500);
   const visible = pieces.filter((p) => !hidden.has(p.group) && !hiddenSet.has(p.index));
   const hiddenCount = groups.filter(([g]) => hidden.has(g)).length;
-  const measured = points.length === 2 ? points[1].clone().sub(points[0]) : null;
+  const measured = tool === "measure" && points.length === 2 ? points[1].clone().sub(points[0]) : null;
+  // The protractor: the vertex first, then a point on each arm; the angle is the true one in space.
+  const angled =
+    tool === "angle" && points.length === 3 && points[1].distanceTo(points[0]) > 0 && points[2].distanceTo(points[0]) > 0
+      ? (points[1].clone().sub(points[0]).angleTo(points[2].clone().sub(points[0])) * 180) / Math.PI
+      : null;
+  // The label sits inside the angle, on its bisector, so it does not hide the vertex or run off the view.
+  const angleLabelAt = (() => {
+    if (angled === null) return null;
+    const u = points[1].clone().sub(points[0]);
+    const w = points[2].clone().sub(points[0]);
+    const bis = u.clone().normalize().add(w.clone().normalize());
+    const reach = Math.min(size * 0.06, u.length() * 0.6, w.length() * 0.6);
+    return bis.lengthSq() < 1e-6 ? points[0] : points[0].clone().add(bis.normalize().multiplyScalar(reach));
+  })();
 
   return (
     <div className="space-y-2">
@@ -376,6 +416,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
             [
               ["select", "↖ Izbor"],
               ["measure", "📏 Meri"],
+              ["angle", "📐 Ugao"],
             ] as const
           ).map(([t, label]) => (
             <button
@@ -411,7 +452,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
             value={Math.round(explode * 100)}
             onChange={(e) => {
               setExplode(Number(e.target.value) / 100);
-              if (tool === "measure") chooseTool("select");
+              if (tool !== "select") chooseTool("select");
             }}
             className="w-28 accent-spark-500"
           />
@@ -473,6 +514,11 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
           const r = rightDown.current;
           rightDown.current = null;
           if (e.button !== 2 || !r || Math.hypot(e.clientX - r.x, e.clientY - r.y) > 4) return;
+          if (tool === "angle") {
+            // Measuring an angle, a right click gives up the angle begun or clears the one shown.
+            setPoints([]);
+            return;
+          }
           if (r.index !== null && !selSet.has(r.index)) onSelect([r.index]);
           setMenu({ x: e.clientX, y: e.clientY, index: r.index });
         }}
@@ -509,7 +555,7 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
             // Clicking empty space clears the selection, but not at the end of an orbit drag.
             if (tool === "select" && d && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4) onSelect([]);
           }}
-          style={{ cursor: tool === "measure" ? "crosshair" : undefined }}
+          style={{ cursor: tool !== "select" ? "crosshair" : undefined }}
         >
           <hemisphereLight args={["#eef4ff", "#3a3226", 1.1]} />
           <directionalLight position={[1, 2, 1.5]} intensity={1.6} />
@@ -562,12 +608,50 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
             );
           })}
 
+          {plates
+            .filter((pl) => !hidden.has(pl.p.group))
+            .map((pl, k) => {
+              const [min0, max0] = bounds;
+              const centre = new Vector3((min0[0] + max0[0]) / 2, (min0[1] + max0[1]) / 2, (min0[2] + max0[2]) / 2);
+              const d = pl.mid.clone().sub(centre).multiplyScalar(0.5 * explode);
+              return (
+                <group key={`plate${k}`} position={[d.x, d.y, d.z]}>
+                  <mesh geometry={pl.geometry} raycast={() => null} renderOrder={1}>
+                    <meshStandardMaterial
+                      color={PANEL_COLORS[pl.kind].fill}
+                      metalness={pl.kind === "drvo" ? 0 : 0.25}
+                      roughness={0.7}
+                      transparent
+                      opacity={pl.kind === "polikarbonat" ? 0.3 : 0.6}
+                      depthWrite={false}
+                    />
+                  </mesh>
+                  <lineSegments geometry={pl.edges} raycast={() => null}>
+                    <lineBasicMaterial color={PANEL_COLORS[pl.kind].stroke} />
+                  </lineSegments>
+                </group>
+              );
+            })}
+
           {points.map((p, i) => (
             <mesh key={i} position={p} renderOrder={10}>
               <sphereGeometry args={[size * 0.006, 12, 8]} />
               <meshBasicMaterial color={COLORS.measure} depthTest={false} />
             </mesh>
           ))}
+          {tool === "angle" &&
+            points.length > 1 &&
+            points.slice(1).map((p, i) => (
+              <Line key={i} points={[points[0], p]} color={COLORS.measure} lineWidth={2} depthTest={false} renderOrder={10} />
+            ))}
+          {angled !== null && angleLabelAt && (
+            <Html position={angleLabelAt} center zIndexRange={[20, 0]}>
+              <div className="pointer-events-none rounded bg-steel-950/90 px-2 py-1 text-center font-mono text-xs whitespace-nowrap text-amber-200 ring-1 ring-amber-300/40">
+                <div className="text-sm font-semibold">{number(Math.round(angled * 10) / 10, 1)}°</div>
+                <div className="text-[10px] text-steel-300">dopuna {number(Math.round((180 - angled) * 10) / 10, 1)}°</div>
+              </div>
+            </Html>
+          )}
           {measured && (
             <>
               <Line points={[points[0], points[1]]} color={COLORS.measure} lineWidth={2} depthTest={false} renderOrder={10} />
@@ -633,7 +717,17 @@ export default function Viewer3D({ members, profiles, memberPos, highlight, onHi
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.index)} onClose={() => setMenu(null)} />}
 
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-steel-950/80 px-2 py-1 text-[11px] text-steel-300">
-          {tool === "measure" ? (
+          {tool === "angle" ? (
+            points.length === 0 ? (
+              "Klikni teme ugla (gde se šipke sastaju) – lepi se za uglove delova"
+            ) : points.length === 1 ? (
+              "Klikni tačku na prvom kraku · Esc ili desni klik poništava"
+            ) : points.length === 2 ? (
+              "Klikni tačku na drugom kraku · Esc ili desni klik poništava"
+            ) : (
+              "Pravi ugao u prostoru · novi klik počinje novo merenje · Esc ili desni klik briše"
+            )
+          ) : tool === "measure" ? (
             points.length === 0 ? (
               "Klikni prvu tačku – lepi se za uglove delova"
             ) : points.length === 1 ? (

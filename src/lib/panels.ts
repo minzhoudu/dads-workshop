@@ -1,0 +1,451 @@
+import { resolveCuts, sectionFrame, sectionPoints } from "./joints";
+import { project, type P2, type ViewDef } from "./sketch/views";
+import type { CatalogItemLite, MemberDraft, PanelDraft, PanelPlace, ProfileLite, Vec3 } from "./types";
+
+export type { PanelPlace };
+
+/*
+ * Panels: flat plates laid on a frame or into its opening (a trailer floor, a shelf, a gate's
+ * sheet infill). A panel is a rectangle given by a corner and two edges, `origin`, `u` and `v`,
+ * on its reference face; its thickness, set by the material, grows from that face along the
+ * normal n = u × v (`side` 1), away from it (−1), or both ways from the middle (0).
+ */
+
+export type PanelKind = "lim" | "rebrasti" | "trapezni" | "polikarbonat" | "drvo";
+
+export interface PanelMaterial {
+  /** Catalog code: the price list entry the panel is bought as. */
+  code: string;
+  label: string;
+  kind: PanelKind;
+  thicknessMm: number;
+  /** Size of one sheet as bought, long side first; null when sold by the square metre. */
+  sheet: [number, number] | null;
+  kgPerM2: number;
+}
+
+export const PANEL_MATERIALS: PanelMaterial[] = [
+  { code: "LIM_15_1000x2000", label: "Crni lim 1,5 mm", kind: "lim", thicknessMm: 1.5, sheet: [2000, 1000], kgPerM2: 11.8 },
+  { code: "LIM_2_1000x2000", label: "Crni lim 2 mm", kind: "lim", thicknessMm: 2, sheet: [2000, 1000], kgPerM2: 15.7 },
+  { code: "LIM_3_1250x2500", label: "Crni lim 3 mm", kind: "lim", thicknessMm: 3, sheet: [2500, 1250], kgPerM2: 23.6 },
+  { code: "LIM_REBRASTI_4", label: "Rebrasti lim 4/6 mm", kind: "rebrasti", thicknessMm: 4, sheet: [2000, 1000], kgPerM2: 33.8 },
+  { code: "TR_LIM", label: "Trapezni lim 0,5 mm", kind: "trapezni", thicknessMm: 0.5, sheet: null, kgPerM2: 4.5 },
+  { code: "POLIKARBONAT_10", label: "Polikarbonat 10 mm", kind: "polikarbonat", thicknessMm: 10, sheet: [6000, 2100], kgPerM2: 1.7 },
+  { code: "SPER_VODO_15", label: "Vodootporna šperploča 15 mm", kind: "drvo", thicknessMm: 15, sheet: [2500, 1250], kgPerM2: 10 },
+  { code: "OSB_15", label: "OSB ploča 15 mm", kind: "drvo", thicknessMm: 15, sheet: [2500, 1250], kgPerM2: 9.5 },
+];
+
+const FALLBACK: PanelMaterial = { code: "", label: "Ploča", kind: "lim", thicknessMm: 2, sheet: null, kgPerM2: 15.7 };
+
+export function panelMaterial(code: string): PanelMaterial {
+  return PANEL_MATERIALS.find((m) => m.code === code) ?? { ...FALLBACK, code, label: code };
+}
+
+/** Fill and outline colours per kind, for the 2D drawing and the 3D view. */
+export const PANEL_COLORS: Record<PanelKind, { fill: string; stroke: string }> = {
+  lim: { fill: "#94a3b8", stroke: "#cbd5e1" },
+  rebrasti: { fill: "#a1a1aa", stroke: "#d4d4d8" },
+  trapezni: { fill: "#7dd3fc", stroke: "#bae6fd" },
+  polikarbonat: { fill: "#a5f3fc", stroke: "#cffafe" },
+  drvo: { fill: "#c08a55", stroke: "#e7c39b" },
+};
+
+// ---- vectors ----
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
+const unit = (a: Vec3): Vec3 => mul(a, 1 / (len(a) || 1));
+const r1 = (v: number) => Math.round(v * 10) / 10 || 0;
+const roundV = (v: Vec3): Vec3 => [r1(v[0]), r1(v[1]), r1(v[2])];
+
+export const panelNormal = (p: PanelDraft): Vec3 => unit(cross(p.u, p.v));
+
+/** Width and height (the lengths of `u` and `v`), mm, and the area in m². */
+export function panelSize(p: PanelDraft): { w: number; h: number; areaM2: number } {
+  const w = len(p.u);
+  const h = len(p.v);
+  return { w, h, areaM2: (w * h) / 1e6 };
+}
+
+/** The eight corners of the plate: the four of the face nearer −n first, then the four nearer +n. */
+export function panelCorners(p: PanelDraft): Vec3[] {
+  const t = panelMaterial(p.material).thicknessMm;
+  const n = panelNormal(p);
+  const [lo, hi] = p.side === 1 ? [0, t] : p.side === -1 ? [-t, 0] : [-t / 2, t / 2];
+  const face = [p.origin, add(p.origin, p.u), add(add(p.origin, p.u), p.v), add(p.origin, p.v)];
+  return [...face.map((c) => add(c, mul(n, lo))), ...face.map((c) => add(c, mul(n, hi)))];
+}
+
+// ---- filling a frame ----
+
+export interface FillPlan {
+  /** The panel's normal; "+" places go to this side. */
+  n: Vec3;
+  build: (place: PanelPlace, material: string, inset: number) => PanelDraft | { error: string };
+}
+
+/** A direction as a word, for the options in the fill dialog: gore, dole, napred, nazad, desno, levo. */
+export function sideWord(n: Vec3): string {
+  const k = [0, 1, 2].reduce((best, i) => (Math.abs(n[i]) > Math.abs(n[best]) ? i : best), 0);
+  const pos = n[k] > 0;
+  return k === 1 ? (pos ? "gore" : "dole") : k === 2 ? (pos ? "napred" : "nazad") : pos ? "desno" : "levo";
+}
+
+/**
+ * Works out the plane and the extent of the bars `indices` (which should lie in one plane, like the
+ * four sides of a frame) and returns a builder for a panel over or inside them. `at` is a point in
+ * the opening to fill (a click, or an existing panel's middle); without it the opening is taken
+ * around the middle of the bars that bound it.
+ */
+export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite>, indices: number[], at?: Vec3): FillPlan | { error: string } {
+  const cuts = resolveCuts(members, byCode);
+  const bars = indices.flatMap((i) => {
+    const m = members[i];
+    const p = m && byCode.get(m.profileCode);
+    const f = m && sectionFrame(m.a, m.b, m.turned);
+    return p && f ? [{ i, m, p, f }] : [];
+  });
+  if (bars.length < 2) return { error: "Izaberi bar dve šipke koje okružuju polje (npr. sve četiri strane rama)." };
+
+  // The plane: the two most different directions among the bars; for parallel bars, the direction across them.
+  let n: Vec3 | null = null;
+  let best = 0.15;
+  for (let x = 0; x < bars.length; x++) {
+    for (let y = x + 1; y < bars.length; y++) {
+      const c = cross(bars[x].f.dir, bars[y].f.dir);
+      if (len(c) > best) {
+        best = len(c);
+        n = unit(c);
+      }
+    }
+  }
+  if (!n) {
+    const d = bars[0].f.dir;
+    const mid = (m: MemberDraft) => mul(add(m.a, m.b), 0.5);
+    let far: Vec3 | null = null;
+    for (const b of bars.slice(1)) {
+      const w = sub(mid(b.m), mid(bars[0].m));
+      const across = sub(w, mul(d, dot(w, d)));
+      if (len(across) > (far ? len(far) : 1)) far = across;
+    }
+    if (!far) return { error: "Izabrane šipke leže jedna na drugoj, pa ne okružuju nikakvo polje." };
+    n = unit(cross(d, far));
+  }
+  // Up for a lying panel; otherwise the positive direction of the axis it faces.
+  const k = [0, 1, 2].reduce((b, i) => (Math.abs(n![i]) > Math.abs(n![b]) ? i : b), 0);
+  if (n[k] < 0) n = mul(n, -1);
+  const normal = n;
+
+  // In-plane axes: along the longest bar, and across it.
+  const longest = bars.reduce((a, b) => (b.f.length > a.f.length ? b : a));
+  const e1 = unit(sub(longest.f.dir, mul(normal, dot(longest.f.dir, normal))));
+  const e2 = cross(normal, e1);
+
+  // Each bar's corners, cut ends included, in (e1, e2, n) coordinates.
+  const boxes = bars.map((b) => {
+    const pts: Vec3[] = [];
+    const cut = cuts[b.i];
+    for (const s of sectionPoints(b.f, b.p)) {
+      pts.push(add(add(b.m.a, s), mul(b.f.dir, -dot(cut.a.k, s))));
+      pts.push(add(add(b.m.b, s), mul(b.f.dir, dot(cut.b.k, s))));
+    }
+    const q = pts.map((p) => [dot(p, e1), dot(p, e2), dot(p, normal)] as const);
+    const mid = mul(add(b.m.a, b.m.b), 0.5);
+    return {
+      lo: [Math.min(...q.map((x) => x[0])), Math.min(...q.map((x) => x[1])), Math.min(...q.map((x) => x[2]))],
+      hi: [Math.max(...q.map((x) => x[0])), Math.max(...q.map((x) => x[1])), Math.max(...q.map((x) => x[2]))],
+      c: [dot(mid, e1), dot(mid, e2), dot(mid, normal)],
+      /** Runs along e1 (so it bounds the field in e2), or along e2. */
+      alongE1: Math.abs(dot(b.f.dir, e1)) >= Math.abs(dot(b.f.dir, e2)),
+      size: Math.max(b.p.widthMm, b.p.heightMm),
+    };
+  });
+  const lo = [0, 1, 2].map((a) => Math.min(...boxes.map((b) => b.lo[a])));
+  const hi = [0, 1, 2].map((a) => Math.max(...boxes.map((b) => b.hi[a])));
+  const centres = boxes.map((b) => b.c[2]);
+  const spread = Math.max(...centres) - Math.min(...centres);
+  if (spread > Math.max(...boxes.map((b) => b.size)) + 1) {
+    return { error: "Izabrane šipke nisu u istoj ravni (npr. uz ram je izabrana i noga). Izaberi samo šipke koje okružuju polje." };
+  }
+
+  // The opening: between the inner faces of the bars on either side of the middle; an open side
+  // (no bar there) goes to the outer edge.
+  const boundingOf = (axis: 0 | 1) => boxes.filter((b) => (axis === 0 ? !b.alongE1 : b.alongE1));
+  // The middle of the opening on each axis: the given point, else halfway between the bars across
+  // that axis (for a gate with a middle rail, between the two rails picked), else the middle of all.
+  const mid = ([0, 1] as const).map((axis) => {
+    if (at) return dot(at, axis === 0 ? e1 : e2);
+    const across = boundingOf(axis);
+    return across.length ? across.reduce((s, b) => s + b.c[axis], 0) / across.length : (lo[axis] + hi[axis]) / 2;
+  });
+  const inner = (axis: 0 | 1): [number, number] => {
+    const bounding = boundingOf(axis);
+    const before = bounding.filter((b) => b.c[axis] < mid[axis]).map((b) => b.hi[axis]);
+    const after = bounding.filter((b) => b.c[axis] > mid[axis]).map((b) => b.lo[axis]);
+    return [before.length ? Math.max(...before) : lo[axis], after.length ? Math.min(...after) : hi[axis]];
+  };
+  const middle = centres.reduce((s, c) => s + c, 0) / centres.length;
+  // A bar running across the middle of the field splits it into two openings.
+  const splitter = ([0, 1] as const).some((axis) => boundingOf(axis).some((b) => b.lo[axis] < mid[axis] && mid[axis] < b.hi[axis]));
+
+  return {
+    n: normal,
+    build(place, material, inset) {
+      const over = place.startsWith("over");
+      if (!over && splitter) {
+        return { error: "Preko sredine polja ide šipka, pa tu ima više otvora. Ispuni svaki otvor posebno: desni klik u otvor → „Ispuni polje ovde…“." };
+      }
+      const [a0, a1] = over ? [lo[0], hi[0]] : inner(0);
+      const [b0, b1] = over ? [lo[1], hi[1]] : inner(1);
+      const x0 = a0 + inset;
+      const x1 = a1 - inset;
+      const y0 = b0 + inset;
+      const y1 = b1 - inset;
+      if (x1 - x0 < 5 || y1 - y0 < 5) {
+        return { error: over ? "Polje je premalo za ploču." : "Između izabranih šipki nema otvora. Izaberi šipke sa svih strana polja ili stavi ploču preko rama." };
+      }
+      const level = place === "over+" || place === "inside+" ? hi[2] : place === "over-" || place === "inside-" ? lo[2] : middle;
+      // Over: the plate starts at the bars' face and grows outward. Inside: it lies flush with that face.
+      const side: PanelDraft["side"] = place === "over+" || place === "inside-" ? 1 : place === "over-" || place === "inside+" ? -1 : 0;
+      const origin = add(add(mul(e1, x0), mul(e2, y0)), mul(normal, level));
+      return {
+        group: members[indices[0]]?.group ?? "Ploče",
+        label: "",
+        material,
+        origin: roundV(origin),
+        u: roundV(mul(e1, x1 - x0)),
+        v: roundV(mul(e2, y1 - y0)),
+        side,
+        place,
+        inset,
+      };
+    },
+  };
+}
+
+// ---- following the frame ----
+
+/** A panel corner moves with the nearest bar end within this distance, mm. */
+const FOLLOW_REACH = 200;
+
+/**
+ * Keeps panels on their frame when bars move or stretch: each corner of a panel moves the way the
+ * bar end nearest to it moved. Only when the bars kept their order (pieces were changed or added);
+ * after a delete the panels stay where they are.
+ */
+export function followPanels(before: MemberDraft[], after: MemberDraft[], panels: PanelDraft[]): PanelDraft[] {
+  if (!panels.length || after.length < before.length || before === after) return panels;
+  const ends = before.flatMap((m, i) => [
+    { p: m.a, d: sub(after[i].a, m.a) },
+    { p: m.b, d: sub(after[i].b, m.b) },
+  ]);
+  if (ends.every((e) => len(e.d) < 0.01)) return panels;
+  const shift = (c: Vec3): Vec3 => {
+    let bestD = FOLLOW_REACH;
+    let move: Vec3 = [0, 0, 0];
+    for (const e of ends) {
+      const dist = len(sub(e.p, c));
+      if (dist < bestD) {
+        bestD = dist;
+        move = e.d;
+      }
+    }
+    return add(c, move);
+  };
+  let changed = false;
+  const out = panels.map((p) => {
+    const c0 = shift(p.origin);
+    const c1 = shift(add(p.origin, p.u));
+    const c3 = shift(add(p.origin, p.v));
+    const next = { ...p, origin: roundV(c0), u: roundV(sub(c1, c0)), v: roundV(sub(c3, c0)) };
+    if (len(sub(next.origin, p.origin)) + len(sub(next.u, p.u)) + len(sub(next.v, p.v)) < 0.05) return p;
+    changed = true;
+    return next;
+  });
+  return changed ? out : panels;
+}
+
+/** The middle of the panel's reference face. */
+export const panelCentre = (p: PanelDraft): Vec3 => add(p.origin, mul(add(p.u, p.v), 0.5));
+
+/** How a panel was placed; panels from before this was stored get the likeliest choice for their side. */
+export function placeOf(p: PanelDraft): PanelPlace {
+  return p.place ?? (p.side === 1 ? "over+" : p.side === -1 ? "over-" : "inside0");
+}
+
+/**
+ * The bars a panel was laid on or into: bars lying in its plane (within their own thickness and the
+ * plate's) whose centrelines reach the panel's area, give or take half a bar's width and the inset.
+ */
+export function barsOf(members: MemberDraft[], byCode: Map<string, ProfileLite>, p: PanelDraft): number[] {
+  const n = panelNormal(p);
+  const e1 = unit(p.u);
+  const e2 = unit(p.v);
+  const w = len(p.u);
+  const h = len(p.v);
+  const level = dot(p.origin, n);
+  const t = panelMaterial(p.material).thicknessMm;
+  const out: number[] = [];
+  members.forEach((m, i) => {
+    const prof = byCode.get(m.profileCode);
+    const f = sectionFrame(m.a, m.b, m.turned);
+    if (!prof || !f || Math.abs(dot(f.dir, n)) > 0.2) return;
+    const size = Math.max(prof.widthMm, prof.heightMm);
+    const centre = mul(add(m.a, m.b), 0.5);
+    if (Math.abs(dot(centre, n) - level) > size / 2 + t + 2) return;
+    // A frame bar's centreline lies at most half its width plus the inset outside the panel.
+    const margin = size / 2 + Math.abs(p.inset ?? 0) + 3;
+    const q = [m.a, m.b].map((e) => {
+      const r = sub(e, p.origin);
+      return [dot(r, e1), dot(r, e2)];
+    });
+    const [x0, x1] = [Math.min(q[0][0], q[1][0]), Math.max(q[0][0], q[1][0])];
+    const [y0, y1] = [Math.min(q[0][1], q[1][1]), Math.max(q[0][1], q[1][1])];
+    if (x1 < -margin || x0 > w + margin || y1 < -margin || y0 > h + margin) return;
+    out.push(i);
+  });
+  return out;
+}
+
+// ---- buying ----
+
+/** How many sheets of size `sheet` the pieces need: big pieces are split into sheet-sized parts, then parts are packed in rows. */
+export function sheetsNeeded(pieces: [number, number][], sheet: [number, number]): number {
+  const [SW, SH] = sheet;
+  const parts: [number, number][] = [];
+  for (const [w0, h0] of pieces) {
+    // The way round that needs fewer parts.
+    const count = (w: number, h: number) => Math.ceil(w / SW - 1e-6) * Math.ceil(h / SH - 1e-6);
+    const [w, h] = count(w0, h0) <= count(h0, w0) ? [w0, h0] : [h0, w0];
+    const nx = Math.ceil(w / SW - 1e-6);
+    const ny = Math.ceil(h / SH - 1e-6);
+    for (let x = 0; x < nx; x++) {
+      for (let y = 0; y < ny; y++) parts.push([Math.min(SW, w - x * SW), Math.min(SH, h - y * SH)]);
+    }
+  }
+  // Rows across the sheet's long side, tallest parts first; each part lies the way it fits flatter.
+  const oriented = parts
+    .map(([w, h]): [number, number] => (h > w && h <= SW && w <= SH ? [h, w] : [w, h]))
+    .sort((p, q) => q[1] - p[1] || q[0] - p[0]);
+  const sheets: { rows: { used: number; h: number }[]; height: number }[] = [];
+  for (const [w, h] of oriented) {
+    let placed = false;
+    for (const s of sheets) {
+      const row = s.rows.find((r) => r.h >= h && SW - r.used >= w);
+      if (row) {
+        row.used += w;
+        placed = true;
+        break;
+      }
+      if (SH - s.height >= h) {
+        s.rows.push({ used: w, h });
+        s.height += h;
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) sheets.push({ rows: [{ used: w, h }], height: h });
+  }
+  return sheets.length;
+}
+
+/** What to buy for the panels: whole sheets, or square metres (rounded up to 0.1) for material sold by area. */
+export function panelPurchases(panels: PanelDraft[]): { catalogCode: string; quantity: number }[] {
+  const byMaterial = new Map<string, PanelDraft[]>();
+  for (const p of panels) byMaterial.set(p.material, [...(byMaterial.get(p.material) ?? []), p]);
+  return [...byMaterial].map(([code, list]) => {
+    const mat = panelMaterial(code);
+    const sizes = list.map((p) => panelSize(p));
+    const quantity = mat.sheet
+      ? sheetsNeeded(
+          sizes.map((s) => [s.w, s.h]),
+          mat.sheet,
+        )
+      : Math.ceil(sizes.reduce((s, z) => s + z.areaM2, 0) * 10 - 1e-9) / 10;
+    return { catalogCode: code, quantity };
+  });
+}
+
+/** Panel purchases as price list lines (generated, so they are recomputed and never saved as manual items). */
+export function panelItems(panels: PanelDraft[], catalog: CatalogItemLite[]) {
+  const byCode = new Map(catalog.map((c) => [c.code, c]));
+  return panelPurchases(panels).flatMap(({ catalogCode, quantity }) => {
+    const c = byCode.get(catalogCode);
+    if (!c) return [];
+    // Sold by area in the price list even though a sheet size is known: buy the area.
+    const qty = c.unit === "m²" ? Math.ceil(panels.filter((p) => p.material === catalogCode).reduce((s, p) => s + panelSize(p).areaM2, 0) * 10 - 1e-9) / 10 : quantity;
+    return [{ catalogCode: c.code, name: `${c.name} (ploče)`, quantity: qty, unit: c.unit, unitPrice: c.unitPrice, generated: true }];
+  });
+}
+
+/** One line of the panel cut list: equal plates of one material. */
+export interface PanelRow {
+  material: string;
+  label: string;
+  names: string[];
+  w: number;
+  h: number;
+  count: number;
+  areaM2: number;
+  kg: number;
+  /** Panel indices in this row. */
+  indices: number[];
+}
+
+/** Panels grouped into cut sizes (the larger side first), for the cut list and the shop sheet. */
+export function panelRows(panels: PanelDraft[]): PanelRow[] {
+  const rows = new Map<string, PanelRow>();
+  panels.forEach((p, i) => {
+    const s = panelSize(p);
+    const [w, h] = [Math.round(Math.max(s.w, s.h)), Math.round(Math.min(s.w, s.h))];
+    const key = `${p.material}|${w}|${h}`;
+    const mat = panelMaterial(p.material);
+    const row = rows.get(key) ?? { material: p.material, label: mat.label, names: [], w, h, count: 0, areaM2: 0, kg: 0, indices: [] };
+    row.count += 1;
+    row.areaM2 += s.areaM2;
+    row.kg += s.areaM2 * mat.kgPerM2;
+    row.indices.push(i);
+    if (p.label && !row.names.includes(p.label)) row.names.push(p.label);
+    rows.set(key, row);
+  });
+  return [...rows.values()].sort((a, b) => a.label.localeCompare(b.label) || b.w * b.h - a.w * a.h);
+}
+
+/** A name for a new panel: "Ploča N", one past the highest such number in use. */
+export function nextPanelLabel(panels: PanelDraft[]): string {
+  let n = 0;
+  for (const p of panels) {
+    const m = /^Ploča (\d+)$/.exec(p.label);
+    if (m) n = Math.max(n, Number(m[1]));
+  }
+  return `Ploča ${n + 1}`;
+}
+
+// ---- 2D ----
+
+/** The panel's outline in a view: the convex hull of its eight corners projected into the view. */
+export function panelPolygon(view: ViewDef, p: PanelDraft): P2[] {
+  const pts = panelCorners(p)
+    .map((c) => project(view, c))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const turn = (o: P2, a: P2, b: P2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: P2[]) => {
+    const h: P2[] = [];
+    for (const q of list) {
+      while (h.length >= 2 && turn(h[h.length - 2], h[h.length - 1], q) <= 1e-9) h.pop();
+      h.push(q);
+    }
+    h.pop();
+    return h;
+  };
+  return [...half(pts), ...half([...pts].reverse())];
+}
+
+/** Depth of the panel's middle in a view, for drawing order (nearer pieces drawn later). */
+export function panelDepth(view: ViewDef, p: PanelDraft): number {
+  const c = add(p.origin, mul(add(p.u, p.v), 0.5));
+  return c[view.depth];
+}

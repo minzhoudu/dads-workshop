@@ -4,7 +4,8 @@ import { resolveCuts, type MemberCut } from "@/lib/joints";
 import { placeBalloons } from "@/lib/sketch/balloons";
 import { outline } from "@/lib/sketch/ops";
 import { VIEWS, type Axis, type ViewDef } from "@/lib/sketch/views";
-import type { MemberDraft, ProfileLite } from "@/lib/types";
+import { panelDepth, panelPolygon } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { DimH, DimV, PAPER_DIMS, SCREEN_DIMS, type DimColors } from "./dims";
 
 const MIN_VIEW_EXTENT = 150;
@@ -12,6 +13,8 @@ const MAX_CHAIN = 14;
 
 interface Props {
   members: MemberDraft[];
+  /** Plates on the frame, drawn under the bars with a dashed outline. */
+  panels?: PanelDraft[];
   profiles: ProfileLite[];
   memberPos: number[];
   highlight?: number | null;
@@ -26,6 +29,8 @@ interface Palette {
   captionNote: string;
   fill: string;
   stroke: string;
+  plateFill: string;
+  plateStroke: string;
   balloonFill: string;
   balloonStroke: string;
   balloonText: string;
@@ -39,6 +44,8 @@ const SCREEN: Palette = {
   captionNote: "text-sky-100/50",
   fill: "rgba(186,230,253,0.10)",
   stroke: "#e0f2fe",
+  plateFill: "rgba(148,163,184,0.16)",
+  plateStroke: "rgba(224,242,254,0.7)",
   balloonFill: "#0c3a66",
   balloonStroke: "#e0f2fe",
   balloonText: "#f0f9ff",
@@ -52,6 +59,8 @@ const PAPER: Palette = {
   captionNote: "text-gray-500",
   fill: "#e5e7eb",
   stroke: "#111827",
+  plateFill: "#f3f4f6",
+  plateStroke: "#6b7280",
   balloonFill: "#ffffff",
   balloonStroke: "#111827",
   balloonText: "#111827",
@@ -59,7 +68,7 @@ const PAPER: Palette = {
   maxHeight: 330,
 };
 
-export function Blueprint({ members, profiles, memberPos, highlight, onHighlight, paper }: Props) {
+export function Blueprint({ members, panels = [], profiles, memberPos, highlight, onHighlight, paper }: Props) {
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   const cuts = resolveCuts(members, byCode);
   const drawable = members
@@ -88,6 +97,7 @@ export function Blueprint({ members, profiles, memberPos, highlight, onHighlight
           <BlueprintView
             view={view}
             drawable={drawable}
+            panels={panels}
             highlight={highlight ?? null}
             onHighlight={onHighlight}
             palette={paper ? PAPER : SCREEN}
@@ -122,12 +132,14 @@ interface Shape {
 function BlueprintView({
   view,
   drawable,
+  panels,
   highlight,
   onHighlight,
   palette: pal,
 }: {
   view: ViewDef;
   drawable: Drawable[];
+  panels: PanelDraft[];
   highlight: number | null;
   onHighlight?: (pos: number | null) => void;
   palette: Palette;
@@ -137,14 +149,14 @@ function BlueprintView({
   const shapes: Shape[] = drawable.map(({ m, pos, profile, cut }) => {
     const t = faceSize(profile);
     const round = profile.kind === "round_tube" || profile.kind === "round_bar";
+    const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
     const a = project(m.a);
     const b = project(m.b);
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const len2d = Math.hypot(dx, dy);
     const center: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
-    if (len2d < 0.5) {
+    if (len2d < 0.5 && round) {
       const h = t / 2;
       return {
         pos,
@@ -163,13 +175,16 @@ function BlueprintView({
         ],
       };
     }
-    const dir = Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
+    const dir = len2d < 0.5 ? "o" : Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
     return { pos, depth, round: false, a, b, center, len2d, dir, points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
-  const xs = shapes.flatMap((s) => s.points.map((p) => p[0]));
-  const ys = shapes.flatMap((s) => s.points.map((p) => p[1]));
+  const plates = panels
+    .map((p) => ({ depth: panelDepth(view, p), points: panelPolygon(view, p) }))
+    .sort((p, q) => p.depth - q.depth);
+  const xs = [...shapes, ...plates].flatMap((s) => s.points.map((p) => p[0]));
+  const ys = [...shapes, ...plates].flatMap((s) => s.points.map((p) => p[1]));
   const minX = Math.min(...xs);
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
@@ -199,6 +214,17 @@ function BlueprintView({
       </figcaption>
       <svg viewBox={vb.join(" ")} className="block h-auto w-full" style={{ maxHeight: pal.maxHeight }}>
         <g>
+          {plates.map((p, i) => (
+            <polygon
+              key={`plate${i}`}
+              points={p.points.map((q) => q.join(",")).join(" ")}
+              fill={pal.plateFill}
+              stroke={pal.plateStroke}
+              strokeWidth={1}
+              strokeDasharray="6 3"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
           {shapes.map((s, i) => {
             const active = highlight === s.pos;
             const common = {

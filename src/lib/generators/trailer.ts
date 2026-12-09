@@ -14,6 +14,7 @@ import {
   posts,
   str,
   surfaceArea,
+  upright,
   wantsMiter,
 } from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
@@ -59,27 +60,41 @@ export const trailerGenerator: Generator = {
     const notes: string[] = [];
     const rimCorners: [number, number][] = [];
 
-    // x = length (front at x = L), y = up, z = width.
+    // x = length (front at x = L), y = up, z = width. The rails stand upright and stop against the
+    // front crossmember, which is of the same profile and runs the full width, so the drawbar has
+    // one flat face to be welded to.
     const yf = fh / 2;
     members.push(
-      bar("Ram", "Uzdužni nosač", frameCode, [0, yf, f / 2], [L, yf, f / 2]),
-      bar("Ram", "Uzdužni nosač", frameCode, [0, yf, W - f / 2], [L, yf, W - f / 2]),
+      upright(bar("Ram", "Uzdužni nosač", frameCode, [0, yf, f / 2], [L - f, yf, f / 2])),
+      upright(bar("Ram", "Uzdužni nosač", frameCode, [0, yf, W - f / 2], [L - f, yf, W - f / 2])),
+      upright(bar("Ram", "Prednji poprečni nosač", frameCode, [L - f / 2, yf, 0], [L - f / 2, yf, W])),
     );
 
+    // The lighter crossmembers sit between the rails, flush with their top (the floor lies on both).
     const yc = fh - c / 2;
-    const crossXs = posts(c / 2, L - c / 2, num(params, "crossMaxSpacing"));
+    const crossXs = posts(c / 2, L - f / 2, num(params, "crossMaxSpacing")).slice(0, -1);
     crossXs.forEach((x, i) => {
-      const label = i === 0 ? "Zadnji poprečni" : i === crossXs.length - 1 ? "Prednji poprečni" : "Poprečni nosač";
-      members.push(bar("Ram", label, crossCode, [x, yc, f], [x, yc, W - f]));
+      members.push(bar("Ram", i === 0 ? "Zadnji poprečni" : "Poprečni nosač", crossCode, [x, yc, f], [x, yc, W - f]));
     });
-    notes.push(`Poprečnih nosača: ${crossXs.length}, razmak osa ${fmtMm(crossXs[1] - crossXs[0])}.`);
+    notes.push(`Poprečnih nosača: ${crossXs.length + 1}, razmak osa ${fmtMm((crossXs[1] ?? L - f / 2) - crossXs[0])}.`);
 
-    const ydb = dbh / 2;
+    // The V drawbar: both arms flush with the top of the frame (a taller profile hangs below it),
+    // cut at a slant to lie flat against the front crossmember with their outer sides in line with
+    // the frame's sides, and mitered to each other at the hitch.
+    const ydb = fh - dbh / 2;
+    const dbw = faceSize(ctx.profile(dbCode));
     const hitch: [number, number, number] = [L + D, ydb, W / 2];
+    let zArm = dbw / 2;
+    for (let k = 0; k < 5; k++) {
+      const cos = D / Math.hypot(D, W / 2 - zArm);
+      zArm = dbw / 2 / cos;
+    }
+    const k0 = members.length;
     members.push(
-      bar("Rudo", "Krak ruda (levi)", dbCode, [L, ydb, f / 2], hitch),
-      bar("Rudo", "Krak ruda (desni)", dbCode, [L, ydb, W - f / 2], hitch),
+      { ...upright(bar("Rudo", "Krak ruda (levi)", dbCode, [L, ydb, zArm], hitch)), fitA: true },
+      { ...upright(bar("Rudo", "Krak ruda (desni)", dbCode, [L, ydb, W - zArm], hitch)), fitA: true },
     );
+    members = miterCorners(members, [[k0, k0 + 1]], ctx);
 
     if (SH > 0) {
       const y0 = fh;

@@ -3,6 +3,8 @@
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { money, number, plural } from "@/lib/format";
+import { panelMaterial, panelPurchases, panelRows } from "@/lib/panels";
+import type { PanelDraft } from "@/lib/types";
 
 /** The end cuts of a position, e.g. "gerung 45° / 45° · unutra 920" or "kosi rez 45° / ravno · unutra 659". */
 function cutLabel(p: Position): string {
@@ -17,6 +19,7 @@ function cutLabel(p: Position): string {
  */
 export function CutList({
   positions,
+  panels,
   stock,
   highlight,
   onHighlight,
@@ -28,6 +31,8 @@ export function CutList({
   onDelete,
 }: {
   positions: Position[];
+  /** Plates on the frame, listed after the bars with the sheets to buy. */
+  panels: PanelDraft[];
   stock: StockPlan[];
   highlight: number | null;
   onHighlight: (pos: number | null) => void;
@@ -39,7 +44,7 @@ export function CutList({
   canDelete: boolean;
   onDelete: () => void;
 }) {
-  if (!positions.length) return null;
+  if (!positions.length && !panels.length) return null;
   const totalPieces = positions.reduce((s, p) => s + p.quantity, 0);
   const totalKg = positions.reduce((s, p) => s + p.weightKg, 0);
   const selSet = new Set(selected);
@@ -145,6 +150,8 @@ export function CutList({
         </table>
       </div>
 
+      {panels.length > 0 && <PanelCutList panels={panels} />}
+
       <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Nabavka šipki i plan sečenja</h3>
       <div className="space-y-4">
         {stock.map((s) => {
@@ -199,5 +206,61 @@ export function CutList({
         })}
       </div>
     </section>
+  );
+}
+
+/** Plates cut from sheets: equal plates in one row, then how many sheets of each material to buy. */
+function PanelCutList({ panels }: { panels: PanelDraft[] }) {
+  const rows = panelRows(panels);
+  const buy = panelPurchases(panels);
+  return (
+    <>
+      <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Ploče (lim, drvo, polikarbonat)</h3>
+      <div className="overflow-x-auto">
+        <table className="table-base">
+          <thead>
+            <tr>
+              <th>Ploča</th>
+              <th className="max-sm:hidden">Materijal</th>
+              <th className="text-right">Mera</th>
+              <th className="text-right">Kom</th>
+              <th className="text-right max-sm:hidden">Površina</th>
+              <th className="text-right max-sm:hidden">Masa</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, k) => (
+              <tr key={k}>
+                <td className="text-steel-200">
+                  {r.names.join(", ") || "Ploča"}
+                  <div className="text-xs text-steel-400 sm:hidden">{r.label}</div>
+                </td>
+                <td className="text-steel-300 max-sm:hidden">{r.label}</td>
+                <td className="text-right font-mono font-semibold whitespace-nowrap tabular-nums">
+                  {number(r.w)} × {number(r.h)} mm
+                </td>
+                <td className="text-right tabular-nums">{r.count}</td>
+                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(r.areaM2, 2)} m²</td>
+                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(r.kg, 1)} kg</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className="mt-2 space-y-0.5 text-sm text-steel-300">
+        {buy.map((b) => {
+          const m = panelMaterial(b.catalogCode);
+          return (
+            <li key={b.catalogCode}>
+              {m.label}:{" "}
+              <b className="text-spark-300">
+                {m.sheet ? `${b.quantity} ${plural(b.quantity, "tabla", "table", "tabli")}` : `${number(b.quantity, 1)} m²`}
+              </b>
+              {m.sheet && ` × ${number(m.sheet[0])}×${number(m.sheet[1])} mm`}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

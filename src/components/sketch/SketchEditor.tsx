@@ -12,14 +12,14 @@ import {
 } from "react";
 import { DimH, DimV } from "@/components/blueprint/dims";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
-import { distance, faceSize } from "@/lib/geometry";
-import { resolveCuts } from "@/lib/joints";
+import { distance } from "@/lib/geometry";
+import { endsTo, resolveCuts, type EndTo } from "@/lib/joints";
 import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { placeBalloons } from "@/lib/sketch/balloons";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { nextBarLabel, numberCopies } from "@/lib/sketch/labels";
-import { boundsOf, depthRange, mirrorDepth, outline, toDepth, translate } from "@/lib/sketch/ops";
+import { boundsOf, canTurn, depthHalf, depthRange, mirrorDepth, outline, toDepth, translate, viewHalf } from "@/lib/sketch/ops";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
   centerShift,
@@ -56,7 +56,8 @@ import {
   type ViewDef,
   type ViewKey,
 } from "@/lib/sketch/views";
-import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { barsOf, nextPanelLabel, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPolygon, placeOf, planFill, type FillPlan } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
@@ -65,6 +66,8 @@ import { GroupDialog } from "./GroupDialog";
 import { ResizePopup, stretchPlan, type ResizePlan, type StretchSide } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
 import { SelectionPanel } from "./SelectionPanel";
+import { FillDialog } from "./FillDialog";
+import { PanelPanel } from "./PanelPanel";
 
 /** Grid and length rounding, in mm. */
 const STEP = 10;
@@ -80,7 +83,7 @@ interface Box {
 
 type Drag =
   /** `tap` is what a touch without movement does: clear the selection, nothing, or select that piece. */
-  | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" | number }
+  | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" | number; panel?: number }
   | { kind: "draw"; startX: number; startY: number; moved: boolean; startP: P2; depth: number }
   | { kind: "end"; startX: number; startY: number; moved: boolean; i: number; end: "a" | "b"; fixed: P2; start: MemberDraft[]; key: string }
   | {
@@ -101,10 +104,10 @@ type Drag =
   /** Pulling one piece with everything beyond it, the pieces across getting longer (tool "Razvuci"). */
   | { kind: "stretch"; startX: number; startY: number; moved: boolean; i: number; startP: P2; start: MemberDraft[]; key: string }
   /** Selection rectangle; `base` is kept when Ctrl/Shift was held, `tap` decides what a plain click does. */
-  | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none" }
+  | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none"; panel?: number }
   | { kind: "pinch"; lastDist: number; lastMid: P2 };
 
-type Tool = "select" | "draw" | "measure" | "stretch";
+type Tool = "select" | "draw" | "measure" | "angle" | "stretch";
 
 /** A depth plane pieces lie in, e.g. the left or right side of a table in the side view. */
 interface Plane {
@@ -131,6 +134,9 @@ export interface SketchEditorProps {
   onSelect: (sel: number[]) => void;
   editing: boolean;
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
+  /** Plates on the frame (see lib/panels), drawn under the bars. */
+  panels: PanelDraft[];
+  onPanelsChange: (panels: PanelDraft[], mergeKey?: string) => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -180,7 +186,7 @@ const ARROWS: Record<string, P2> = {
 };
 
 export function SketchEditor(props: SketchEditorProps) {
-  const { members, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
+  const { members, panels, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   /** How each piece's ends are cut: mitered ends are drawn slanted and lengths are taken at the long edge. */
   const cuts = resolveCuts(members, byCode);
@@ -194,6 +200,8 @@ export function SketchEditor(props: SketchEditorProps) {
   const [coarse, setCoarse] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
   const [measure, setMeasure] = useState<{ a: P2; b: P2 } | null>(null);
+  /** The protractor ("📐 Ugao"): the vertex first, then a point on each arm; `cursor` previews the next point. */
+  const [protractor, setProtractor] = useState<{ pts: P2[]; cursor: P2 | null } | null>(null);
   /** Depth of the working plane; null works across all planes. */
   const [plane, setPlane] = useState<number | null>(null);
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
@@ -211,7 +219,7 @@ export function SketchEditor(props: SketchEditorProps) {
   const [hint, setHint] = useState<Snap | null>(null);
   const [live, setLive] = useState<{ p: P2; text: string } | null>(null);
   const [clipCount, setClipCount] = useState(() => getClipboard().length);
-  const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean; panel: number | null } | null>(null);
   const [addAt, setAddAt] = useState<{ p: P2; depth: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: P2; b: P2; inside: boolean } | null>(null);
   /** A dimension being changed by typing a new size (see ResizePopup). */
@@ -225,6 +233,10 @@ export function SketchEditor(props: SketchEditorProps) {
     plan: ResizePlan;
     allowZero?: boolean;
   } | null>(null);
+  /** The plate clicked last; it counts as selected while no bars are. */
+  const [selPanel, setSelPanel] = useState<number | null>(null);
+  /** The fill dialog, open with the field worked out from these bars. */
+  const [fillFor, setFillFor] = useState<{ plan: FillPlan; count: number; edit?: number } | null>(null);
   /** Space held: dragging with the mouse pans instead of selecting. */
   const [spaceHeld, setSpaceHeld] = useState(false);
 
@@ -290,7 +302,10 @@ export function SketchEditor(props: SketchEditorProps) {
 
   // ---- working plane ----
   const planes = planesOf(view, members, byCode);
-  const planeTol = (m: MemberDraft) => (byCode.get(m.profileCode) ? faceSize(byCode.get(m.profileCode)!) / 2 : 0) + 0.5;
+  const planeTol = (m: MemberDraft) => {
+    const prof = byCode.get(m.profileCode);
+    return (prof ? depthHalf(view, m, prof) : 0) + 0.5;
+  };
   /** Pieces outside the working plane: dimmed, not clickable, not snapped to. */
   const offPlane = new Set<number>();
   if (plane !== null) {
@@ -323,6 +338,7 @@ export function SketchEditor(props: SketchEditorProps) {
     setVb(recallBox(scene, k) ?? fitBox(getView(k), members, byCode));
     setDrawStart(null);
     setMeasure(null);
+    setProtractor(null);
     setPlane(null);
   }
 
@@ -512,16 +528,28 @@ export function SketchEditor(props: SketchEditorProps) {
     if (drag.current?.kind === "draw") cancelDraw();
     drag.current = null;
     pointers.current.clear();
+    if (tool === "angle") {
+      // Measuring an angle, a right click gives up the angle begun or clears the one shown.
+      setProtractor(null);
+      setHint(null);
+      return;
+    }
     const el = (e.target as Element).closest("[data-member]");
     const attr = el?.getAttribute("data-member");
     if (attr != null) {
       const i = Number(attr);
       if (!selSet.has(i)) props.onSelect([i]);
     }
-    setMenu({ x: e.clientX, y: e.clientY, p: toSvg(e.clientX, e.clientY), onMember: attr != null });
+    const panelAttr = attr == null ? (e.target as Element).closest("[data-panel]")?.getAttribute("data-panel") : null;
+    if (panelAttr != null) {
+      props.onSelect([]);
+      setSelPanel(Number(panelAttr));
+    }
+    setMenu({ x: e.clientX, y: e.clientY, p: toSvg(e.clientX, e.clientY), onMember: attr != null, panel: panelAttr != null ? Number(panelAttr) : null });
   }
 
-  function menuItems(m: { p: P2; onMember: boolean }): MenuItem[] {
+  function menuItems(m: { p: P2; onMember: boolean; panel: number | null }): MenuItem[] {
+    if (m.panel !== null && panels[m.panel]) return panelMenu(m.panel);
     // Rendered after the right-click selected the piece, so `sel` already includes it.
     const el = m.onMember;
     const hasSel = el || sel.length > 0;
@@ -551,6 +579,7 @@ export function SketchEditor(props: SketchEditorProps) {
       return [
         { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
         { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+        { label: "Ispuni polje ovde…", title: "Ploča (lim, drvo, polikarbonat) u otvoru oko ove tačke", onClick: () => fillAround(m.p) },
         "separator",
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
         { label: "Uklopi prikaz", onClick: fit },
@@ -568,6 +597,27 @@ export function SketchEditor(props: SketchEditorProps) {
       { label: "Dupliraj", shortcut: "Ctrl+D", onClick: duplicateSelection },
       "separator",
       ...jointItems(),
+      {
+        label: "Okreni profil 90°",
+        disabled: !sel.some((i) => canTurn(byCode.get(members[i].profileCode))),
+        title: "Pravougaona cev se okreće oko svoje ose: uspravna postaje položena i obrnuto",
+        onClick: turnSelection,
+      },
+      {
+        label: n > 1 ? `Krajevi šipki (${n})` : "Krajevi šipke",
+        title: "Za šipke koje krajem ulaze u drugu šipku (stubići između gornje i donje cevi)",
+        items: [
+          { label: "Do ivice šipke", title: "Kraj staje uz bližu stranu šipke u koju ulazi; tačna mera za sečenje", onClick: () => endsOfSelection("face") },
+          { label: "Do sredine šipke", title: "Kraj na osi šipke u koju ulazi (mera od sredine do sredine)", onClick: () => endsOfSelection("centre") },
+          { label: "Kroz, do spoljne ivice", title: "Kraj prolazi kroz šipku do njene dalje strane", onClick: () => endsOfSelection("outer") },
+        ],
+      },
+      {
+        label: "Ispuni polje…",
+        disabled: n < 2,
+        title: n < 2 ? "Izaberi šipke koje okružuju polje (npr. sve četiri strane rama)" : "Ploča (lim, drvo, polikarbonat) preko izabranih šipki ili u otvoru između njih",
+        onClick: () => openFill(sel),
+      },
       {
         label: groupOf ? `Grupa „${groupOf}“` : "Grupa",
         items: [
@@ -605,7 +655,93 @@ export function SketchEditor(props: SketchEditorProps) {
     ];
   }
 
+  // ---- panels ----
+  const activePanel = selPanel !== null && sel.length === 0 && selPanel < panels.length ? selPanel : null;
+
+  /** Opens the fill dialog for the field framed by the bars `indices`, or says why there is none. */
+  function openFill(indices: number[], at?: Vec3) {
+    const plan = planFill(members, byCode, indices, at);
+    if ("error" in plan) void showMessage({ title: "Polje se ne može ispuniti", message: plan.error });
+    else setFillFor({ plan, count: indices.length });
+  }
+
+  /** "Izmeni…": the fill dialog again, for the bars the plate lies on, starting from its settings. */
+  function editPanel(k: number) {
+    const p = panels[k];
+    if (!editing || !p) return;
+    const bars = barsOf(members, byCode, p);
+    const plan = bars.length >= 2 ? planFill(members, byCode, bars, panelCentre(p)) : null;
+    if (!plan || "error" in plan) {
+      void showMessage({
+        title: "Ploča se ne može menjati",
+        message: `Ne nalazim šipke na kojima ploča leži${plan ? ` (${plan.error})` : ""}. Ukloni je i ponovo ispuni polje.`,
+      });
+      return;
+    }
+    setFillFor({ plan, count: bars.length, edit: k });
+  }
+
+  /** The bars nearest a point on each side (left, right, up, down): the frame of the opening it is in. */
+  function fillAround(p: P2) {
+    const r: Rect = { minX: p[0] - 1, maxX: p[0] + 1, minY: p[1] - 1, maxY: p[1] + 1 };
+    const others = placed(members, new Set());
+    const around = [...new Set((["left", "right", "up", "down"] as const).flatMap((d) => nearest(r, others, d)?.neighbor ?? []))];
+    if (around.length < 2) {
+      void showMessage({ title: "Polje se ne može ispuniti", message: "Oko ove tačke nema šipki. Klikni unutar rama, ili izaberi šipke koje okružuju polje pa „Ispuni polje…“." });
+      return;
+    }
+    // The clicked point marks which opening is meant (e.g. below or above a gate's middle rail).
+    const depth = around.reduce((s, i) => s + (members[i].a[view.depth] + members[i].b[view.depth]) / 2, 0) / around.length;
+    openFill(around, pointAt(view, p, depth));
+  }
+
+  function removePanel(k: number) {
+    if (!editing) return;
+    props.onPanelsChange(panels.filter((_, j) => j !== k));
+    setSelPanel(null);
+  }
+
+  function panelMenu(k: number): MenuItem[] {
+    if (!editing) return [{ label: "✎ Uredi crtež", onClick: props.onStartEdit }];
+    const p = panels[k];
+    return [
+      { label: "Izmeni…", onClick: () => editPanel(k) },
+      {
+        label: "Materijal",
+        items: PANEL_MATERIALS.map((mat) => ({
+          label: `${mat.code === p.material ? "✓ " : ""}${mat.label}`,
+          onClick: () => props.onPanelsChange(panels.map((q, j) => (j === k ? { ...q, material: mat.code } : q))),
+        })),
+      },
+      "separator",
+      { label: "Ukloni ploču", shortcut: "Del", danger: true, onClick: () => removePanel(k) },
+    ];
+  }
+
   /** Corner joints between the selected pieces, as a submenu; nothing when no two of them meet. */
+  /** Turns every selected rectangular tube a quarter about its own axis (upright ↔ flat). */
+  function turnSelection() {
+    const set = new Set(sel.filter((i) => canTurn(byCode.get(members[i].profileCode))));
+    if (!editing || !set.size) return;
+    onChange(members.map((m, i) => (set.has(i) ? { ...m, turned: !m.turned } : m)));
+  }
+
+  /** Puts the ends of the selected bars that stop inside another bar on its near face, its centreline or its far face. */
+  function endsOfSelection(to: EndTo) {
+    if (!editing || !sel.length) return;
+    const r = endsTo(members, sel, to, byCode);
+    if (r.moved) onChange(r.members);
+    else
+      void showMessage({
+        title: "Nema šta da se menja",
+        message: r.skipped
+          ? "Izabrane šipke se sastaju u uglovima ili su u gerungu; tu se spoj bira u traci ispod crteža (gerung ili sučeono)."
+          : to === "face"
+            ? "Krajevi izabranih šipki već staju uz ivicu, ili ne ulaze u drugu šipku."
+            : "Krajevi izabranih šipki su već tu, ili ne ulaze u drugu šipku.",
+      });
+  }
+
   function jointItems(): MenuItem[] {
     return jointMenuItems(members, sel, byCode, (r) => {
       if (!("error" in r)) onChange(r);
@@ -754,6 +890,15 @@ export function SketchEditor(props: SketchEditorProps) {
       setHint(t.snap);
       return;
     }
+    if (tool === "angle") {
+      // Each press sets the next point (snapped like the tape); a fourth starts a new angle.
+      const pts = protractor && protractor.pts.length < 3 ? protractor.pts : [];
+      const t = measureTarget(toSvg(e.clientX, e.clientY), pts[0] ?? null, !snapOn || e.shiftKey);
+      setProtractor({ pts: [...pts, t.p], cursor: null });
+      setHint(t.snap);
+      drag.current = null;
+      return;
+    }
     const resizeAttr = (e.target as Element).closest("[data-resize]")?.getAttribute("data-resize");
     if (resizeAttr && editing) {
       drag.current = null;
@@ -810,6 +955,15 @@ export function SketchEditor(props: SketchEditorProps) {
       };
       return;
     }
+    // A plate: a click selects it; a drag from it still draws a selection rectangle or pans.
+    const panelAttr = (e.target as Element).closest("[data-panel]")?.getAttribute("data-panel");
+    const panel = panelAttr != null && !drawing ? Number(panelAttr) : undefined;
+    if (panel !== undefined) {
+      drag.current = mouse
+        ? { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: additive ? sel : [], tap: "none", panel }
+        : { kind: "pan", ...base, startVb: vb, tap: "none", panel };
+      return;
+    }
     // Empty space: the mouse draws a selection rectangle (like selecting files in Windows);
     // a finger pans. While viewing, the browser takes a one-finger drag to scroll the page and
     // cancels this pointer, so only a tap (clear the selection) or two fingers reach the drawing.
@@ -849,6 +1003,11 @@ export function SketchEditor(props: SketchEditorProps) {
         setHint(t.snap);
       } else if (tool === "measure" && !d && e.pointerType === "mouse") {
         setHint(measureTarget(toSvg(e.clientX, e.clientY), null, free).snap);
+      } else if (tool === "angle" && !d && e.pointerType === "mouse") {
+        const pts = protractor && protractor.pts.length < 3 ? protractor.pts : [];
+        const t = measureTarget(toSvg(e.clientX, e.clientY), pts[0] ?? null, free);
+        setHint(t.snap);
+        if (pts.length) setProtractor({ pts, cursor: t.p });
       } else if (!d) {
         const el = (e.target as Element).closest("[data-member]");
         const attr = el?.getAttribute("data-member");
@@ -996,7 +1155,11 @@ export function SketchEditor(props: SketchEditorProps) {
     if (d.kind === "box") {
       setMarquee(null);
       if (e.type === "pointercancel") props.onSelect(d.base);
-      else if (!d.moved && d.tap === "clear") props.onSelect([]);
+      else if (!d.moved && d.panel !== undefined) pickPanel(d.panel);
+      else if (!d.moved && d.tap === "clear") {
+        props.onSelect([]);
+        setSelPanel(null);
+      }
       return;
     }
     if (d.kind === "measure") {
@@ -1013,7 +1176,11 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     if (d.moved || e.type === "pointercancel") return;
     if (d.kind === "pan") {
-      if (d.tap === "clear") props.onSelect([]);
+      if (d.panel !== undefined) pickPanel(d.panel);
+      else if (d.tap === "clear") {
+        props.onSelect([]);
+        setSelPanel(null);
+      }
       else if (typeof d.tap === "number") props.onSelect([d.tap]);
     } else if (d.kind === "move" && sel.length > 1) {
       props.onSelect([d.tap]);
@@ -1060,6 +1227,11 @@ export function SketchEditor(props: SketchEditorProps) {
     setLive({ p, text: `${delta >= 0 ? "+" : "−"}${number(Math.abs(delta), delta % 1 ? 1 : 0)} mm · ${dimName} ${number(size)} mm` });
   }
 
+  function pickPanel(k: number) {
+    props.onSelect([]);
+    setSelPanel(k);
+  }
+
   function deleteSelected() {
     if (!editing || !sel.length) return;
     onChange(members.filter((_, i) => !selSet.has(i)));
@@ -1088,8 +1260,12 @@ export function SketchEditor(props: SketchEditorProps) {
       }
       if (drawStart) cancelDraw();
       else if (measure) setMeasure(null);
+      else if (protractor) setProtractor(null);
       else if (tool !== "select") setTool("select");
-      else props.onSelect([]);
+      else {
+        props.onSelect([]);
+        setSelPanel(null);
+      }
       setLive(null);
       setHint(null);
       return;
@@ -1125,7 +1301,8 @@ export function SketchEditor(props: SketchEditorProps) {
       props.onRedo();
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
-      deleteSelected();
+      if (activePanel !== null) removePanel(activePanel);
+      else deleteSelected();
     } else if (e.key in ARROWS && sel.length) {
       e.preventDefault();
       // 10 mm per press; Shift for fine 1 mm steps, Ctrl for 100 mm jumps.
@@ -1145,7 +1322,7 @@ export function SketchEditor(props: SketchEditorProps) {
     .map((m, i) => {
       const profile = byCode.get(m.profileCode);
       if (!profile) return null;
-      const t = faceSize(profile);
+      const t = viewHalf(view, m, profile).across * 2;
       const a = project(view, m.a);
       const b = project(view, m.b);
       const dx = b[0] - a[0];
@@ -1196,12 +1373,14 @@ export function SketchEditor(props: SketchEditorProps) {
             setLive(null);
             setHint(null);
             if (t !== "measure") setMeasure(null);
+            setProtractor(null);
           }}
           options={[
             { value: "select", label: "↖ Izbor" },
             ...(editing ? [{ value: "draw" as const, label: "✏ Crtaj" }] : []),
             ...(editing ? [{ value: "stretch" as const, label: "↔ Razvuci" }] : []),
             { value: "measure", label: "📏 Meri" },
+            { value: "angle", label: "📐 Ugao" },
           ]}
         />
         {editing && (
@@ -1290,6 +1469,24 @@ export function SketchEditor(props: SketchEditorProps) {
         </div>
       )}
 
+      {tool === "angle" && (
+        <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
+          {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
+          <span className="grid">
+            {[
+              "Klikni teme ugla (gde se šipke sastaju), pa po jednu tačku na svakom kraku. Lepi se za krajeve, uglove i ivice delova (Shift isključuje).",
+              "Klikni tačku na prvom kraku. Esc ili desni klik poništava.",
+              "Klikni tačku na drugom kraku. Esc ili desni klik poništava.",
+              "Ugao je na crtežu, uz dopunu do 180°. Novi klik počinje novo merenje, Esc ili desni klik ga briše.",
+            ].map((t, k) => (
+              <span key={k} className={`col-start-1 row-start-1 ${k === Math.min(protractor?.pts.length ?? 0, 3) ? "" : "invisible"}`}>
+                {t} Ovo je ugao kako se vidi u ovom pogledu; za šipke koje ne leže u njemu izmeri u 3D.
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+
       {editing && tool === "stretch" && (
         <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
           Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju. Po
@@ -1323,7 +1520,7 @@ export function SketchEditor(props: SketchEditorProps) {
           // fingers move the drawing, like an embedded map; editing and measuring take every touch.
           className={`block h-full w-full select-none ${editing || tool !== "select" ? "touch-none" : "touch-pan-x touch-pan-y"}`}
           style={{
-            cursor: spaceHeld ? "grab" : drawing || tool === "measure" ? "crosshair" : "default",
+            cursor: spaceHeld ? "grab" : drawing || tool === "measure" || tool === "angle" ? "crosshair" : "default",
             fontFamily: "var(--font-geist-mono), monospace",
           }}
           onPointerDown={onPointerDown}
@@ -1339,7 +1536,7 @@ export function SketchEditor(props: SketchEditorProps) {
             hoverP.current = null;
             if (!drag.current) {
               setCursor(null);
-              if (drawing || tool === "measure") setHint(null);
+              if (drawing || tool === "measure" || tool === "angle") setHint(null);
               if (highlight !== null) onHighlight(null);
             }
           }}
@@ -1364,12 +1561,38 @@ export function SketchEditor(props: SketchEditorProps) {
             0
           </text>
 
+          {panels
+            .map((p, k) => ({ p, k, depth: panelDepth(view, p) }))
+            .sort((x, y) => x.depth - y.depth)
+            .map(({ p, k }) => {
+              const color = PANEL_COLORS[panelMaterial(p.material).kind];
+              const on = activePanel === k;
+              const poly = panelPolygon(view, p);
+              return (
+                <polygon
+                  key={`panel${k}`}
+                  data-panel={k}
+                  points={poly.map((q) => q.join(",")).join(" ")}
+                  fill={on ? "rgba(255,138,61,0.35)" : color.fill}
+                  fillOpacity={on ? 1 : 0.28}
+                  stroke={on ? "#ff8a3d" : color.stroke}
+                  strokeWidth={on ? 2 : 1}
+                  strokeDasharray={on ? undefined : "6 3"}
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents={drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
+                  style={{ cursor: "pointer" }}
+                >
+                  <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}`}</title>
+                </polygon>
+              );
+            })}
+
           {shapes.map((s) => {
             const isSel = selSet.has(s.i);
             const isHi = !isSel && highlight !== null && memberPos[s.i] === highlight;
             const fill = isSel ? "rgba(255,138,61,0.5)" : isHi ? "rgba(255,178,125,0.28)" : "rgba(186,230,253,0.12)";
             const stroke = isSel ? "#ff8a3d" : isHi ? "#ffb27d" : "#e0f2fe";
-            const cur = drawing || tool === "measure" ? "crosshair" : editing && tool === "stretch" ? "col-resize" : editing ? "move" : "pointer";
+            const cur = drawing || tool === "measure" || tool === "angle" ? "crosshair" : editing && tool === "stretch" ? "col-resize" : editing ? "move" : "pointer";
             return (
               <g
                 key={s.i}
@@ -1495,6 +1718,9 @@ export function SketchEditor(props: SketchEditorProps) {
           ))}
 
           {measure && dist2(measure.a, measure.b) > 0 && <Measurement a={measure.a} b={measure.b} fs={fs} px={pxSize} />}
+          {protractor && protractor.pts.length > 0 && (
+            <Protractor pts={protractor.pts.length < 3 && protractor.cursor ? [...protractor.pts, protractor.cursor] : protractor.pts} fs={fs} px={pxSize} />
+          )}
           {marquee && <MarqueeBox a={marquee.a} b={marquee.b} inside={marquee.inside} />}
 
           {editing && tool === "select" && single && single.len2d >= 0.5 && (
@@ -1630,6 +1856,42 @@ export function SketchEditor(props: SketchEditorProps) {
         />
       )}
 
+      {fillFor && (
+        <FillDialog
+          plan={fillFor.plan}
+          count={fillFor.count}
+          initialLabel={fillFor.edit !== undefined ? panels[fillFor.edit].label : nextPanelLabel(panels)}
+          editing={
+            fillFor.edit !== undefined
+              ? { place: placeOf(panels[fillFor.edit]), material: panels[fillFor.edit].material, inset: panels[fillFor.edit].inset ?? 0 }
+              : undefined
+          }
+          onClose={() => {
+            setFillFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+          onSubmit={(panel) => {
+            const k = fillFor.edit;
+            if (k !== undefined) props.onPanelsChange(panels.map((q, j) => (j === k ? { ...panel, group: q.group } : q)));
+            else props.onPanelsChange([...panels, panel]);
+            props.onSelect([]);
+            setSelPanel(k ?? panels.length);
+            setFillFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
+      {activePanel !== null && (
+        <PanelPanel
+          panel={panels[activePanel]}
+          editing={editing}
+          onChange={(next) => props.onPanelsChange(panels.map((q, j) => (j === activePanel ? next : q)), `panel-${activePanel}`)}
+          onEdit={() => editPanel(activePanel)}
+          onDelete={() => removePanel(activePanel)}
+        />
+      )}
+
       <SelectionPanel
         members={members}
         selected={sel}
@@ -1661,7 +1923,7 @@ function planesOf(view: ViewDef, members: MemberDraft[], byCode: Map<string, Pro
     const [lo, hi] = depthRange(view, m);
     const prof = byCode.get(m.profileCode);
     if (hi - lo > 0.5 || !prof) continue;
-    items.push({ d: (lo + hi) / 2, h: faceSize(prof) / 2 });
+    items.push({ d: (lo + hi) / 2, h: depthHalf(view, m, prof) });
   }
   items.sort((p, q) => p.d - p.h - (q.d - q.h));
   const clusters: { end: number; best: { d: number; h: number } }[] = [];
@@ -1833,6 +2095,82 @@ function MarqueeBox({ a, b, inside }: { a: P2; b: P2; inside: boolean }) {
   );
 }
 
+/** The angle at `v` between the rays to `p` and `q`, 0–180°. */
+function angleAt(v: P2, p: P2, q: P2): number {
+  const a = Math.atan2(p[1] - v[1], p[0] - v[0]);
+  const b = Math.atan2(q[1] - v[1], q[0] - v[0]);
+  let d = Math.abs(a - b) % (2 * Math.PI);
+  if (d > Math.PI) d = 2 * Math.PI - d;
+  return (d * 180) / Math.PI;
+}
+
+const fmtDeg = (deg: number) => `${number(Math.round(deg * 10) / 10, 1)}°`;
+
+/**
+ * The protractor: from the vertex `pts[0]` to a point on each arm, with an arc between the arms and
+ * the angle (and what it lacks to 180°, the other angle a welder may need).
+ */
+function Protractor({ pts, fs, px }: { pts: P2[]; fs: number; px: number }) {
+  const color = "#facc15";
+  const [v, p, q] = pts;
+  const lines = pts.slice(1).map(([x, y], k) => (
+    <line key={k} x1={v[0]} y1={v[1]} x2={x} y2={y} stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+  ));
+  let arc = null;
+  if (p && q && dist2(v, p) > 0 && dist2(v, q) > 0) {
+    const deg = angleAt(v, p, q);
+    const r = Math.min(dist2(v, p), dist2(v, q), 70 * px) * 0.8;
+    const a1 = Math.atan2(p[1] - v[1], p[0] - v[0]);
+    let a2 = Math.atan2(q[1] - v[1], q[0] - v[0]);
+    // Sweep the short way round, from the first arm to the second.
+    let sweep = a2 - a1;
+    while (sweep > Math.PI) sweep -= 2 * Math.PI;
+    while (sweep < -Math.PI) sweep += 2 * Math.PI;
+    a2 = a1 + sweep;
+    const at = (a: number, rr: number): P2 => [v[0] + rr * Math.cos(a), v[1] + rr * Math.sin(a)];
+    const [sx, sy] = at(a1, r);
+    const [ex, ey] = at(a2, r);
+    const [tx, ty] = at(a1 + sweep / 2, r + 30 * px);
+    arc = (
+      <>
+        <path
+          d={`M ${sx} ${sy} A ${r} ${r} 0 0 ${sweep > 0 ? 1 : 0} ${ex} ${ey}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+        />
+        <text
+          x={tx}
+          y={ty}
+          fontSize={fs * 1.25}
+          fill={color}
+          fontWeight={700}
+          stroke="#0c3a66"
+          strokeWidth={fs * 0.35}
+          paintOrder="stroke"
+          textAnchor="middle"
+          dominantBaseline="middle"
+        >
+          {fmtDeg(deg)}
+          <tspan x={tx} dy={fs * 1.3} fontSize={fs * 0.85} fontWeight={500}>
+            dopuna {fmtDeg(180 - deg)}
+          </tspan>
+        </text>
+      </>
+    );
+  }
+  return (
+    <g pointerEvents="none">
+      {lines}
+      {arc}
+      {pts.map(([x, y], k) => (
+        <circle key={k} cx={x} cy={y} r={(k === 0 ? 4.5 : 3.5) * px} fill={color} stroke="#0c3a66" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+      ))}
+    </g>
+  );
+}
+
 /** The measuring tape: length, and the horizontal and vertical parts when it is slanted. */
 function Measurement({ a, b, fs, px }: { a: P2; b: P2; fs: number; px: number }) {
   const len = dist2(a, b);
@@ -1873,7 +2211,7 @@ function Measurement({ a, b, fs, px }: { a: P2; b: P2; fs: number; px: number })
         {fmt(len)} mm
         {slanted && (
           <tspan x={mx + 10 * px} dy={fs * 1.3} fontSize={fs * 0.9} fontWeight={500}>
-            ↔ {fmt(dx)} · ↕ {fmt(dy)}
+            ↔ {fmt(dx)} · ↕ {fmt(dy)} · {fmtDeg((Math.atan2(dy, dx) * 180) / Math.PI)} od vodoravne
           </tspan>
         )}
       </text>

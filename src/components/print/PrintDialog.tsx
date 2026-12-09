@@ -58,14 +58,14 @@ export function PrintDialog({
       const from: Vec3 | null = cam ? [cam.position[0] - cam.target[0], cam.position[1] - cam.target[1], cam.position[2] - cam.target[2]] : null;
       let url: string | null = null;
       try {
-        url = renderModelImage(data.members, data.profiles, { width: 1600, height: 1000, from });
+        url = renderModelImage(data.members, data.profiles, { width: 1600, height: 1000, from, panels: data.panels });
       } catch {
         url = null;
       }
       setImage(url ?? "none");
     }, 30);
     return () => clearTimeout(timer);
-  }, [wantImage, image, scene, data.members, data.profiles]);
+  }, [wantImage, image, scene, data.members, data.panels, data.profiles]);
   const [infoSaved, setInfoSaved] = useState(savedBusiness);
   const [infoState, setInfoState] = useState<"idle" | "saved" | "error">("idle");
   const [saving, startSaving] = useTransition();

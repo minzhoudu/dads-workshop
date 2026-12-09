@@ -3,7 +3,8 @@ import { Blueprint } from "@/components/blueprint/Blueprint";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { date, money, number, plural } from "@/lib/format";
 import type { PriceBreakdown } from "@/lib/pricing";
-import type { ItemDraft, MemberDraft, ProfileLite } from "@/lib/types";
+import { panelRows } from "@/lib/panels";
+import type { ItemDraft, MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 
 /** Everything the printed sheets show, taken from the project as it is on screen (saved or not). */
 export interface SheetData {
@@ -11,6 +12,7 @@ export interface SheetData {
   customerName: string;
   notes: string;
   members: MemberDraft[];
+  panels: PanelDraft[];
   profiles: ProfileLite[];
   memberPos: number[];
   positions: Position[];
@@ -135,7 +137,7 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
       {options.drawing && (
         <>
           <SheetTitle>Crtež sa merama</SheetTitle>
-          <Blueprint members={data.members} profiles={data.profiles} memberPos={data.memberPos} paper />
+          <Blueprint members={data.members} panels={data.panels} profiles={data.profiles} memberPos={data.memberPos} paper />
           <p className="mt-1 text-[11px] text-gray-500">Brojevi u krugovima su pozicije iz krojne liste.</p>
         </>
       )}
@@ -175,6 +177,38 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
         Dužina je mera na dužoj (spoljnoj) ivici. Rez: ugao testere od pravog reza na svakom kraju; „unutra“ je dužina na unutrašnjoj ivici
         dela sečenog u gerung ili koso.
       </p>
+
+      {data.panels.length > 0 && (
+        <>
+          <SheetTitle>Ploče</SheetTitle>
+          <table className="w-full border-collapse">
+            <thead>
+              <tr>
+                <th className={th}>Ploča</th>
+                <th className={th}>Materijal</th>
+                <th className={`${th} text-right`}>Mera</th>
+                <th className={`${th} text-right`}>Kom</th>
+                <th className={`${th} w-8 text-center`}>✓</th>
+              </tr>
+            </thead>
+            <tbody>
+              {panelRows(data.panels).map((r, k) => (
+                <tr key={k} className="break-inside-avoid">
+                  <td className={td}>{r.names.join(", ") || "Ploča"}</td>
+                  <td className={td}>{r.label}</td>
+                  <td className={`${td} text-right font-mono font-bold whitespace-nowrap`}>
+                    {number(r.w)} × {number(r.h)} mm
+                  </td>
+                  <td className={`${td} text-right font-bold`}>{r.count}</td>
+                  <td className={`${td} text-center`}>
+                    <span className="inline-block h-3.5 w-3.5 border border-gray-500" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
 
       {options.plan && (
         <>
@@ -293,7 +327,7 @@ export function QuoteSheet({ data, options, image }: { data: SheetData; options:
       {options.drawing && (
         <>
           <SheetTitle>Skica sa merama</SheetTitle>
-          <Blueprint members={data.members} profiles={data.profiles} memberPos={data.memberPos} paper />
+          <Blueprint members={data.members} panels={data.panels} profiles={data.profiles} memberPos={data.memberPos} paper />
         </>
       )}
 
