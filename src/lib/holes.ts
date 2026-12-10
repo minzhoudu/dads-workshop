@@ -195,3 +195,18 @@ export function holesNote(holes: Hole[] | undefined, length: number): string {
     })
     .join("; ");
 }
+
+/** The sides of a piece in the order they are offered: top and bottom first. */
+export const SIDE_ORDER = ["gore", "dole", "spreda", "pozadi", "levo", "desno"];
+
+/** The side of piece `m` that faces `word` ("gore", "levo"...), if it has one. */
+export function sideFacing(m: MemberDraft, word: string) {
+  return drillSides(m).find((s) => s.word === word) ?? null;
+}
+
+/** Places along a bar from end A: `count` of them from `first`, `step` apart, or spread with equal margins at both ends. */
+export function rowPositions(length: number, count: number, first: number, step: number, even: boolean): number[] {
+  if (count <= 1) return [even ? length / 2 : first];
+  const gap = even ? (length - 2 * first) / (count - 1) : step;
+  return Array.from({ length: count }, (_, k) => Math.round((first + k * gap) * 10) / 10);
+}

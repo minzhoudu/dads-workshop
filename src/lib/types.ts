@@ -68,6 +68,24 @@ export interface MemberDraft {
   roll?: number;
   /** Holes drilled in the piece (see lib/holes). */
   holes?: Hole[];
+  /** Hardware fixed to the piece: hinges, latches, wheels, feet, caps (see lib/fittings). */
+  fittings?: Fitting[];
+}
+
+/**
+ * A piece of hardware from the price list fixed to a bar, placed in the bar's own frame like a hole:
+ * so it moves, turns, is copied and mirrored with the bar. Counted into the bill of materials.
+ */
+export interface Fitting {
+  /** Catalog code of the item (e.g. "SARKA"). */
+  code: string;
+  /** Distance from end A along the centreline, mm; for an end piece (a cap) 0 or the length picks the end. */
+  at: number;
+  /** The side of the section it sits on: a section axis ("x" across the larger side, "y" the smaller) and its + or − end. */
+  axis: "x" | "y";
+  side: 1 | -1;
+  /** Shift across that face from the section's centre, mm. */
+  off?: number;
 }
 
 /** A hole drilled in a bar, placed in the bar's own frame so it turns and leans with it. */

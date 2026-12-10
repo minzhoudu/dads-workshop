@@ -1,4 +1,5 @@
 import { BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
+import { fittingSolids } from "@/lib/fittings";
 import { holeCentre, holeSpans, holesOn } from "@/lib/holes";
 import { sectionFrame, type MemberCut, type SectionLie } from "@/lib/joints";
 import { panelCorners } from "@/lib/panels";
@@ -201,4 +202,28 @@ export function holeMatrices(m: MemberDraft, p: ProfileLite): { hole: number; ma
     }
   }
   return out;
+}
+
+/** A unit cube centred on the origin: a box of a fitting's shape, placed by `fittingMatrices`. */
+export function fittingBoxGeometry(): BoxGeometry {
+  return new BoxGeometry(1, 1, 1);
+}
+
+/**
+ * The solids of a piece's hardware as matrices: boxes for `fittingBoxGeometry`, cylinders for
+ * `holeGeometry` (both of size 1), with the fitting's index in `m.fittings`.
+ */
+export function fittingMatrices(
+  m: MemberDraft,
+  p: ProfileLite | undefined,
+  itemOf: (code: string) => { code: string; name: string } | undefined,
+): { fit: number; shape: "box" | "cyl"; matrix: Matrix4 }[] {
+  if (!m.fittings?.length) return [];
+  return m.fittings.flatMap((x, k) =>
+    fittingSolids(m, x, p, itemOf(x.code)).map((s) => ({
+      fit: k,
+      shape: s.shape,
+      matrix: new Matrix4().makeBasis(new Vector3(...s.axes[0]), new Vector3(...s.axes[1]), new Vector3(...s.axes[2])).setPosition(...s.centre),
+    })),
+  );
 }

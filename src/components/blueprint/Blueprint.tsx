@@ -4,9 +4,10 @@ import { number } from "@/lib/format";
 import { pickPosition } from "@/lib/cutlist";
 import { resolveCuts, type MemberCut } from "@/lib/joints";
 import { placeBalloons } from "@/lib/sketch/balloons";
+import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks, type HoleMarks } from "@/lib/sketch/holes2d";
 import { outline } from "@/lib/sketch/ops";
-import { VIEWS, type Axis, type ViewDef } from "@/lib/sketch/views";
+import { VIEWS, type Axis, type P2, type ViewDef } from "@/lib/sketch/views";
 import { panelDepth, panelPolygon } from "@/lib/panels";
 import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { DimH, DimV, PAPER_DIMS, SCREEN_DIMS, type DimColors } from "./dims";
@@ -146,6 +147,8 @@ interface Shape {
   /** Direction: "u" parallel to horizontal axis, "v" to vertical, "o" oblique or a point. */
   dir: "u" | "v" | "o";
   holes: HoleMarks;
+  /** Outlines of the hardware on the piece. */
+  fits: P2[][];
 }
 
 function BlueprintView({
@@ -196,6 +199,7 @@ function BlueprintView({
     const len2d = Math.hypot(dx, dy);
     const center: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const holes = holeMarks(view, m, profile);
+    const fits = fittingMarks(view, m, profile).map((f) => f.points);
     if (len2d < 0.5 && round) {
       const h = t / 2;
       return {
@@ -209,6 +213,7 @@ function BlueprintView({
         len2d,
         dir: "o",
         holes,
+        fits,
         points: [
           [center[0] - h, center[1] - h],
           [center[0] + h, center[1] - h],
@@ -218,7 +223,7 @@ function BlueprintView({
       };
     }
     const dir = len2d < 0.5 ? "o" : Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
-    return { pos, picked, depth, round: false, a, b, center, len2d, dir, holes, points: outline(view, m, profile, cut) };
+    return { pos, picked, depth, round: false, a, b, center, len2d, dir, holes, fits, points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
@@ -297,6 +302,17 @@ function BlueprintView({
                     stroke={common.stroke}
                     strokeWidth={1}
                     strokeDasharray="4 2"
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
+                {s.fits.map((f, k) => (
+                  <polygon
+                    key={`f${k}`}
+                    points={f.map((p) => p.join(",")).join(" ")}
+                    fill={pal.fill}
+                    stroke={common.stroke}
+                    strokeWidth={1}
                     vectorEffect="non-scaling-stroke"
                     pointerEvents="none"
                   />

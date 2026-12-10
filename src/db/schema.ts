@@ -1,4 +1,4 @@
-import type { Hole, MemberDraft, PanelDraft } from "@/lib/types";
+import type { Fitting, Hole, MemberDraft, PanelDraft } from "@/lib/types";
 import { relations } from "drizzle-orm";
 import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
@@ -201,6 +201,8 @@ export const projectMembers = pgTable("project_members", {
   rollDeg: num("roll_deg").notNull().default(0),
   /** Holes drilled in the piece, in its own frame (lib/holes). */
   holes: jsonb("holes").$type<Hole[]>().notNull().default([]),
+  /** Hardware fixed to the piece (lib/fittings): hinges, latches, wheels, caps... */
+  fittings: jsonb("fittings").$type<Fitting[]>().notNull().default([]),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 

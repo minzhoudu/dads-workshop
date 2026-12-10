@@ -8,8 +8,8 @@ const r1 = (n: number) => Math.round(n * 10) / 10 || 0;
 
 /**
  * The piece reflected in the plane where coordinate `axis` is `at`: its ends, and also its section,
- * so an angle's legs point the mirrored way (a left bracket becomes a right one), with its holes
- * and slanted ends on the mirrored side.
+ * so an angle's legs point the mirrored way (a left bracket becomes a right one), with its holes,
+ * hardware and slanted ends on the mirrored side.
  *
  * A section can only be turned about the bar, never mirrored. So the bar is reversed (b to a) and
  * rolled until its section axes are the mirror images of the original's. Reversing turns the
@@ -46,6 +46,7 @@ export function mirrorMember(m: MemberDraft, axis: Axis, at: number): MemberDraf
   else out.roll = roll;
 
   if (m.holes?.length) out.holes = m.holes.map((h) => ({ ...h, at: r1(f.length - h.at) }));
+  if (m.fittings?.length) out.fittings = m.fittings.map((x) => ({ ...x, at: r1(f.length - x.at) }));
   return out;
 }
 

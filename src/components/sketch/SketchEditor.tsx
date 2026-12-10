@@ -20,6 +20,7 @@ import { placeBalloons } from "@/lib/sketch/balloons";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { nextBarLabel, numberCopies } from "@/lib/sketch/labels";
 import { boundsOf, canTurn, depthHalf, depthRange, mirrorDepth, outline, toDepth, translate, viewHalf } from "@/lib/sketch/ops";
+import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks } from "@/lib/sketch/holes2d";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
@@ -58,10 +59,11 @@ import {
   type ViewKey,
 } from "@/lib/sketch/views";
 import { barsOf, nextPanelLabel, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPolygon, placeOf, planFill, type FillPlan } from "@/lib/panels";
-import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
+import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { FittingsDialog } from "./FittingsDialog";
 import { HolesDialog } from "./HolesDialog";
 import { PartsDialog } from "./PartsDialog";
 import { SavePartDialog } from "./SavePartDialog";
@@ -130,6 +132,8 @@ export interface SketchEditorProps {
   scene: string;
   members: MemberDraft[];
   profiles: ProfileLite[];
+  /** The price list, for the hardware that can be put on the bars. */
+  catalog: CatalogItemLite[];
   memberPos: number[];
   highlight: number | null;
   onHighlight: (pos: number | null) => void;
@@ -193,6 +197,7 @@ const SAVE_PART_TITLE = "Izabrani delovi postaju tvoj deo (npr. nosač sa rupama
 export function SketchEditor(props: SketchEditorProps) {
   const { members, panels, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
   const byCode = new Map(profiles.map((p) => [p.code, p]));
+  const itemByCode = new Map(props.catalog.map((c) => [c.code, c]));
   /** How each piece's ends are cut: mitered ends are drawn slanted and lengths are taken at the long edge. */
   const cuts = resolveCuts(members, byCode);
   const sel = props.selected.filter((i) => i < members.length);
@@ -215,6 +220,7 @@ export function SketchEditor(props: SketchEditorProps) {
   const [plane, setPlane] = useState<number | null>(null);
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
   const [holesFor, setHolesFor] = useState<number[] | null>(null);
+  const [fittingsFor, setFittingsFor] = useState<number[] | null>(null);
   /** "Moji delovi" open, to put a part at this point. */
   const [partsAt, setPartsAt] = useState<P2 | null>(null);
   const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
@@ -647,6 +653,11 @@ export function SketchEditor(props: SketchEditorProps) {
         label: n > 1 ? `Rupe… (${n})` : "Rupe…",
         title: "Bušenje rupa: prečnik, broj, strana sa koje se buši",
         onClick: () => setHolesFor(sel),
+      },
+      {
+        label: n > 1 ? `Okov… (${n})` : "Okov…",
+        title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
+        onClick: () => setFittingsFor(sel),
       },
       {
         label: "Ispuni polje…",
@@ -1361,7 +1372,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
       const round = profile.kind === "round_tube" || profile.kind === "round_bar";
       const points = outline(view, m, profile, cuts[i]);
-      return { i, m, a, b, t, len2d, depth, round, points, dim: offPlane.has(i), holes: holeMarks(view, m, profile) };
+      return { i, m, a, b, t, len2d, depth, round, points, dim: offPlane.has(i), holes: holeMarks(view, m, profile), fits: fittingMarks(view, m, profile, (c) => itemByCode.get(c)) };
     })
     .filter((s) => s !== null)
     .sort((s1, s2) => s1.depth - s2.depth);
@@ -1675,6 +1686,17 @@ export function SketchEditor(props: SketchEditorProps) {
                     pointerEvents="none"
                   />
                 ))}
+                {s.fits.map((f, k) => (
+                  <polygon
+                    key={`f${k}`}
+                    points={f.points.map((p) => p.join(",")).join(" ")}
+                    fill="rgba(201,162,39,0.55)"
+                    stroke="#f0d070"
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
                 {s.len2d >= 0.5 && (
                   <line
                     x1={s.a[0]}
@@ -1928,6 +1950,19 @@ export function SketchEditor(props: SketchEditorProps) {
         />
       )}
 
+      {fittingsFor && (
+        <FittingsDialog
+          members={members}
+          indices={fittingsFor}
+          catalog={props.catalog}
+          onChange={onChange}
+          onClose={() => {
+            setFittingsFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
       {holesFor && (
         <HolesDialog
           members={members}
@@ -2000,6 +2035,7 @@ export function SketchEditor(props: SketchEditorProps) {
         view={view}
         profiles={profiles}
         byCode={byCode}
+        catalog={props.catalog}
         editing={editing}
         onChange={onChange}
         onSelect={props.onSelect}

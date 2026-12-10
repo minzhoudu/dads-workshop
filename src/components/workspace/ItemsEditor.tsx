@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { FITTING_SUFFIX } from "@/lib/fittings";
 import { money, number } from "@/lib/format";
 import type { CatalogItemLite, ItemDraft } from "@/lib/types";
 import { NumberField } from "./NumberField";
@@ -21,6 +22,8 @@ export function ItemsEditor({
 }) {
   const [pick, setPick] = useState("");
   const update = (i: number, patch: Partial<ItemDraft>) => onChange(manual.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+  // Hardware drawn on the bars is counted by itself: the same item added by hand is likely counted twice.
+  const drawn = new Set(generated.filter((g) => g.name.endsWith(FITTING_SUFFIX)).map((g) => g.catalogCode));
   const total = [...generated, ...manual].reduce((s, i) => s + i.quantity * i.unitPrice, 0);
 
   function add(code: string) {
@@ -80,6 +83,9 @@ export function ItemsEditor({
               <tr key={`m${i}`} className={`${stacked.row} max-md:grid-cols-[3.5rem_3.5rem_1fr_auto]`}>
                 <td className={stacked.title}>
                   <input className="input" value={it.name} onChange={(e) => update(i, { name: e.target.value })} />
+                  {it.catalogCode && drawn.has(it.catalogCode) && (
+                    <div className="mt-1 text-xs text-amber-300">Isti okov je postavljen i na crtežu i već se računa gore. Obriši ovu stavku ako je to isti komad.</div>
+                  )}
                 </td>
                 <td data-label="Količina" className={stacked.cell}>
                   <NumberField value={it.quantity} min={0} onChange={(v) => update(i, { quantity: v })} className="text-right" />

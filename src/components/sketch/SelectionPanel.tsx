@@ -7,11 +7,12 @@ import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
+import { FittingsPanel } from "./FittingsPanel";
 import { HolesPanel } from "./HolesPanel";
 import { LEAN_TITLE, buttNote, leanSelection } from "./jointMenu";
 import { arrayCopies, canTurn, lieWord, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
-import type { MemberDraft, ProfileLite } from "@/lib/types";
+import type { CatalogItemLite, MemberDraft, ProfileLite } from "@/lib/types";
 
 interface Props {
   members: MemberDraft[];
@@ -19,6 +20,7 @@ interface Props {
   view: ViewDef;
   profiles: ProfileLite[];
   byCode: Map<string, ProfileLite>;
+  catalog: CatalogItemLite[];
   editing: boolean;
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
   onSelect: (sel: number[]) => void;
@@ -67,6 +69,7 @@ export function SelectionPanel(props: Props) {
       {selected.length === 1 ? <Single {...props} index={selected[0]} /> : <Multi {...props} />}
       {selected.length >= 2 && <Joints {...props} />}
       <HolesPanel members={props.members} indices={selected} byCode={props.byCode} editing={editing} onChange={props.onChange} />
+      <FittingsPanel members={props.members} indices={selected} catalog={props.catalog} editing={editing} onChange={props.onChange} />
       {editing && <CopyTools {...props} />}
     </div>
   );

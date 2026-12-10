@@ -1,0 +1,1 @@
+ALTER TABLE "project_members" ADD COLUMN "fittings" jsonb DEFAULT '[]'::jsonb NOT NULL;

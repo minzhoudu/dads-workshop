@@ -85,6 +85,13 @@
       "when": 1796926378083,
       "tag": "0011_my_parts",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796927159341,
+      "tag": "0012_member_fittings",
+      "breakpoints": true
     }
   ]
 }

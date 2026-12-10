@@ -24,6 +24,14 @@ const holeSchema = z.object({
   through: z.boolean().optional(),
 });
 
+const fittingSchema = z.object({
+  code: z.string().min(1).max(80),
+  at: z.number().min(0).max(30000),
+  axis: z.enum(["x", "y"]),
+  side: z.union([z.literal(1), z.literal(-1)]),
+  off: z.number().min(-500).max(500).optional(),
+});
+
 const memberSchema = z.object({
   group: z.string().max(120),
   label: z.string().max(120),
@@ -37,6 +45,7 @@ const memberSchema = z.object({
   turned: z.boolean().optional(),
   roll: z.number().min(-360).max(360).optional(),
   holes: z.array(holeSchema).max(200).optional(),
+  fittings: z.array(fittingSchema).max(100).optional(),
 });
 
 const panelSchema = z.object({

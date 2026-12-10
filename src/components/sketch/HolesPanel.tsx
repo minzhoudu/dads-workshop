@@ -4,7 +4,7 @@ import { useState } from "react";
 import { NumberField } from "@/components/workspace/NumberField";
 import { distance } from "@/lib/geometry";
 import { number, plural } from "@/lib/format";
-import { DEFAULT_HOLE_D, drillSides, holeSpans, wallsOnLine } from "@/lib/holes";
+import { DEFAULT_HOLE_D, drillSides, holeSpans, rowPositions as positions, sideFacing, SIDE_ORDER, wallsOnLine } from "@/lib/holes";
 import type { Hole, MemberDraft, ProfileLite } from "@/lib/types";
 
 /** The side a hole is drilled from, as said in the panel: "odozgo" for a hole drilled from above. */
@@ -16,21 +16,9 @@ const FROM: Record<string, string> = {
   spreda: "spreda",
   pozadi: "pozadi",
 };
-const SIDE_ORDER = ["gore", "dole", "spreda", "pozadi", "levo", "desno"];
 
 const btn = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:opacity-40";
 
-/** The side of piece `m` that faces `word` ("gore", "levo"...), if it has one. */
-function sideFacing(m: MemberDraft, word: string) {
-  return drillSides(m).find((s) => s.word === word) ?? null;
-}
-
-/** Hole positions from end A: `count` holes from `first`, `step` apart, or spread with equal margins at both ends. */
-function positions(length: number, count: number, first: number, step: number, even: boolean): number[] {
-  if (count <= 1) return [even ? length / 2 : first];
-  const gap = even ? (length - 2 * first) / (count - 1) : step;
-  return Array.from({ length: count }, (_, k) => Math.round((first + k * gap) * 10) / 10);
-}
 
 interface Props {
   members: MemberDraft[];
