@@ -210,3 +210,12 @@ export function rowPositions(length: number, count: number, first: number, step:
   const gap = even ? (length - 2 * first) / (count - 1) : step;
   return Array.from({ length: count }, (_, k) => Math.round((first + k * gap) * 10) / 10);
 }
+
+/** Where end `end` of piece `m` points, seen from its other end: "gore", "levo"... */
+export function endWord(m: MemberDraft, end: "a" | "b"): string {
+  const [p, q] = end === "a" ? [m.a, m.b] : [m.b, m.a];
+  const d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+  const k = [0, 1, 2].reduce((best, i) => (Math.abs(d[i]) > Math.abs(d[best]) ? i : best), 0);
+  const words = [["levo", "desno"], ["dole", "gore"], ["pozadi", "spreda"]][k];
+  return words[d[k] >= 0 ? 1 : 0];
+}

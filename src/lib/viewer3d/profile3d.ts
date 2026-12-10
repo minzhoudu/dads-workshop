@@ -1,8 +1,9 @@
-import { BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
+import { BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector2, Vector3 } from "three";
 import { fittingSolids } from "@/lib/fittings";
 import { holeCentre, holeSpans, holesOn } from "@/lib/holes";
 import { sectionFrame, type MemberCut, type SectionLie } from "@/lib/joints";
-import { panelCorners } from "@/lib/panels";
+import { panelCorners, panelFaces, panelNormal, panelSize } from "@/lib/panels";
+import { circlePoints, outlinePoints } from "@/lib/plates";
 import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 
 /**
@@ -155,6 +156,7 @@ export function modelBounds(points: Vec3[], pad: number): [Vec3, Vec3] {
 
 /** A plate as a box: the unit cube stretched along the panel's edges and thickness (see lib/panels). */
 export function panelGeometry(p: PanelDraft): BufferGeometry {
+  if (p.cut) return cutPlateGeometry(p);
   const c = panelCorners(p);
   const o = new Vector3(...c[0]);
   const u = new Vector3(...c[1]).sub(o);
@@ -164,6 +166,21 @@ export function panelGeometry(p: PanelDraft): BufferGeometry {
   if (t.length() < 0.1) t.copy(new Vector3().crossVectors(u, v).normalize().multiplyScalar(0.1));
   const m = new Matrix4().makeBasis(u, v, t).setPosition(o);
   return new BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5).applyMatrix4(m);
+}
+
+/** A cut plate: its outline with the holes, extruded by the thickness and placed in the model. */
+function cutPlateGeometry(p: PanelDraft): BufferGeometry {
+  const { w, h } = panelSize(p);
+  const shape = new Shape(outlinePoints(p.cut, w, h).map(([x, y]) => new Vector2(x, y)));
+  for (const x of p.cut?.holes ?? []) shape.holes.push(new Path(circlePoints(x.x, x.y, x.d / 2, Math.PI / 12).map(([a, b]) => new Vector2(a, b)).reverse()));
+  const [lo, hi] = panelFaces(p);
+  const depth = Math.max(hi - lo, 0.1);
+  const n = panelNormal(p);
+  const e1 = new Vector3(...p.u).normalize();
+  const e2 = new Vector3(...p.v).normalize();
+  const nv = new Vector3(...n);
+  const m = new Matrix4().makeBasis(e1, e2, nv).setPosition(new Vector3(...p.origin).addScaledVector(nv, lo));
+  return new ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 1 }).applyMatrix4(m);
 }
 
 /** A unit cylinder along Y, from y = −½ to ½, of diameter 1: one hole's bore, placed by `holeMatrices`. */

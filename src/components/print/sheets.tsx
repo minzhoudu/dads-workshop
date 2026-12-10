@@ -3,7 +3,9 @@ import { Blueprint } from "@/components/blueprint/Blueprint";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { date, money, number, plural } from "@/lib/format";
 import type { CostSection, PriceBreakdown } from "@/lib/pricing";
-import { panelRows } from "@/lib/panels";
+import { panelRows, panelSize } from "@/lib/panels";
+import { PlateDrawing } from "@/components/sketch/PlateDrawing";
+import { SheetLayouts } from "@/components/workspace/SheetLayouts";
 import type { ItemDraft, MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 
 /** Everything the printed sheets show, taken from the project as it is on screen (saved or not). */
@@ -199,7 +201,10 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
             <tbody>
               {panelRows(data.panels).map((r, k) => (
                 <tr key={k} className="break-inside-avoid">
-                  <td className={td}>{r.names.join(", ") || "Ploča"}</td>
+                  <td className={td}>
+                    {r.names.join(", ") || "Ploča"}
+                    {r.note && <div className="text-[11px] text-gray-600">{r.note}</div>}
+                  </td>
                   <td className={td}>{r.label}</td>
                   <td className={`${td} text-right font-mono font-bold whitespace-nowrap`}>
                     {number(r.w)} × {number(r.h)} mm
@@ -212,6 +217,34 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
               ))}
             </tbody>
           </table>
+          {panelRows(data.panels).some((r) => r.note) && (
+            <>
+              <SheetTitle>Limeni delovi (radionički crteži)</SheetTitle>
+              <div className="grid grid-cols-2 gap-4">
+                {panelRows(data.panels)
+                  .filter((r) => r.note)
+                  .map((r, k) => {
+                    const p = data.panels[r.indices[0]];
+                    const s = panelSize(p);
+                    return (
+                      <figure key={k} className="break-inside-avoid border border-gray-300 p-2">
+                        <figcaption className="mb-1 text-sm font-semibold">
+                          {r.names.join(", ") || "Ploča"} · {r.count} kom · {r.label}
+                          <div className="text-[11px] font-normal text-gray-600">{r.note} · {number(r.kg / r.count, 2)} kg/kom</div>
+                        </figcaption>
+                        {p.cut && <PlateDrawing cut={p.cut} w={s.w} h={s.h} mode="paper" className="h-auto w-full" />}
+                      </figure>
+                    );
+                  })}
+              </div>
+            </>
+          )}
+          {options.plan && (
+            <>
+              <SheetTitle>Raspored na tabli</SheetTitle>
+              <SheetLayouts panels={data.panels} paper />
+            </>
+          )}
         </>
       )}
 

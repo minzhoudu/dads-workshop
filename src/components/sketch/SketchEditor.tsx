@@ -58,7 +58,8 @@ import {
   type ViewDef,
   type ViewKey,
 } from "@/lib/sketch/views";
-import { barsOf, nextPanelLabel, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPolygon, placeOf, planFill, type FillPlan } from "@/lib/panels";
+import { barsOf, nextPanelLabel, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPath, placeOf, planFill, type FillPlan } from "@/lib/panels";
+import { barEndPlaces, viewPlace, type PlatePlace } from "@/lib/sketch/platePlaces";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
@@ -74,6 +75,7 @@ import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
 import { SelectionPanel } from "./SelectionPanel";
 import { FillDialog } from "./FillDialog";
 import { PanelPanel } from "./PanelPanel";
+import { PlateEditor } from "./PlateEditor";
 
 /** Grid and length rounding, in mm. */
 const STEP = 10;
@@ -110,7 +112,9 @@ type Drag =
   | { kind: "stretch"; startX: number; startY: number; moved: boolean; i: number; startP: P2; start: MemberDraft[]; key: string }
   /** Selection rectangle; `base` is kept when Ctrl/Shift was held, `tap` decides what a plain click does. */
   | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none"; panel?: number }
-  | { kind: "pinch"; lastDist: number; lastMid: P2 };
+  | { kind: "pinch"; lastDist: number; lastMid: P2 }
+  /** Moving a cut plate (one not stretched with a frame) across the view. */
+  | { kind: "plate"; startX: number; startY: number; moved: boolean; k: number; startP: P2; origin: Vec3; key: string };
 
 type Tool = "select" | "draw" | "measure" | "angle" | "stretch";
 
@@ -221,6 +225,8 @@ export function SketchEditor(props: SketchEditorProps) {
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
   const [holesFor, setHolesFor] = useState<number[] | null>(null);
   const [fittingsFor, setFittingsFor] = useState<number[] | null>(null);
+  /** The sheet-metal part editor: a new plate with where it may go, or plate `edit` changed. */
+  const [plateFor, setPlateFor] = useState<{ initial: PanelDraft; places?: PlatePlace[]; edit?: number } | null>(null);
   /** "Moji delovi" open, to put a part at this point. */
   const [partsAt, setPartsAt] = useState<P2 | null>(null);
   const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
@@ -612,6 +618,7 @@ export function SketchEditor(props: SketchEditorProps) {
         { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
         { label: "Ubaci moj deo…", title: "Deo koji si sačuvao u Moje delove, po želji u ogledalu", onClick: () => openParts(m.p) },
         { label: "Ispuni polje ovde…", title: "Ploča (lim, drvo, polikarbonat) u otvoru oko ove tačke", onClick: () => fillAround(m.p) },
+        { label: "Limeni deo ovde…", title: "Ploča isečena po meri: oblik, zaobljeni uglovi, rupe", onClick: () => openPlate([viewPlace(view, m.p, defaultDepth())]) },
         "separator",
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
         { label: "Uklopi prikaz", onClick: fit },
@@ -658,6 +665,12 @@ export function SketchEditor(props: SketchEditorProps) {
         label: n > 1 ? `Okov… (${n})` : "Okov…",
         title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
         onClick: () => setFittingsFor(sel),
+      },
+      {
+        label: "Limeni deo na kraj šipke…",
+        disabled: n !== 1,
+        title: n !== 1 ? "Za jednu izabranu šipku" : "Ankerska ili završna ploča preko kraja šipke: oblik i rupe po meri",
+        onClick: () => openPlate(barEndPlaces(members[sel[0]]), members[sel[0]].group),
       },
       {
         label: "Ispuni polje…",
@@ -744,6 +757,19 @@ export function SketchEditor(props: SketchEditorProps) {
     openFill(around, pointAt(view, p, depth));
   }
 
+  /** The sheet-metal part editor for a new plate, placed at one of `places`. */
+  function openPlate(places: PlatePlace[], group = "") {
+    if (!editing || !places.length) return;
+    const initial: PanelDraft = { group, label: nextPanelLabel(panels), material: "LIM_3_1250x2500", ...places[0].frame(200, 200) };
+    setPlateFor({ initial, places });
+  }
+
+  /** The sheet-metal part editor for plate `k`. */
+  function editPlate(k: number) {
+    if (!editing || !panels[k]) return;
+    setPlateFor({ initial: panels[k], edit: k });
+  }
+
   function removePanel(k: number) {
     if (!editing) return;
     props.onPanelsChange(panels.filter((_, j) => j !== k));
@@ -754,7 +780,12 @@ export function SketchEditor(props: SketchEditorProps) {
     if (!editing) return [{ label: "✎ Uredi crtež", onClick: props.onStartEdit }];
     const p = panels[k];
     return [
-      { label: "Izmeni…", onClick: () => editPanel(k) },
+      ...(p.cut
+        ? [{ label: "Izmeni oblik i rupe…", onClick: () => editPlate(k) }]
+        : [
+            { label: "Izmeni…", onClick: () => editPanel(k) },
+            { label: "Oblik i rupe…", title: "Iseci ploču po meri: zaobljeni ili zarubljeni uglovi, temena, rupe", onClick: () => editPlate(k) },
+          ]),
       {
         label: "Materijal",
         items: PANEL_MATERIALS.map((mat) => ({
@@ -1009,6 +1040,10 @@ export function SketchEditor(props: SketchEditorProps) {
     // A plate: a click selects it; a drag from it still draws a selection rectangle or pans.
     const panelAttr = (e.target as Element).closest("[data-panel]")?.getAttribute("data-panel");
     const panel = panelAttr != null && !drawing ? Number(panelAttr) : undefined;
+    if (panel !== undefined && editing && tool === "select" && panels[panel]?.cut) {
+      drag.current = { kind: "plate", ...base, k: panel, startP: toSvg(e.clientX, e.clientY), origin: panels[panel].origin, key: nextKey() };
+      return;
+    }
     if (panel !== undefined) {
       drag.current = mouse
         ? { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: additive ? sel : [], tap: "none", panel }
@@ -1091,6 +1126,20 @@ export function SketchEditor(props: SketchEditorProps) {
     }
 
     const p = toSvg(e.clientX, e.clientY);
+    if (d.kind === "plate") {
+      const step = free ? 1 : 5;
+      const du = Math.round((p[0] - d.startP[0]) / step) * step;
+      const dv = Math.round((p[1] - d.startP[1]) / step) * step;
+      const origin = [...d.origin] as Vec3;
+      origin[view.u] += du;
+      origin[view.v] += view.flipV ? -dv : dv;
+      props.onPanelsChange(
+        panels.map((q, j) => (j === d.k ? { ...q, origin } : q)),
+        d.key,
+      );
+      setLive({ p, text: `↔ ${number(du)}  ↕ ${number(-dv)}` });
+      return;
+    }
     if (d.kind === "box") {
       // The selection follows the rectangle live, so you see what you are about to pick.
       const hits = boxHits(d.a, p, e.altKey);
@@ -1213,6 +1262,10 @@ export function SketchEditor(props: SketchEditorProps) {
       if (d.moved && e.type !== "pointercancel") {
         finishDraw(d.startP, d.depth, drawTarget(toSvg(e.clientX, e.clientY), d.startP, !snapOn || e.shiftKey).p);
       }
+      return;
+    }
+    if (d.kind === "plate") {
+      if (!d.moved) pickPanel(d.k);
       return;
     }
     if (d.moved || e.type === "pointercancel") return;
@@ -1624,12 +1677,12 @@ export function SketchEditor(props: SketchEditorProps) {
             .map(({ p, k }) => {
               const color = PANEL_COLORS[panelMaterial(p.material).kind];
               const on = activePanel === k;
-              const poly = panelPolygon(view, p);
               return (
-                <polygon
+                <path
                   key={`panel${k}`}
                   data-panel={k}
-                  points={poly.map((q) => q.join(",")).join(" ")}
+                  d={panelPath(view, p)}
+                  fillRule="evenodd"
                   fill={on ? "rgba(255,138,61,0.35)" : color.fill}
                   fillOpacity={on ? 1 : 0.28}
                   stroke={on ? "#ff8a3d" : color.stroke}
@@ -1640,7 +1693,7 @@ export function SketchEditor(props: SketchEditorProps) {
                   style={{ cursor: "pointer" }}
                 >
                   <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}`}</title>
-                </polygon>
+                </path>
               );
             })}
 
@@ -1950,6 +2003,26 @@ export function SketchEditor(props: SketchEditorProps) {
         />
       )}
 
+      {plateFor && (
+        <PlateEditor
+          initial={plateFor.initial}
+          places={plateFor.places}
+          onSubmit={(panel) => {
+            const k = plateFor.edit;
+            if (k !== undefined) props.onPanelsChange(panels.map((q, j) => (j === k ? panel : q)));
+            else props.onPanelsChange([...panels, panel]);
+            props.onSelect([]);
+            setSelPanel(k ?? panels.length);
+            setPlateFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+          onClose={() => {
+            setPlateFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
       {fittingsFor && (
         <FittingsDialog
           members={members}
@@ -2024,7 +2097,8 @@ export function SketchEditor(props: SketchEditorProps) {
           panel={panels[activePanel]}
           editing={editing}
           onChange={(next) => props.onPanelsChange(panels.map((q, j) => (j === activePanel ? next : q)), `panel-${activePanel}`)}
-          onEdit={() => editPanel(activePanel)}
+          onEdit={() => (panels[activePanel].cut ? editPlate(activePanel) : editPanel(activePanel))}
+          onShape={() => editPlate(activePanel)}
           onDelete={() => removePanel(activePanel)}
         />
       )}

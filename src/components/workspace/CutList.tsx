@@ -3,8 +3,10 @@
 import type { KeyboardEvent, MouseEvent } from "react";
 import { pickPosition, type Position, type StockPlan } from "@/lib/cutlist";
 import { money, number, plural } from "@/lib/format";
-import { panelMaterial, panelPurchases, panelRows } from "@/lib/panels";
+import { panelMaterial, panelPurchases, panelRows, panelSize } from "@/lib/panels";
 import type { PanelDraft } from "@/lib/types";
+import { PlateDrawing } from "@/components/sketch/PlateDrawing";
+import { SheetLayouts } from "./SheetLayouts";
 
 /** The end cuts of a position, e.g. "gerung 45° / 45° · unutra 920" or "kosi rez 45° / ravno · unutra 659". */
 function cutLabel(p: Position): string {
@@ -232,8 +234,14 @@ function PanelCutList({ panels }: { panels: PanelDraft[] }) {
             {rows.map((r, k) => (
               <tr key={k}>
                 <td className="text-steel-200">
-                  {r.names.join(", ") || "Ploča"}
-                  <div className="text-xs text-steel-400 sm:hidden">{r.label}</div>
+                  <div className="flex items-center gap-2">
+                    {r.note && <PanelThumb panel={panels[r.indices[0]]} />}
+                    <div>
+                      {r.names.join(", ") || "Ploča"}
+                      {r.note && <div className="text-xs text-steel-400">{r.note}</div>}
+                      <div className="text-xs text-steel-400 sm:hidden">{r.label}</div>
+                    </div>
+                  </div>
                 </td>
                 <td className="text-steel-300 max-sm:hidden">{r.label}</td>
                 <td className="text-right font-mono font-semibold whitespace-nowrap tabular-nums">
@@ -253,14 +261,37 @@ function PanelCutList({ panels }: { panels: PanelDraft[] }) {
           return (
             <li key={b.catalogCode}>
               {m.label}:{" "}
-              <b className="text-spark-300">
-                {m.sheet ? `${b.quantity} ${plural(b.quantity, "tabla", "table", "tabli")}` : `${number(b.quantity, 1)} m²`}
-              </b>
-              {m.sheet && ` × ${number(m.sheet[0])}×${number(m.sheet[1])} mm`}
+              {b.quantity > 0 && (
+                <>
+                  <b className="text-spark-300">{m.sheet ? `${b.quantity} ${plural(b.quantity, "tabla", "table", "tabli")}` : `${number(b.quantity, 1)} m²`}</b>
+                  {m.sheet && ` × ${number(m.sheet[0])}×${number(m.sheet[1])} mm`}
+                </>
+              )}
+              {b.quantity > 0 && b.cutM2 > 0 && " + "}
+              {b.cutM2 > 0 && (
+                <>
+                  <b className="text-spark-300">{number(b.cutM2, 2)} m²</b> za sečene delove (iz ostatka ili kupljenog komada)
+                </>
+              )}
             </li>
           );
         })}
       </ul>
+      {buy.some((b) => panelMaterial(b.catalogCode).sheet) && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-semibold text-steel-300 hover:text-steel-100">Raspored na tabli</summary>
+          <div className="mt-2">
+            <SheetLayouts panels={panels} />
+          </div>
+        </details>
+      )}
     </>
   );
+}
+
+/** A cut plate's shape, small, beside its row. */
+function PanelThumb({ panel }: { panel: PanelDraft }) {
+  if (!panel.cut) return null;
+  const { w, h } = panelSize(panel);
+  return <PlateDrawing cut={panel.cut} w={w} h={h} mode="thumb" className="h-10 w-10 shrink-0" />;
 }

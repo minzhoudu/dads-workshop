@@ -58,6 +58,17 @@ const panelSchema = z.object({
   side: z.union([z.literal(1), z.literal(0), z.literal(-1)]),
   place: z.enum(["over+", "over-", "inside0", "inside+", "inside-"]).optional(),
   inset: z.number().min(-500).max(500).optional(),
+  cut: z
+    .object({
+      shape: z.enum(["poly", "circle"]),
+      points: z
+        .array(z.object({ x: z.number().min(-1).max(30000), y: z.number().min(-1).max(30000), r: z.number().min(0).max(5000).optional(), c: z.number().min(0).max(5000).optional() }))
+        .min(3)
+        .max(200)
+        .optional(),
+      holes: z.array(z.object({ x: z.number().min(-1).max(30000), y: z.number().min(-1).max(30000), d: z.number().min(0.5).max(2000) })).max(500),
+    })
+    .optional(),
 });
 
 const itemSchema = z.object({

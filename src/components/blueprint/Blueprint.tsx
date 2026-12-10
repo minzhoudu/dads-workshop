@@ -8,7 +8,7 @@ import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks, type HoleMarks } from "@/lib/sketch/holes2d";
 import { outline } from "@/lib/sketch/ops";
 import { VIEWS, type Axis, type P2, type ViewDef } from "@/lib/sketch/views";
-import { panelDepth, panelPolygon } from "@/lib/panels";
+import { panelDepth, panelPath, panelPolygon } from "@/lib/panels";
 import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { DimH, DimV, PAPER_DIMS, SCREEN_DIMS, type DimColors } from "./dims";
 
@@ -228,7 +228,7 @@ function BlueprintView({
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
   const plates = panels
-    .map((p) => ({ depth: panelDepth(view, p), points: panelPolygon(view, p) }))
+    .map((p) => ({ depth: panelDepth(view, p), points: panelPolygon(view, p), d: panelPath(view, p), cut: !!p.cut }))
     .sort((p, q) => p.depth - q.depth);
   const xs = [...shapes, ...plates].flatMap((s) => s.points.map((p) => p[0]));
   const ys = [...shapes, ...plates].flatMap((s) => s.points.map((p) => p[1]));
@@ -262,13 +262,14 @@ function BlueprintView({
       <svg viewBox={vb.join(" ")} className="block h-auto w-full" style={{ maxHeight: pal.maxHeight }} onClick={onClear}>
         <g>
           {plates.map((p, i) => (
-            <polygon
+            <path
               key={`plate${i}`}
-              points={p.points.map((q) => q.join(",")).join(" ")}
+              d={p.d}
+              fillRule="evenodd"
               fill={pal.plateFill}
               stroke={pal.plateStroke}
               strokeWidth={1}
-              strokeDasharray="6 3"
+              strokeDasharray={p.cut ? undefined : "6 3"}
               vectorEffect="non-scaling-stroke"
             />
           ))}
