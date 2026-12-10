@@ -256,11 +256,12 @@ const FOLLOW_REACH = 200;
  */
 export function followPanels(before: MemberDraft[], after: MemberDraft[], panels: PanelDraft[]): PanelDraft[] {
   if (!panels.length || after.length < before.length || before === after) return panels;
-  const ends = before.flatMap((m, i) => [
-    { p: m.a, d: sub(after[i].a, m.a) },
-    { p: m.b, d: sub(after[i].b, m.b) },
+  const allEnds = before.flatMap((m, i) => [
+    { p: m.a, d: sub(after[i].a, m.a), i },
+    { p: m.b, d: sub(after[i].b, m.b), i },
   ]);
-  if (ends.every((e) => len(e.d) < 0.01)) return panels;
+  if (allEnds.every((e) => len(e.d) < 0.01)) return panels;
+  let ends = allEnds;
   const shift = (c: Vec3): Vec3 => {
     let bestD = FOLLOW_REACH;
     let move: Vec3 = [0, 0, 0];
@@ -273,10 +274,15 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
     }
     return add(c, move);
   };
-  /** A cut plate keeps its size: it moves the way the bar end nearest its middle moved. */
+  /**
+   * A cut plate keeps its size: it moves the way the bar end nearest its middle moved, of the ends
+   * that lie on the plate (an anchor plate on its post, a cover sheet on its frame). A plate merely
+   * lying near a bar stays where it is.
+   */
   const carry = (p: PanelDraft): Vec3 => {
     const c = panelCentre(p);
-    let bestD = FOLLOW_REACH;
+    ends = allEnds.filter((e) => endOnPlate(p, e.p));
+    let bestD = Infinity;
     let move: Vec3 = [0, 0, 0];
     for (const e of ends) {
       const dist = len(sub(e.p, c));
@@ -295,6 +301,10 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
       changed = true;
       return { ...p, origin: roundV(add(p.origin, d)) };
     }
+    // A plate in a frame stretches with the bars of that frame only, not with any bar near a corner.
+    const own = new Set(frameBars(before, p));
+    ends = allEnds.filter((e) => own.has(e.i));
+    if (!ends.length) return p;
     const c0 = shift(p.origin);
     const c1 = shift(add(p.origin, p.u));
     const c3 = shift(add(p.origin, p.v));
@@ -304,6 +314,46 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
     return next;
   });
   return changed ? out : panels;
+}
+
+/** Whether bar end `e` lies on the plate: over its face (give or take a little) and close to its plane. */
+export function endOnPlate(p: PanelDraft, e: Vec3): boolean {
+  const r = sub(e, p.origin);
+  const x = dot(r, unit(p.u));
+  const y = dot(r, unit(p.v));
+  const m = 30;
+  return Math.abs(dot(r, panelNormal(p))) <= 120 && x >= -m && x <= len(p.u) + m && y >= -m && y <= len(p.v) + m;
+}
+
+/**
+ * The bars a plate in a frame lies in or on: bars in its plane running along one of its edges for a
+ * good part of that edge (the rails and posts around an opening). Needs no profiles, so it is a little
+ * generous across the edge.
+ */
+function frameBars(members: MemberDraft[], p: PanelDraft): number[] {
+  const e1 = unit(p.u);
+  const e2 = unit(p.v);
+  const n = panelNormal(p);
+  const w = len(p.u);
+  const h = len(p.v);
+  const margin = 80 + Math.abs(p.inset ?? 0);
+  const out: number[] = [];
+  members.forEach((m, i) => {
+    const d = sub(m.b, m.a);
+    const l = len(d);
+    if (l < 1) return;
+    const q = [m.a, m.b].map((e) => sub(e, p.origin));
+    if (q.some((r) => Math.abs(dot(r, n)) > 150)) return;
+    const xs = q.map((r) => dot(r, e1));
+    const ys = q.map((r) => dot(r, e2));
+    const along = (a: number[], b: number[], edge: number, size: number) =>
+      // Runs along the edge: about level with it, and covering at least a third of it.
+      b.every((v) => Math.abs(v) <= margin || Math.abs(v - size) <= margin) &&
+      Math.abs(b[0] - b[1]) <= margin &&
+      Math.min(Math.max(...a), edge) - Math.max(Math.min(...a), 0) >= edge / 3;
+    if (Math.abs(dot(d, e1)) / l > 0.95 ? along(xs, ys, w, h) : Math.abs(dot(d, e2)) / l > 0.95 ? along(ys, xs, h, w) : false) out.push(i);
+  });
+  return out;
 }
 
 /** The middle of the panel's reference face. */
@@ -445,15 +495,23 @@ export function panelPurchases(panels: PanelDraft[]): { catalogCode: string; qua
     const whole = mat.sheet ? list.filter((p) => !p.cut) : list;
     const cut = mat.sheet ? list.filter((p) => p.cut) : [];
     const sizes = whole.map((p) => panelSize(p));
-    const quantity = !sizes.length
-      ? 0
-      : mat.sheet
-        ? sheetsNeeded(
-            sizes.map((s) => [s.w, s.h]),
-            mat.sheet,
-          )
-        : Math.ceil(sizes.reduce((s, z) => s + z.areaM2, 0) * 10 - 1e-9) / 10;
-    const cutM2 = Math.ceil(cut.reduce((s, p) => s + panelSize(p).areaM2, 0) * 100 - 1e-9) / 100;
+    let quantity = 0;
+    let pieceM2 = cut.reduce((s, p) => s + panelSize(p).areaM2, 0);
+    if (sizes.length && mat.sheet) {
+      // Whole sheets, except a last sheet used less than half: its plates are bought by the m²
+      // (from an offcut or a cut piece), so one small plate doesn't cost a whole sheet.
+      const sheets = nestSheets(
+        sizes.map((s) => [s.w, s.h]),
+        mat.sheet,
+      );
+      const last = sheets[sheets.length - 1];
+      const used = last.reduce((s, q) => s + q.w * q.h, 0);
+      if (used < (mat.sheet[0] * mat.sheet[1]) / 2) {
+        quantity = sheets.length - 1;
+        pieceM2 += used / 1e6;
+      } else quantity = sheets.length;
+    } else if (sizes.length) quantity = Math.ceil(sizes.reduce((s, z) => s + z.areaM2, 0) * 10 - 1e-9) / 10;
+    const cutM2 = Math.ceil(pieceM2 * 100 - 1e-9) / 100;
     return { catalogCode: code, quantity, cutM2 };
   });
 }
@@ -475,7 +533,7 @@ export function panelItems(panels: PanelDraft[], catalog: CatalogItemLite[]) {
     if (cutM2 > 0 && sheet) {
       // The sheet's price spread over its area.
       const perM2 = Math.round(c.unitPrice / ((sheet[0] * sheet[1]) / 1e6));
-      out.push({ catalogCode: c.code, name: `${c.name} (sečeni delovi, po m²)`, quantity: cutM2, unit: "m²", unitPrice: perM2, generated: true });
+      out.push({ catalogCode: c.code, name: `${c.name} (delovi po m²)`, quantity: cutM2, unit: "m²", unitPrice: perM2, generated: true });
     }
     return out;
   });

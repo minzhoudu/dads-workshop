@@ -1,15 +1,22 @@
-import type { MemberDraft, Vec3 } from "@/lib/types";
+import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
 
 // Copied pieces live at module level, so they survive moving between projects in the app.
 let items: MemberDraft[] = [];
+/** The plates that lay on the copied pieces. */
+let plates: PanelDraft[] = [];
 let pastes = 0;
 
 export function getClipboard(): MemberDraft[] {
   return items;
 }
 
-export function setClipboard(next: MemberDraft[]) {
+export function getClipboardPlates(): PanelDraft[] {
+  return plates;
+}
+
+export function setClipboard(next: MemberDraft[], nextPlates: PanelDraft[] = []) {
   items = next.map((m) => ({ ...m, a: [...m.a] as Vec3, b: [...m.b] as Vec3 }));
+  plates = nextPlates.map((p) => ({ ...p, origin: [...p.origin] as Vec3 }));
   pastes = 0;
 }
 

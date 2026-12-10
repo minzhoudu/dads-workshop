@@ -1,5 +1,5 @@
-import { BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector2, Vector3 } from "three";
-import { fittingSolids } from "@/lib/fittings";
+import { BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Path, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3 } from "three";
+import { fittingSolids, type Finish, type SolidShape } from "@/lib/fittings";
 import { holeCentre, holeSpans, holesOn } from "@/lib/holes";
 import { sectionFrame, type MemberCut, type SectionLie } from "@/lib/joints";
 import { panelCorners, panelFaces, panelNormal, panelSize } from "@/lib/panels";
@@ -221,25 +221,52 @@ export function holeMatrices(m: MemberDraft, p: ProfileLite): { hole: number; ma
   return out;
 }
 
-/** A unit cube centred on the origin: a box of a fitting's shape, placed by `fittingMatrices`. */
-export function fittingBoxGeometry(): BoxGeometry {
-  return new BoxGeometry(1, 1, 1);
-}
+/**
+ * How hardware looks by what it is made of. The scene has lights but nothing to reflect, so metal is
+ * kept only half metallic: fully metallic it would look almost black.
+ */
+export const FINISH_LOOK: Record<Finish, { color: string; metalness: number; roughness: number }> = {
+  steel: { color: "#b4bcc5", metalness: 0.45, roughness: 0.4 },
+  zinc: { color: "#dde2e7", metalness: 0.45, roughness: 0.3 },
+  black: { color: "#2b2e33", metalness: 0.15, roughness: 0.5 },
+  rubber: { color: "#1a1b1d", metalness: 0, roughness: 0.95 },
+  brass: { color: "#d4ab35", metalness: 0.5, roughness: 0.35 },
+  hole: { color: "#0a0d10", metalness: 0, roughness: 1 },
+};
 
 /**
- * The solids of a piece's hardware as matrices: boxes for `fittingBoxGeometry`, cylinders for
- * `holeGeometry` (both of size 1), with the fitting's index in `m.fittings`.
+ * The solids hardware is built from, each filling the unit cube around the origin and placed by
+ * `fittingMatrices`; round ones run along Y, a cone and a pyramid narrowing toward +Y.
  */
+export function fittingGeometries(): Record<SolidShape, BufferGeometry> {
+  const pyramid = new CylinderGeometry(0, Math.SQRT1_2, 1, 4, 1);
+  pyramid.rotateY(Math.PI / 4);
+  // A ring 1 across and 0.4 across its hole, its tube stretched to the whole height.
+  const torus = new TorusGeometry(0.35, 0.15, 16, 48);
+  torus.rotateX(Math.PI / 2);
+  torus.scale(1, 1 / 0.3, 1);
+  return {
+    box: new BoxGeometry(1, 1, 1),
+    cyl: new CylinderGeometry(0.5, 0.5, 1, 32, 1),
+    cone: new CylinderGeometry(0.3, 0.5, 1, 32, 1),
+    pyramid,
+    sphere: new SphereGeometry(0.5, 24, 16),
+    torus,
+  };
+}
+
+/** The solids of a piece's hardware as matrices for `fittingGeometries`, with the fitting's index in `m.fittings`. */
 export function fittingMatrices(
   m: MemberDraft,
   p: ProfileLite | undefined,
   itemOf: (code: string) => { code: string; name: string } | undefined,
-): { fit: number; shape: "box" | "cyl"; matrix: Matrix4 }[] {
+): { fit: number; shape: SolidShape; finish: Finish; matrix: Matrix4 }[] {
   if (!m.fittings?.length) return [];
   return m.fittings.flatMap((x, k) =>
     fittingSolids(m, x, p, itemOf(x.code)).map((s) => ({
       fit: k,
       shape: s.shape,
+      finish: s.finish,
       matrix: new Matrix4().makeBasis(new Vector3(...s.axes[0]), new Vector3(...s.axes[1]), new Vector3(...s.axes[2])).setPosition(...s.centre),
     })),
   );

@@ -270,7 +270,7 @@ function PanelCutList({ panels }: { panels: PanelDraft[] }) {
               {b.quantity > 0 && b.cutM2 > 0 && " + "}
               {b.cutM2 > 0 && (
                 <>
-                  <b className="text-spark-300">{number(b.cutM2, 2)} m²</b> za sečene delove (iz ostatka ili kupljenog komada)
+                  <b className="text-spark-300">{number(b.cutM2, 2)} m²</b> za manje delove (iz ostatka ili kupljenog komada)
                 </>
               )}
             </li>

@@ -17,9 +17,11 @@ import { endsTo, resolveCuts, type EndTo } from "@/lib/joints";
 import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { placeBalloons } from "@/lib/sketch/balloons";
-import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
+import { getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
+import { mirrorPanel } from "@/lib/mirror";
+import { sectionMarks } from "@/lib/sketch/section2d";
 import { nextBarLabel, numberCopies } from "@/lib/sketch/labels";
-import { boundsOf, canTurn, depthHalf, depthRange, mirrorDepth, outline, toDepth, translate, viewHalf } from "@/lib/sketch/ops";
+import { boundsOf, canTurn, depthHalf, depthRange, mirrorDepth, outline, translate, viewHalf } from "@/lib/sketch/ops";
 import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks } from "@/lib/sketch/holes2d";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
@@ -69,7 +71,7 @@ import { FittingsDialog } from "./FittingsDialog";
 import { HolesDialog } from "./HolesDialog";
 import { PartsDialog } from "./PartsDialog";
 import { SavePartDialog } from "./SavePartDialog";
-import { LEAN_TITLE, jointError, jointMenuItems, leanSelection } from "./jointMenu";
+import { LEAN_NONE, LEAN_TITLE, canLean, jointError, jointMenuItems, leanSelection } from "./jointMenu";
 import { GroupDialog } from "./GroupDialog";
 import { ResizePopup, stretchPlan, type ResizePlan, type StretchSide } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
@@ -264,7 +266,7 @@ export function SketchEditor(props: SketchEditorProps) {
   /** The plate clicked last; it counts as selected while no bars are. */
   const [selPanel, setSelPanel] = useState<number | null>(null);
   /** The fill dialog, open with the field worked out from these bars. */
-  const [fillFor, setFillFor] = useState<{ plan: FillPlan; count: number; edit?: number } | null>(null);
+  const [fillFor, setFillFor] = useState<{ plan: FillPlan; count: number; edit?: number; fromClick?: boolean; fields?: { label: string; note: string; plan: FillPlan; count: number }[] } | null>(null);
   /** Space held: dragging with the mouse pans instead of selecting. */
   const [spaceHeld, setSpaceHeld] = useState(false);
 
@@ -431,12 +433,42 @@ export function SketchEditor(props: SketchEditorProps) {
   // ---- clipboard ----
   function copySelection() {
     if (!sel.length) return;
-    setClipboard(sel.map((i) => members[i]));
+    setClipboard(
+      sel.map((i) => members[i]),
+      platesFor(sel),
+    );
     setClipCount(sel.length);
   }
 
-  /** Adds copies of `pieces`, moved so their center lands on `at` (or offset from the originals), and selects them. */
-  function placeCopies(pieces: MemberDraft[], at: P2 | null, offsetSteps: number) {
+  /** The plates lying on pieces `indices` (a sheet on its frame), which go with them when copied. */
+  function platesFor(indices: number[]): PanelDraft[] {
+    return platesWith(members, panels, indices).map((k) => panels[k]);
+  }
+
+  const movePlate = (p: PanelDraft, d: Vec3): PanelDraft => ({ ...p, origin: p.origin.map((c, k) => Math.round((c + d[k]) * 10) / 10) as Vec3 });
+
+  /** How far pieces move along the depth axis so the first of them sits at `depth` (see toDepth). */
+  function depthShift(pieces: MemberDraft[], depth: number): Vec3 {
+    const d: Vec3 = [0, 0, 0];
+    if (!pieces.length) return d;
+    const [lo, hi] = depthRange(view, pieces[0]);
+    d[view.depth] = depth - (lo + hi) / 2;
+    return d;
+  }
+
+  /** The drawing with pieces changed and plates added, as one step; copied plates get the next free names. */
+  function changeWithPlates(nextMembers: MemberDraft[], added: PanelDraft[], keep: PanelDraft[] = panels) {
+    if (!added.length && keep === panels) {
+      onChange(nextMembers);
+      return;
+    }
+    let all = keep;
+    for (const p of added) all = [...all, /^Ploča \d+$/.test(p.label) ? { ...p, label: nextPanelLabel(all) } : p];
+    props.onDrawingChange(nextMembers, all);
+  }
+
+  /** Adds copies of `pieces` (and their plates), moved so their center lands on `at` (or offset from the originals), and selects them. */
+  function placeCopies(pieces: MemberDraft[], at: P2 | null, offsetSteps: number, plates: PanelDraft[] = []) {
     if (!pieces.length) return;
     let delta: P2;
     if (at) {
@@ -447,7 +479,10 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     const d = worldDelta(view, delta);
     const start = members.length;
-    onChange([...members, ...numberCopies(members, pieces.map((m) => translate(m, d)))]);
+    changeWithPlates(
+      [...members, ...numberCopies(members, pieces.map((m) => translate(m, d)))],
+      plates.map((p) => movePlate(p, d)),
+    );
     props.onSelect(pieces.map((_, k) => start + k));
   }
 
@@ -455,7 +490,13 @@ export function SketchEditor(props: SketchEditorProps) {
     const items = getClipboard();
     if (!editing || !items.length) return;
     // With a working plane chosen, pasted pieces land in it (e.g. copied from the left side to the right).
-    placeCopies(plane !== null ? toDepth(view, items, plane) : items, at, nextPasteNumber());
+    const s = plane !== null ? depthShift(items, plane) : ([0, 0, 0] as Vec3);
+    placeCopies(
+      items.map((m) => translate(m, s)),
+      at,
+      nextPasteNumber(),
+      getClipboardPlates().map((p) => movePlate(p, s)),
+    );
   }
 
   // ---- groups ----
@@ -464,16 +505,21 @@ export function SketchEditor(props: SketchEditorProps) {
 
   function copyGroup(group: string) {
     const idx = groupIndices(group);
-    setClipboard(idx.map((i) => members[i]));
+    setClipboard(
+      idx.map((i) => members[i]),
+      platesFor(idx),
+    );
     setClipCount(idx.length);
   }
 
   function duplicateGroup(group: string) {
     if (!editing) return;
+    const idx = groupIndices(group);
     placeCopies(
-      groupIndices(group).map((i) => members[i]),
+      idx.map((i) => members[i]),
       null,
       1,
+      platesFor(idx),
     );
   }
 
@@ -508,20 +554,42 @@ export function SketchEditor(props: SketchEditorProps) {
       members,
       sel.map((i) => members[i]),
     );
+    // The plates on the pieces go across with them, reflected in the same plane.
+    const ds = members.flatMap((m) => [m.a[view.depth], m.b[view.depth]]);
+    const mid = (Math.min(...ds) + Math.max(...ds)) / 2;
+    const plateIdx = platesWith(members, panels, sel);
+    const flipped = plateIdx.map((k) => mirrorPanel(panels[k], view.depth, mid));
     if (copy) {
       const start = members.length;
-      onChange([...members, ...numberCopies(members, mirrored)]);
+      changeWithPlates([...members, ...numberCopies(members, mirrored)], flipped);
       props.onSelect(mirrored.map((_, k) => start + k));
     } else {
       const byIdx = new Map(sel.map((i, k) => [i, mirrored[k]]));
-      onChange(members.map((m, i) => byIdx.get(i) ?? m));
+      const byPlate = new Map(plateIdx.map((k, j) => [k, flipped[j]]));
+      changeWithPlates(
+        members.map((m, i) => byIdx.get(i) ?? m),
+        [],
+        panels.map((p, k) => byPlate.get(k) ?? p),
+      );
     }
   }
 
   function cutSelection() {
     if (!editing || !sel.length) return;
     copySelection();
-    deleteSelected();
+    // The plates that went to the clipboard with the pieces leave with them.
+    const gone = new Set(platesWith(members, panels, sel));
+    if (!gone.size) {
+      deleteSelected();
+      return;
+    }
+    changeWithPlates(
+      members.filter((_, i) => !selSet.has(i)),
+      [],
+      panels.filter((_, k) => !gone.has(k)),
+    );
+    setSelPanel(null);
+    props.onSelect([]);
   }
 
   function duplicateSelection() {
@@ -530,6 +598,7 @@ export function SketchEditor(props: SketchEditorProps) {
       sel.map((i) => members[i]),
       null,
       1,
+      platesFor(sel),
     );
   }
 
@@ -540,21 +609,14 @@ export function SketchEditor(props: SketchEditorProps) {
 
   function insertPart(pieces: MemberDraft[], at: P2, plates: PanelDraft[] = []) {
     if (!editing || !pieces.length) return;
-    if (!plates.length) {
-      placeCopies(toDepth(view, pieces, defaultDepth()), at, 0);
-      return;
-    }
     // The pieces land centred on the point, at the working depth; the plates move the same way.
-    const [lo, hi] = depthRange(view, pieces[0]);
-    const d: Vec3 = [0, 0, 0];
-    d[view.depth] = defaultDepth() - (lo + hi) / 2;
-    const b = boundsOf(view, pieces.map((m) => translate(m, d)), byCode);
-    const w = worldDelta(view, grid([at[0] - (b.minX + b.maxX) / 2, at[1] - (b.minY + b.maxY) / 2], STEP));
-    const move: Vec3 = [d[0] + w[0], d[1] + w[1], d[2] + w[2]];
-    const start = members.length;
-    const moved = plates.map((p) => ({ ...p, label: p.label, origin: [0, 1, 2].map((k) => Math.round((p.origin[k] + move[k]) * 10) / 10) as Vec3 }));
-    props.onDrawingChange([...members, ...numberCopies(members, pieces.map((m) => translate(m, move)))], [...panels, ...moved]);
-    props.onSelect(pieces.map((_, k) => start + k));
+    const s = depthShift(pieces, defaultDepth());
+    placeCopies(
+      pieces.map((m) => translate(m, s)),
+      at,
+      0,
+      plates.map((p) => movePlate(p, s)),
+    );
   }
 
   function selectGroupOf(i: number) {
@@ -661,7 +723,8 @@ export function SketchEditor(props: SketchEditorProps) {
       },
       {
         label: n > 1 ? `Nasloni na šipku ispod (${n})` : "Nasloni na šipku ispod",
-        title: LEAN_TITLE,
+        disabled: !canLean(members, sel, byCode),
+        title: canLean(members, sel, byCode) ? LEAN_TITLE : LEAN_NONE,
         onClick: () => editing && leanSelection(members, sel, byCode, onChange),
       },
       {
@@ -764,14 +827,39 @@ export function SketchEditor(props: SketchEditorProps) {
   function fillAround(p: P2) {
     const r: Rect = { minX: p[0] - 1, maxX: p[0] + 1, minY: p[1] - 1, maxY: p[1] + 1 };
     const others = placed(members, new Set());
-    const around = [...new Set((["left", "right", "up", "down"] as const).flatMap((d) => nearest(r, others, d)?.neighbor ?? []))];
+    const ring = (list: Placed[]) => [...new Set((["left", "right", "up", "down"] as const).flatMap((d) => nearest(r, list, d)?.neighbor ?? []))];
+    const around = ring(others);
     if (around.length < 2) {
       void showMessage({ title: "Polje se ne može ispuniti", message: "Oko ove tačke nema šipki. Klikni unutar rama, ili izaberi šipke koje okružuju polje pa „Ispuni polje…“." });
       return;
     }
     // The clicked point marks which opening is meant (e.g. below or above a gate's middle rail).
-    const depth = around.reduce((s, i) => s + (members[i].a[view.depth] + members[i].b[view.depth]) / 2, 0) / around.length;
-    openFill(around, pointAt(view, p, depth));
+    const depthOf = (idx: number[]) => idx.reduce((s, i) => s + (members[i].a[view.depth] + members[i].b[view.depth]) / 2, 0) / idx.length;
+    const gap = planFill(members, byCode, around, pointAt(view, p, depthOf(around)));
+    // Between thin infill bars, the opening of the frame around them is offered too (and first): the
+    // bars as strong as the strongest around the point, e.g. a gate's posts and rails, not its pickets.
+    const size = (i: number) => {
+      const pr = byCode.get(members[i].profileCode);
+      return pr ? Math.max(pr.widthMm, pr.heightMm) : 0;
+    };
+    const strong = Math.max(...around.map(size));
+    const frame = ring(others.filter((o) => size(o.i) >= strong));
+    const sameRing = frame.length === around.length && frame.every((i) => around.includes(i));
+    const whole = !sameRing && frame.length >= 2 ? planFill(members, byCode, frame, pointAt(view, p, depthOf(frame))) : null;
+    if (whole && !("error" in whole) && !("error" in gap)) {
+      setFillFor({
+        plan: whole,
+        count: frame.length,
+        fromClick: true,
+        fields: [
+          { label: "Ceo otvor rama", note: "Ploča preko celog otvora, iza ili između tanjih šipki ispune.", plan: whole, count: frame.length },
+          { label: "Samo procep oko tačke", note: "Ploča samo između najbližih šipki oko kliknute tačke.", plan: gap, count: around.length },
+        ],
+      });
+      return;
+    }
+    if ("error" in gap) void showMessage({ title: "Polje se ne može ispuniti", message: gap.error });
+    else setFillFor({ plan: gap, count: around.length, fromClick: true });
   }
 
   /** The sheet-metal part editor for a new plate, placed at one of `places`. */
@@ -1414,6 +1502,17 @@ export function SketchEditor(props: SketchEditorProps) {
       e.preventDefault();
       if (activePanel !== null) removePanel(activePanel);
       else deleteSelected();
+    } else if (e.key in ARROWS && activePanel !== null && panels[activePanel].cut) {
+      // A plate of its own shape is nudged like the pieces.
+      e.preventDefault();
+      const step = e.shiftKey ? 1 : mod ? 100 : 10;
+      const [dx, dy] = ARROWS[e.key];
+      const wd = worldDelta(view, [dx * step, dy * step]);
+      const k = activePanel;
+      props.onPanelsChange(
+        panels.map((q, j) => (j === k ? { ...q, origin: q.origin.map((c, i) => Math.round((c + wd[i]) * 10) / 10) as Vec3 } : q)),
+        `nudge-plate:${view.key}:${k}`,
+      );
     } else if (e.key in ARROWS && sel.length) {
       e.preventDefault();
       // 10 mm per press; Shift for fine 1 mm steps, Ctrl for 100 mm jumps.
@@ -1442,7 +1541,8 @@ export function SketchEditor(props: SketchEditorProps) {
       const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
       const round = profile.kind === "round_tube" || profile.kind === "round_bar";
       const points = outline(view, m, profile, cuts[i]);
-      return { i, m, a, b, t, len2d, depth, round, points, dim: offPlane.has(i), holes: holeMarks(view, m, profile), fits: fittingMarks(view, m, profile, (c) => itemByCode.get(c)) };
+      const sec = sectionMarks(view, m, profile, cuts[i]);
+      return { i, m, a, b, t, len2d, depth, round, points, sec, dim: offPlane.has(i), holes: holeMarks(view, m, profile), fits: fittingMarks(view, m, profile, (c) => itemByCode.get(c)) };
     })
     .filter((s) => s !== null)
     .sort((s1, s2) => s1.depth - s2.depth);
@@ -1579,67 +1679,70 @@ export function SketchEditor(props: SketchEditorProps) {
         />
       )}
 
-      {tool === "measure" && (
-        <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
-          {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
-          <span className="grid">
-            {[
-              "Klikni prvu tačku, pa drugu. Lepi se za krajeve, uglove i ivice delova (Shift isključuje); vodoravno i uspravno se samo poravna.",
-              "Klikni drugu tačku. Do nje možeš da zumiraš točkićem i pomeriš crtež srednjim tasterom. Esc ili desni klik poništava.",
-              "Novi klik počinje novo merenje. Esc ili desni klik briše merenje.",
-            ].map((t, k) => (
-              <span key={k} className={`col-start-1 row-start-1 ${k === (!measure ? 0 : measure.done ? 2 : 1) ? "" : "invisible"}`}>
-                {t}
-              </span>
-            ))}
-          </span>
-        </div>
-      )}
-
-      {tool === "angle" && (
-        <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
-          {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
-          <span className="grid">
-            {[
-              "Klikni teme ugla (gde se šipke sastaju), pa po jednu tačku na svakom kraku. Lepi se za krajeve, uglove i ivice delova (Shift isključuje).",
-              "Klikni tačku na prvom kraku. Esc ili desni klik poništava.",
-              "Klikni tačku na drugom kraku. Esc ili desni klik poništava.",
-              "Ugao je na crtežu, uz dopunu do 180°. Novi klik počinje novo merenje, Esc ili desni klik ga briše.",
-            ].map((t, k) => (
-              <span key={k} className={`col-start-1 row-start-1 ${k === Math.min(protractor?.pts.length ?? 0, 3) ? "" : "invisible"}`}>
-                {t} Ovo je ugao kako se vidi u ovom pogledu; za šipke koje ne leže u njemu izmeri u 3D.
-              </span>
-            ))}
-          </span>
-        </div>
-      )}
-
-      {editing && tool === "stretch" && (
-        <div className="mb-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
-          Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju. Po
-          10 mm, Shift po 1 mm. Tačnu meru upiši klikom na kotu.
-        </div>
-      )}
-
-      {drawing && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
-          <span className="w-56">
-            <ProfileSelect profiles={profiles} value={drawProfile} onChange={setDrawProfile} className="input py-1 text-xs" />
-          </span>
-          {/* Both texts take the same space, so the drawing does not jump under the pointer when a
-              drag starts and the text changes. */}
-          <span className="grid">
-            <span className={`col-start-1 row-start-1 ${drawStart ? "invisible" : ""}`}>
-              Pritisni na početak šipke, drži i vuci do kraja, pa pusti. Kraj se lepi za krajeve, sredine i stranice drugih delova.
-            </span>
-            <span className={`col-start-1 row-start-1 ${drawStart ? "" : "invisible"}`}>Vuci do kraja šipke i pusti. Esc odustaje.</span>
-          </span>
-        </div>
-      )}
-
       <div
         className={`drawing-area relative overflow-hidden rounded-lg bg-[#0c3a66] ${editing ? "ring-2 ring-spark-500/70" : "ring-1 ring-sky-200/10"}`}
       >
+        {/* The hints for the tool lie over the top of the drawing, so the drawing never moves under
+            the pointer when a tool is picked. */}
+        <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-col gap-2">
+          {tool === "measure" && (
+            <div className="rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
+              {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
+              <span className="grid">
+                {[
+                  "Klikni prvu tačku, pa drugu. Lepi se za krajeve, uglove i ivice delova (Shift isključuje); vodoravno i uspravno se samo poravna.",
+                  "Klikni drugu tačku. Do nje možeš da zumiraš točkićem i pomeriš crtež srednjim tasterom. Esc ili desni klik poništava.",
+                  "Novi klik počinje novo merenje. Esc ili desni klik briše merenje.",
+                ].map((t, k) => (
+                  <span key={k} className={`col-start-1 row-start-1 ${k === (!measure ? 0 : measure.done ? 2 : 1) ? "" : "invisible"}`}>
+                    {t}
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
+
+          {tool === "angle" && (
+            <div className="rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
+              {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
+              <span className="grid">
+                {[
+                  "Klikni teme ugla (gde se šipke sastaju), pa po jednu tačku na svakom kraku. Lepi se za krajeve, uglove i ivice delova (Shift isključuje).",
+                  "Klikni tačku na prvom kraku. Esc ili desni klik poništava.",
+                  "Klikni tačku na drugom kraku. Esc ili desni klik poništava.",
+                  "Ugao je na crtežu, uz dopunu do 180°. Novi klik počinje novo merenje, Esc ili desni klik ga briše.",
+                ].map((t, k) => (
+                  <span key={k} className={`col-start-1 row-start-1 ${k === Math.min(protractor?.pts.length ?? 0, 3) ? "" : "invisible"}`}>
+                    {t} Ovo je ugao kako se vidi u ovom pogledu; za šipke koje ne leže u njemu izmeri u 3D.
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
+
+          {editing && tool === "stretch" && (
+            <div className="rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
+              Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju. Po
+              10 mm, Shift po 1 mm. Tačnu meru upiši klikom na kotu.
+            </div>
+          )}
+
+          {drawing && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
+              <span className="w-56">
+                <ProfileSelect profiles={profiles} value={drawProfile} onChange={setDrawProfile} className="input py-1 text-xs" />
+              </span>
+              {/* Both texts take the same space, so the drawing does not jump under the pointer when a
+                  drag starts and the text changes. */}
+              <span className="grid">
+                <span className={`col-start-1 row-start-1 ${drawStart ? "invisible" : ""}`}>
+                  Pritisni na početak šipke, drži i vuci do kraja, pa pusti. Kraj se lepi za krajeve, sredine i stranice drugih delova.
+                </span>
+                <span className={`col-start-1 row-start-1 ${drawStart ? "" : "invisible"}`}>Vuci do kraja šipke i pusti. Esc odustaje.</span>
+              </span>
+            </div>
+          )}
+        </div>
         <svg
           ref={svgRef}
           viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
@@ -1728,7 +1831,13 @@ export function SketchEditor(props: SketchEditorProps) {
                 opacity={s.dim ? 0.22 : 1}
                 pointerEvents={s.dim ? "none" : undefined}
               >
-                {s.round && s.len2d < 0.5 ? (
+                {s.sec.endOn ? (
+                  // Seen end-on, the real section (an L, a U, a ring); its box stays the place to click.
+                  <>
+                    <polygon points={s.points.map((p) => p.join(",")).join(" ")} fill="transparent" stroke="none" />
+                    <path d={s.sec.endOn} fillRule="evenodd" fill={fill} stroke={stroke} strokeWidth={isSel ? 2 : 1} vectorEffect="non-scaling-stroke" />
+                  </>
+                ) : s.round && s.len2d < 0.5 ? (
                   <circle cx={s.a[0]} cy={s.a[1]} r={s.t / 2} fill={fill} stroke={stroke} strokeWidth={isSel ? 2 : 1} vectorEffect="non-scaling-stroke" />
                 ) : (
                   <polygon
@@ -1739,6 +1848,21 @@ export function SketchEditor(props: SketchEditorProps) {
                     vectorEffect="non-scaling-stroke"
                   />
                 )}
+                {s.sec.lines.map((l, k) => (
+                  <line
+                    key={`e${k}`}
+                    x1={l.p[0]}
+                    y1={l.p[1]}
+                    x2={l.q[0]}
+                    y2={l.q[1]}
+                    stroke={stroke}
+                    strokeWidth={1}
+                    strokeOpacity={l.hidden ? 0.6 : 0.9}
+                    strokeDasharray={l.hidden ? "5 3" : undefined}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
                 {s.holes.circles.map((h, k) => (
                   <circle key={`h${k}`} cx={h.c[0]} cy={h.c[1]} r={h.r} fill="#04213d" stroke={stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
                 ))}
@@ -2088,6 +2212,8 @@ export function SketchEditor(props: SketchEditorProps) {
         <FillDialog
           plan={fillFor.plan}
           count={fillFor.count}
+          fields={fillFor.fields}
+          fromClick={fillFor.fromClick}
           initialLabel={fillFor.edit !== undefined ? panels[fillFor.edit].label : nextPanelLabel(panels)}
           editing={
             fillFor.edit !== undefined

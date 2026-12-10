@@ -1,4 +1,5 @@
-import { panelCentre, panelCorners } from "@/lib/panels";
+import { endOnPlate, nextPanelLabel, panelCentre, panelCorners } from "@/lib/panels";
+import { numberCopies } from "@/lib/sketch/labels";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
 
 /** A saved part ("Moji delovi") as the client gets it. */
@@ -16,7 +17,8 @@ const PLATE_REACH = 60;
 
 /**
  * The plates that go with pieces `indices`: those whose middle lies within the box of the pieces'
- * ends (give or take a little), like a sheet over a frame or an anchor plate under a post.
+ * ends (give or take a little), like a sheet over a frame, and those an end of one of them lies on,
+ * like an anchor plate under a post.
  */
 export function platesWith(members: MemberDraft[], panels: PanelDraft[], indices: number[]): number[] {
   const list = indices.filter((i) => i < members.length).map((i) => members[i]);
@@ -25,7 +27,8 @@ export function platesWith(members: MemberDraft[], panels: PanelDraft[], indices
   const hi = [0, 1, 2].map((k) => Math.max(...list.flatMap((m) => [m.a[k], m.b[k]])) + PLATE_REACH);
   return panels.flatMap((p, k) => {
     const c = panelCentre(p);
-    return [0, 1, 2].every((i) => c[i] >= lo[i] && c[i] <= hi[i]) ? [k] : [];
+    const inside = [0, 1, 2].every((i) => c[i] >= lo[i] && c[i] <= hi[i]);
+    return inside || list.some((m) => endOnPlate(p, m.a) || endOnPlate(p, m.b)) ? [k] : [];
   });
 }
 
@@ -59,4 +62,29 @@ export function piecesWord(n: number): string {
   if (d === 1 && dd !== 11) return `${n} deo`;
   if (d >= 2 && d <= 4 && (dd < 12 || dd > 14)) return `${n} dela`;
   return `${n} delova`;
+}
+
+/**
+ * Copies of pieces `indices` and the plates on them, moved by `d`, added to the drawing: the pieces
+ * numbered on, plates named "Ploča n" given the next free names. Returns the new drawing and the
+ * indices of the new pieces.
+ */
+export function addCopies(
+  members: MemberDraft[],
+  panels: PanelDraft[],
+  pieces: MemberDraft[],
+  plates: PanelDraft[],
+  d: Vec3,
+): { members: MemberDraft[]; panels: PanelDraft[]; added: number[] } {
+  const move = (p: Vec3): Vec3 => [r1(p[0] + d[0]), r1(p[1] + d[1]), r1(p[2] + d[2])];
+  const copies = numberCopies(
+    members,
+    pieces.map((m) => ({ ...m, a: move(m.a), b: move(m.b) })),
+  );
+  let all = panels;
+  for (const p of plates) {
+    const q = { ...p, origin: move(p.origin) };
+    all = [...all, /^Ploča \d+$/.test(p.label) ? { ...q, label: nextPanelLabel(all) } : q];
+  }
+  return { members: [...members, ...copies], panels: all, added: copies.map((_, k) => members.length + k) };
 }
