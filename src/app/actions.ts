@@ -14,6 +14,15 @@ import type { ItemDraft, MemberDraft } from "@/lib/types";
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 
+const holeSchema = z.object({
+  at: z.number().min(0).max(30000),
+  d: z.number().min(1).max(100),
+  axis: z.enum(["x", "y"]),
+  side: z.union([z.literal(1), z.literal(-1)]),
+  off: z.number().min(-500).max(500).optional(),
+  through: z.boolean().optional(),
+});
+
 const memberSchema = z.object({
   group: z.string().max(120),
   label: z.string().max(120),
@@ -26,6 +35,7 @@ const memberSchema = z.object({
   fitB: z.boolean().optional(),
   turned: z.boolean().optional(),
   roll: z.number().min(-360).max(360).optional(),
+  holes: z.array(holeSchema).max(200).optional(),
 });
 
 const panelSchema = z.object({

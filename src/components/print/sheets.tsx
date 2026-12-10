@@ -162,7 +162,10 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
           {data.positions.map((p) => (
             <tr key={p.no} className="break-inside-avoid">
               <td className={`${td} font-bold`}>{p.no}</td>
-              <td className={td}>{p.labels.join(", ")}</td>
+              <td className={td}>
+                {p.labels.join(", ")}
+                {p.holes && <div className="text-[11px] text-gray-600">Rupe: {p.holes}</div>}
+              </td>
               <td className={td}>{p.profile.name}</td>
               <td className={`${td} text-right font-mono font-bold whitespace-nowrap`}>{number(p.lengthMm)} mm</td>
               <td className={`${td} whitespace-nowrap`}>{cutText(p)}</td>

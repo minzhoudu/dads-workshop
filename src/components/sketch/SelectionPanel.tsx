@@ -7,6 +7,7 @@ import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
+import { HolesPanel } from "./HolesPanel";
 import { LEAN_TITLE, buttNote, leanSelection } from "./jointMenu";
 import { arrayCopies, canTurn, lieWord, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
@@ -65,6 +66,7 @@ export function SelectionPanel(props: Props) {
     <div className="mt-3 rounded-lg border border-steel-700 bg-steel-900/80 p-4">
       {selected.length === 1 ? <Single {...props} index={selected[0]} /> : <Multi {...props} />}
       {selected.length >= 2 && <Joints {...props} />}
+      <HolesPanel members={props.members} indices={selected} byCode={props.byCode} editing={editing} onChange={props.onChange} />
       {editing && <CopyTools {...props} />}
     </div>
   );

@@ -24,7 +24,9 @@ export function setLength(m: MemberDraft, length: number, anchor: End): MemberDr
   const from = m[anchor];
   const sign = anchor === "a" ? 1 : -1;
   const moved = roundVec([from[0] + sign * dir[0] * length, from[1] + sign * dir[1] * length, from[2] + sign * dir[2] * length]);
-  return { ...m, [other(anchor)]: moved };
+  // Holes are measured from A: when A is the end that moves, they keep their place from B.
+  const holes = anchor === "b" && m.holes ? m.holes.map((h) => ({ ...h, at: Math.round((h.at + length - len) * 10) / 10 })) : m.holes;
+  return { ...m, [other(anchor)]: moved, ...(holes && { holes }) };
 }
 
 /** Rotates the piece in the plane of the view around its `anchor` end; positive is counter-clockwise on screen. */

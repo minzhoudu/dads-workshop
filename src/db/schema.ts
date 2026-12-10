@@ -1,4 +1,4 @@
-import type { PanelDraft } from "@/lib/types";
+import type { Hole, PanelDraft } from "@/lib/types";
 import { relations } from "drizzle-orm";
 import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
@@ -199,6 +199,8 @@ export const projectMembers = pgTable("project_members", {
   turned: boolean("turned").notNull().default(false),
   /** A further turn of the section about the bar's axis, in degrees (a purlin leaning with the roof). */
   rollDeg: num("roll_deg").notNull().default(0),
+  /** Holes drilled in the piece, in its own frame (lib/holes). */
+  holes: jsonb("holes").$type<Hole[]>().notNull().default([]),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 

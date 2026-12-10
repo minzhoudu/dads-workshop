@@ -348,9 +348,9 @@ export function ProjectWorkspace({
   }
 
   /** A change made in the 3D view (a joint, removing pieces): edit mode starts first when needed. */
-  async function applyFrom3D(next: MemberDraft[]) {
+  async function applyFrom3D(next: MemberDraft[], mergeKey?: string) {
     if (!editing && !(await startEditing({ stay: true }))) return;
-    setMembers(next);
+    setMembers(next, mergeKey);
   }
 
   function cancelEditing() {

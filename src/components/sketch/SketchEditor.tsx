@@ -20,6 +20,7 @@ import { placeBalloons } from "@/lib/sketch/balloons";
 import { getClipboard, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { nextBarLabel, numberCopies } from "@/lib/sketch/labels";
 import { boundsOf, canTurn, depthHalf, depthRange, mirrorDepth, outline, toDepth, translate, viewHalf } from "@/lib/sketch/ops";
+import { holeMarks } from "@/lib/sketch/holes2d";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
   centerShift,
@@ -61,6 +62,7 @@ import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { HolesDialog } from "./HolesDialog";
 import { LEAN_TITLE, jointError, jointMenuItems, leanSelection } from "./jointMenu";
 import { GroupDialog } from "./GroupDialog";
 import { ResizePopup, stretchPlan, type ResizePlan, type StretchSide } from "./ResizePopup";
@@ -208,6 +210,7 @@ export function SketchEditor(props: SketchEditorProps) {
   /** Depth of the working plane; null works across all planes. */
   const [plane, setPlane] = useState<number | null>(null);
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
+  const [holesFor, setHolesFor] = useState<number[] | null>(null);
   const [snapOn, setSnapOn] = useState(true);
   const [posOn, setPosOnState] = useState(showPositions);
   const setPosOn = (on: boolean) => {
@@ -620,6 +623,11 @@ export function SketchEditor(props: SketchEditorProps) {
           { label: "Do sredine šipke", title: "Kraj na osi šipke u koju ulazi (mera od sredine do sredine)", onClick: () => endsOfSelection("centre") },
           { label: "Kroz, do spoljne ivice", title: "Kraj prolazi kroz šipku do njene dalje strane", onClick: () => endsOfSelection("outer") },
         ],
+      },
+      {
+        label: n > 1 ? `Rupe… (${n})` : "Rupe…",
+        title: "Bušenje rupa: prečnik, broj, strana sa koje se buši",
+        onClick: () => setHolesFor(sel),
       },
       {
         label: "Ispuni polje…",
@@ -1332,7 +1340,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const depth = (m.a[view.depth] + m.b[view.depth]) / 2;
       const round = profile.kind === "round_tube" || profile.kind === "round_bar";
       const points = outline(view, m, profile, cuts[i]);
-      return { i, m, a, b, t, len2d, depth, round, points, dim: offPlane.has(i) };
+      return { i, m, a, b, t, len2d, depth, round, points, dim: offPlane.has(i), holes: holeMarks(view, m, profile) };
     })
     .filter((s) => s !== null)
     .sort((s1, s2) => s1.depth - s2.depth);
@@ -1622,6 +1630,23 @@ export function SketchEditor(props: SketchEditorProps) {
                     vectorEffect="non-scaling-stroke"
                   />
                 )}
+                {s.holes.circles.map((h, k) => (
+                  <circle key={`h${k}`} cx={h.c[0]} cy={h.c[1]} r={h.r} fill="#04213d" stroke={stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+                ))}
+                {s.holes.lines.map((h, k) => (
+                  <line
+                    key={`l${k}`}
+                    x1={h.p[0]}
+                    y1={h.p[1]}
+                    x2={h.q[0]}
+                    y2={h.q[1]}
+                    stroke={stroke}
+                    strokeWidth={1}
+                    strokeDasharray="4 2"
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
                 {s.len2d >= 0.5 && (
                   <line
                     x1={s.a[0]}
@@ -1844,6 +1869,19 @@ export function SketchEditor(props: SketchEditorProps) {
             onChange([...members, m]);
             props.onSelect([members.length]);
             setAddAt(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
+      {holesFor && (
+        <HolesDialog
+          members={members}
+          indices={holesFor}
+          byCode={byCode}
+          onChange={onChange}
+          onClose={() => {
+            setHolesFor(null);
             wrapRef.current?.focus({ preventScroll: true });
           }}
         />

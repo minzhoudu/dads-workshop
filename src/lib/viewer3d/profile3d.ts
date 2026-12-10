@@ -1,7 +1,8 @@
-import { BoxGeometry, type BufferGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
+import { BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Path, Shape, Vector3 } from "three";
+import { holeCentre, holeSpans, holesOn } from "@/lib/holes";
 import { sectionFrame, type MemberCut, type SectionLie } from "@/lib/joints";
 import { panelCorners } from "@/lib/panels";
-import type { PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 
 /**
  * Cross-section of a profile in its own plane, centred on the bar's centreline, in mm.
@@ -162,4 +163,42 @@ export function panelGeometry(p: PanelDraft): BufferGeometry {
   if (t.length() < 0.1) t.copy(new Vector3().crossVectors(u, v).normalize().multiplyScalar(0.1));
   const m = new Matrix4().makeBasis(u, v, t).setPosition(o);
   return new BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5).applyMatrix4(m);
+}
+
+/** A unit cylinder along Y, from y = −½ to ½, of diameter 1: one hole's bore, placed by `holeMatrices`. */
+export function holeGeometry(): CylinderGeometry {
+  return new CylinderGeometry(0.5, 0.5, 1, 20, 1, false);
+}
+
+/** How far a hole's bore stands out of the wall on each side, mm, so its end shows on the surface as the hole. */
+const PROUD = 0.25;
+
+/**
+ * Where each wall a piece's holes pass through is drilled, as matrices for `holeGeometry`: a bore as
+ * wide as the hole and as long as the wall is thick, in model coordinates, with the hole's index in
+ * `m.holes` (so a click on it can change or remove that hole).
+ */
+export function holeMatrices(m: MemberDraft, p: ProfileLite): { hole: number; matrix: Matrix4 }[] {
+  const f = sectionFrame(m.a, m.b, m);
+  if (!f || !m.holes?.length) return [];
+  const out: { hole: number; matrix: Matrix4 }[] = [];
+  const on = new Set(holesOn(m, f.length));
+  for (const [k, hole] of m.holes.entries()) {
+    if (!on.has(hole)) continue;
+    const c = holeCentre(m, f, hole);
+    const along = hole.axis === "x" ? f.ex : f.ey;
+    const across = hole.axis === "x" ? f.ey : f.ex;
+    const ax = new Vector3(...along);
+    for (const [s0, s1] of holeSpans(p, hole)) {
+      const mid = (s0 + s1) / 2;
+      const o = new Vector3(c[0] + along[0] * mid, c[1] + along[1] * mid, c[2] + along[2] * mid);
+      out.push({
+        hole: k,
+        matrix: new Matrix4()
+          .makeBasis(new Vector3(...across).multiplyScalar(hole.d), ax.clone().multiplyScalar(s1 - s0 + 2 * PROUD), new Vector3(...f.dir).multiplyScalar(hole.d))
+          .setPosition(o),
+      });
+    }
+  }
+  return out;
 }

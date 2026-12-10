@@ -10,9 +10,10 @@ import { PANEL_COLORS, panelCorners, panelMaterial } from "@/lib/panels";
 import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { shareTouchWithPage } from "@/lib/touch";
 import { cutSummary, isSlanted, resolveCuts } from "@/lib/joints";
-import { cutGeometry, memberMatrix, modelBounds, panelGeometry, profileGeometry } from "@/lib/viewer3d/profile3d";
+import { cutGeometry, holeGeometry, holeMatrices, memberMatrix, modelBounds, panelGeometry, profileGeometry } from "@/lib/viewer3d/profile3d";
 import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
+import { HolesDialog } from "@/components/sketch/HolesDialog";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
 import { showMessage } from "@/components/ui/dialogs";
 import { LEAN_TITLE, leanSelection } from "@/components/sketch/jointMenu";
@@ -21,7 +22,7 @@ import { LEAN_TITLE, leanSelection } from "@/components/sketch/jointMenu";
 export interface Edit3D {
   editing: boolean;
   /** Puts changed pieces in the drawing, starting edit mode first when needed (it may ask, and refuse). */
-  apply: (members: MemberDraft[]) => void;
+  apply: (members: MemberDraft[], mergeKey?: string) => void;
   onStartEdit: () => void;
   onSave: () => void;
   onCancel: () => void;
@@ -66,7 +67,7 @@ const PRESETS: Record<Preset, { label: string; dir: Vec3; up: Vec3 }> = {
   side: { label: "Sa strane", dir: [-1, 0, 0], up: [0, 1, 0] },
 };
 
-const COLORS = { steel: "#9aa6b2", edge: "#1b232b", selected: "#ff8a3d", highlight: "#7cc4ff", measure: "#ffd166" };
+const COLORS = { steel: "#9aa6b2", edge: "#1b232b", selected: "#ff8a3d", highlight: "#7cc4ff", measure: "#ffd166", hole: "#0a0d10", holeLit: "#7cc4ff" };
 
 /** Distinct colours for "by group" and "by profile", readable on the dark background. */
 const PALETTE = ["#5fb3f9", "#ffb86b", "#7ddc7d", "#f78fb3", "#c9a0ff", "#ffe066", "#4fd8c8", "#ff8f70", "#a3b8ff", "#d4e157", "#e0a96d", "#9ee6ff"];
@@ -88,6 +89,9 @@ interface Piece {
   group: string;
   /** Where the piece moves in the exploded view, at full spread. */
   spread: Vector3;
+  /** One bore per wall a hole goes through, for `holeGeometry`, in model coordinates. */
+  /** One bore per wall a hole passes through, with the hole's index in the piece's `holes`. */
+  holes: { hole: number; matrix: Matrix4 }[];
 }
 
 /**
@@ -194,10 +198,14 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
       const g = groupCenters.get(m.group)!;
       const gc = g.sum.clone().divideScalar(g.n);
       const spread = gc.clone().sub(center).multiplyScalar(0.5).add(mid(m).sub(gc).multiplyScalar(0.3));
-      out.push({ index, matrix, ...shape, pos: memberPos[index], group: m.group, spread });
+      const p = byCode.get(m.profileCode);
+      const holes = p ? holeMatrices(m, p) : [];
+      out.push({ index, matrix, ...shape, pos: memberPos[index], group: m.group, spread, holes });
     });
     return out;
-  }, [members, shapes, mitered, memberPos, bounds]);
+  }, [members, shapes, mitered, memberPos, bounds, byCode]);
+  const bore = useMemo(() => holeGeometry(), []);
+  useEffect(() => () => bore.dispose(), [bore]);
 
   const groups = useMemo(() => {
     const out = new Map<string, number>();
@@ -213,6 +221,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
   const fitPreset = (p: Preset) => setFit((f) => ({ key: f.key + 1, preset: p, bounds: null }));
   const selSet = useMemo(() => new Set(selected), [selected]);
   const [hover, setHover] = useState<number | null>(null);
+  /** The hole under the pointer, as "piece:hole". */
+  const [hoverHole, setHoverHole] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(recalled?.hidden ?? []));
   // Single hidden pieces, by index: only meaningful while the model keeps the same pieces.
   const [hiddenPieces, setHiddenPieces] = useState<{ count: number; set: Set<number> }>(() => ({
@@ -224,8 +234,9 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
   const [groupsOpen, setGroupsOpen] = useState(recalled?.groupsOpen ?? false);
   const [colorMode, setColorMode] = useState<ColorMode>(() => (recalled?.colorMode as ColorMode) ?? "steel");
   const [explode, setExplode] = useState(recalled?.explode ?? 0);
-  const [menu, setMenu] = useState<{ x: number; y: number; index: number | null } | null>(null);
-  const rightDown = useRef<{ x: number; y: number; index: number | null } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; index: number | null; hole?: number } | null>(null);
+  const [holesFor, setHolesFor] = useState<{ indices: number[]; hole?: number } | null>(null);
+  const rightDown = useRef<{ x: number; y: number; index: number | null; hole?: number } | null>(null);
 
   useEffect(() => {
     remember3D(scene, { preset, colorMode, hidden: [...hidden], hiddenPieces: [...hiddenSet], pieceCount: members.length, explode, groupsOpen });
@@ -286,7 +297,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
   }
 
   /** The right-click menu: for the piece under the pointer (and the rest of the selection), or for the view. */
-  function menuItems(index: number | null): MenuItem[] {
+  function menuItems(index: number | null, hole?: number): MenuItem[] {
     const sel = index === null ? selected : selSet.has(index) ? selected : [index];
     const anyHidden = hidden.size > 0 || hiddenSet.size > 0;
     const showAll = { label: "Prikaži sve", disabled: !anyHidden, onClick: () => (setHidden(new Set()), setHiddenPieces({ count: members.length, set: new Set() })) };
@@ -304,8 +315,35 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
     }
     const n = sel.length;
     const group = members[index].group;
+    const drilled = hole !== undefined ? members[index].holes?.[hole] : undefined;
+    const holeItems: MenuItem[] =
+      edit && drilled && hole !== undefined
+        ? [
+            {
+              label: `Izmeni rupu Ø${number(drilled.d)}…`,
+              title: "Prečnik, mesto, strana sa koje se buši",
+              onClick: () => (onSelect([index]), setHolesFor({ indices: [index], hole })),
+            },
+            {
+              label: "Ukloni rupu",
+              danger: true,
+              onClick: () =>
+                edit.apply(
+                  members.map((m, i) => {
+                    if (i !== index) return m;
+                    const left = (m.holes ?? []).filter((_, k) => k !== hole);
+                    const out: MemberDraft = { ...m, holes: left };
+                    if (!left.length) delete out.holes;
+                    return out;
+                  }),
+                ),
+            },
+            "separator",
+          ]
+        : [];
     const groupName = group || "Bez grupe";
     return [
+      ...holeItems,
       ...(edit
         ? jointMenuItems(members, sel, byCode, (r) => {
             if ("error" in r) void showMessage({ title: "Spoj nije moguć", message: jointError(members, r) });
@@ -334,6 +372,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
               label: n > 1 ? `Nasloni na šipku ispod (${n})` : "Nasloni na šipku ispod",
               title: LEAN_TITLE,
               onClick: () => leanSelection(members, sel, byCode, edit.apply),
+            },
+            {
+              label: n > 1 ? `Rupe… (${n})` : "Rupe…",
+              title: "Bušenje rupa: prečnik, broj, strana sa koje se buši",
+              onClick: () => (onSelect(sel), setHolesFor({ indices: sel })),
             },
             {
               label: n > 1 ? `Ukloni (${n})` : "Ukloni",
@@ -526,7 +569,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
             return;
           }
           if (r.index !== null && !selSet.has(r.index)) onSelect([r.index]);
-          setMenu({ x: e.clientX, y: e.clientY, index: r.index });
+          setMenu({ x: e.clientX, y: e.clientY, index: r.index, hole: r.hole });
         }}
         onContextMenu={(e) => e.preventDefault()}
         onKeyDown={(e) => {
@@ -610,6 +653,32 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
                     <lineBasicMaterial color={COLORS.edge} />
                   </lineSegments>
                 </group>
+                {p.holes.map((h, k) => {
+                  const key = `${p.index}:${h.hole}`;
+                  return (
+                    <mesh
+                      key={k}
+                      geometry={bore}
+                      matrix={h.matrix}
+                      matrixAutoUpdate={false}
+                      onClick={(e) => pick(e, p.index)}
+                      onPointerDown={(e) => {
+                        if (e.button !== 2) return;
+                        // A right click on a hole opens the menu for that hole (and its piece).
+                        e.stopPropagation();
+                        if (rightDown.current) Object.assign(rightDown.current, { index: p.index, hole: h.hole });
+                      }}
+                      onPointerOver={(e) => {
+                        e.stopPropagation();
+                        setHoverHole(key);
+                        setHover(p.index);
+                      }}
+                      onPointerOut={() => setHoverHole((x) => (x === key ? null : x))}
+                    >
+                      <meshBasicMaterial color={hoverHole === key ? COLORS.holeLit : COLORS.hole} />
+                    </mesh>
+                  );
+                })}
               </group>
             );
           })}
@@ -720,7 +789,20 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
           </div>
         )}
 
-        {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.index)} onClose={() => setMenu(null)} />}
+        {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.index, menu.hole)} onClose={() => setMenu(null)} />}
+        {holesFor && edit && (
+          <HolesDialog
+            members={members}
+            indices={holesFor.indices}
+            editHole={holesFor.hole}
+            byCode={byCode}
+            onChange={edit.apply}
+            onClose={() => {
+              setHolesFor(null);
+              box.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
 
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-steel-950/80 px-2 py-1 text-[11px] text-steel-300">
           {tool === "angle" ? (

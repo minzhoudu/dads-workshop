@@ -66,6 +66,24 @@ export interface MemberDraft {
    * back to A): a purlin leaning with the roof so it lies flat on the rafters.
    */
   roll?: number;
+  /** Holes drilled in the piece (see lib/holes). */
+  holes?: Hole[];
+}
+
+/** A hole drilled in a bar, placed in the bar's own frame so it turns and leans with it. */
+export interface Hole {
+  /** Distance from end A along the centreline, mm. */
+  at: number;
+  /** Diameter, mm. */
+  d: number;
+  /** The section axis the drill runs along: "x" across the larger side's width, "y" across the smaller's. */
+  axis: "x" | "y";
+  /** The side it is drilled from: the + or − end of that axis. */
+  side: 1 | -1;
+  /** Shift across the face from the section's centre, mm, along the other axis. */
+  off?: number;
+  /** Through every wall on its line (both sides of a tube), not just the first. */
+  through?: boolean;
 }
 
 /**

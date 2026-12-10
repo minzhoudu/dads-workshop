@@ -93,6 +93,7 @@ export async function getProject(id: number, userId: string) {
     ...(m.fitB && { fitB: true }),
     ...(m.turned && { turned: true }),
     ...(m.rollDeg !== 0 && { roll: m.rollDeg }),
+    ...(m.holes.length > 0 && { holes: m.holes }),
   }));
   const items: ItemDraft[] = project.items.map((i) => ({
     catalogCode: i.catalogItem?.code ?? null,
@@ -141,6 +142,7 @@ export async function writeProjectContents(tx: Tx, projectId: number, owner: str
           fitB: !!m.fitB,
           turned: !!m.turned,
           rollDeg: m.roll ?? 0,
+          holes: m.holes ?? [],
           sortOrder: i,
         };
       }),

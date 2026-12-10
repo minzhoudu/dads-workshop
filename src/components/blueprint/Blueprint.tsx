@@ -4,6 +4,7 @@ import { number } from "@/lib/format";
 import { pickPosition } from "@/lib/cutlist";
 import { resolveCuts, type MemberCut } from "@/lib/joints";
 import { placeBalloons } from "@/lib/sketch/balloons";
+import { holeMarks, type HoleMarks } from "@/lib/sketch/holes2d";
 import { outline } from "@/lib/sketch/ops";
 import { VIEWS, type Axis, type ViewDef } from "@/lib/sketch/views";
 import { panelDepth, panelPolygon } from "@/lib/panels";
@@ -144,6 +145,7 @@ interface Shape {
   len2d: number;
   /** Direction: "u" parallel to horizontal axis, "v" to vertical, "o" oblique or a point. */
   dir: "u" | "v" | "o";
+  holes: HoleMarks;
 }
 
 function BlueprintView({
@@ -193,6 +195,7 @@ function BlueprintView({
     const dy = b[1] - a[1];
     const len2d = Math.hypot(dx, dy);
     const center: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const holes = holeMarks(view, m, profile);
     if (len2d < 0.5 && round) {
       const h = t / 2;
       return {
@@ -205,6 +208,7 @@ function BlueprintView({
         center,
         len2d,
         dir: "o",
+        holes,
         points: [
           [center[0] - h, center[1] - h],
           [center[0] + h, center[1] - h],
@@ -214,7 +218,7 @@ function BlueprintView({
       };
     }
     const dir = len2d < 0.5 ? "o" : Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
-    return { pos, picked, depth, round: false, a, b, center, len2d, dir, points: outline(view, m, profile, cut) };
+    return { pos, picked, depth, round: false, a, b, center, len2d, dir, holes, points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
@@ -277,7 +281,28 @@ function BlueprintView({
               const r = (s.points[1][0] - s.points[0][0]) / 2;
               return <circle key={i} cx={s.center[0]} cy={s.center[1]} r={r} {...common} />;
             }
-            return <polygon key={i} points={s.points.map((p) => p.join(",")).join(" ")} {...common} />;
+            return (
+              <g key={i}>
+                <polygon points={s.points.map((p) => p.join(",")).join(" ")} {...common} />
+                {s.holes.circles.map((h, k) => (
+                  <circle key={k} cx={h.c[0]} cy={h.c[1]} r={h.r} fill="none" stroke={common.stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+                ))}
+                {s.holes.lines.map((h, k) => (
+                  <line
+                    key={`l${k}`}
+                    x1={h.p[0]}
+                    y1={h.p[1]}
+                    x2={h.q[0]}
+                    y2={h.q[1]}
+                    stroke={common.stroke}
+                    strokeWidth={1}
+                    strokeDasharray="4 2"
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
+              </g>
+            );
           })}
         </g>
 
