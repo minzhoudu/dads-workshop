@@ -1,0 +1,246 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { deletePart, listParts, renamePart } from "@/app/actions";
+import { askConfirm } from "@/components/ui/dialogs";
+import { Spinner } from "@/components/ui/Spinner";
+import { mirrorPieces } from "@/lib/mirror";
+import { piecesWord, type PartRow } from "@/lib/parts";
+import { VIEWS, type ViewDef } from "@/lib/sketch/views";
+import type { MemberDraft, ProfileLite } from "@/lib/types";
+import { PartPreview } from "./PartPreview";
+
+const MIRRORS = [
+  { axis: 0, label: "levo ↔ desno" },
+  { axis: 1, label: "gore ↕ dole" },
+  { axis: 2, label: "spreda ↔ pozadi" },
+] as const;
+
+/**
+ * "Moji delovi": the user's saved parts, to put one into the drawing as saved or mirrored. Parts can
+ * be renamed and deleted here too.
+ */
+export function PartsDialog({
+  view,
+  byCode,
+  onClose,
+  onInsert,
+}: {
+  view: ViewDef;
+  byCode: Map<string, ProfileLite>;
+  onClose: () => void;
+  /** The pieces to add, mirrored as chosen and in a group named after the part. */
+  onInsert: (pieces: MemberDraft[]) => void;
+}) {
+  const [rows, setRows] = useState<PartRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [pick, setPick] = useState<number | null>(null);
+  const [mirror, setMirror] = useState<[boolean, boolean, boolean]>([false, false, false]);
+  const [shown, setShown] = useState<ViewDef>(view);
+  const [renaming, setRenaming] = useState<{ id: number; name: string; error?: string } | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  // Focus inside the window, so Escape and the keys below reach it and not the drawing.
+  useEffect(() => card.current?.focus({ preventScroll: true }), []);
+
+  useEffect(() => {
+    let live = true;
+    listParts()
+      .then((r) => {
+        if (!live) return;
+        setRows(r);
+        setPick(r[0]?.id ?? null);
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const part = rows?.find((r) => r.id === pick) ?? null;
+  const pieces = useMemo(() => {
+    if (!part) return [];
+    let out = part.members.map((m) => ({ ...m, group: part.name }));
+    for (const { axis } of MIRRORS) if (mirror[axis]) out = mirrorPieces(out, axis);
+    return out;
+  }, [part, mirror]);
+  const missing = [...new Set(pieces.map((m) => m.profileCode).filter((c) => !byCode.has(c)))];
+
+  function insert() {
+    if (!pieces.length || missing.length) return;
+    onInsert(pieces);
+  }
+
+  async function remove(r: PartRow) {
+    const ok = await askConfirm({ title: `Obrisati deo „${r.name}“?`, message: "Projekti u koje je ubačen ostaju kakvi jesu.", confirmLabel: "Obriši", danger: true });
+    if (!ok) return;
+    await deletePart(r.id);
+    setRows((rs) => {
+      const next = (rs ?? []).filter((x) => x.id !== r.id);
+      if (pick === r.id) setPick(next[0]?.id ?? null);
+      return next;
+    });
+  }
+
+  async function saveName() {
+    if (!renaming) return;
+    const name = renaming.name.trim();
+    const r = await renamePart(renaming.id, name);
+    if ("error" in r) setRenaming({ ...renaming, error: r.error });
+    else {
+      setRows((rs) => (rs ?? []).map((x) => (x.id === renaming.id ? { ...x, name } : x)));
+      setRenaming(null);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key !== "Escape") return;
+        if (renaming) setRenaming(null);
+        else onClose();
+      }}
+    >
+      <div ref={card} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Moji delovi" className="card outline-none flex max-h-[90vh] w-full max-w-3xl flex-col shadow-2xl">
+        <h2 className="card-title">Moji delovi</h2>
+
+        {rows === null ? (
+          <p className="flex items-center gap-2 py-6 text-sm text-steel-400">
+            {failed ? (
+              "Delovi se nisu učitali. Proveri vezu i otvori ponovo."
+            ) : (
+              <>
+                <Spinner /> Učitavam delove…
+              </>
+            )}
+          </p>
+        ) : rows.length === 0 ? (
+          <p className="py-4 text-sm leading-relaxed text-steel-300">
+            Još nemaš sačuvanih delova. Izaberi na crtežu delove koje želiš da sačuvaš (npr. nosač sa rupama), pa desni klik →{" "}
+            <b>Sačuvaj kao moj deo…</b>
+          </p>
+        ) : (
+          <div className="grid min-h-0 gap-4 sm:grid-cols-[minmax(0,15rem)_1fr]">
+            <ul className="max-h-[55vh] min-h-0 space-y-1 overflow-y-auto pr-1">
+              {rows.map((r) => (
+                <li key={r.id}>
+                  {renaming?.id === r.id ? (
+                    <div className="rounded-md border border-spark-500/50 p-2">
+                      <input
+                        className="input"
+                        autoFocus
+                        value={renaming.name}
+                        maxLength={120}
+                        onChange={(e) => setRenaming({ id: r.id, name: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void saveName();
+                        }}
+                      />
+                      {renaming.error && <p className="mt-1 text-xs text-red-300">{renaming.error}</p>}
+                      <div className="mt-2 flex justify-end gap-1">
+                        <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setRenaming(null)}>
+                          Otkaži
+                        </button>
+                        <button className="btn btn-primary px-2 py-1 text-xs" onClick={() => void saveName()} disabled={!renaming.name.trim()}>
+                          Sačuvaj
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      className={`group flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 ${
+                        r.id === pick ? "border-spark-500 bg-spark-500/10" : "border-steel-700 hover:border-steel-500"
+                      }`}
+                      onClick={() => setPick(r.id)}
+                      onDoubleClick={() => {
+                        setPick(r.id);
+                        if (r.id === pick) insert();
+                      }}
+                    >
+                      <PartPreview members={r.members} view={view} byCode={byCode} className="h-10 w-12 shrink-0 rounded bg-steel-950/70" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm text-steel-100">{r.name}</div>
+                        <div className="text-xs text-steel-400">{piecesWord(r.members.length)}</div>
+                      </div>
+                      <button
+                        className="rounded px-1 text-steel-400 hover:bg-steel-800 hover:text-steel-100"
+                        title="Preimenuj"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRenaming({ id: r.id, name: r.name });
+                        }}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        className="rounded px-1 text-steel-400 hover:bg-steel-800 hover:text-red-300"
+                        title="Obriši deo"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void remove(r);
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            {part && (
+              <div className="min-w-0">
+                <div className="mb-2 flex gap-1">
+                  {VIEWS.map((v) => (
+                    <button
+                      key={v.key}
+                      className={`rounded px-2 py-1 text-xs ${v.key === shown.key ? "bg-steel-700 text-steel-100" : "text-steel-400 hover:text-steel-200"}`}
+                      onClick={() => setShown(v)}
+                    >
+                      {v.short}
+                    </button>
+                  ))}
+                </div>
+                <PartPreview members={pieces} view={shown} byCode={byCode} className="h-56 w-full rounded-md bg-steel-950/70 ring-1 ring-steel-700" />
+                <div className="mt-3">
+                  <div className="label">Ubaci u ogledalu</div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    {MIRRORS.map(({ axis, label }) => (
+                      <label key={axis} className="flex items-center gap-1.5 text-sm text-steel-200">
+                        <input
+                          type="checkbox"
+                          checked={mirror[axis]}
+                          onChange={(e) => setMirror((m) => m.map((x, k) => (k === axis ? e.target.checked : x)) as [boolean, boolean, boolean])}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-xs text-steel-400">Levi nosač u ogledalu postaje desni: krakovi ugaonika, rupe i kosi rezovi prelaze na suprotnu stranu.</p>
+                </div>
+                {missing.length > 0 && (
+                  <p className="mt-2 text-sm text-red-300">
+                    U cenovniku više nema profila {missing.join(", ")}, pa se ovaj deo ne može ubaciti. Vrati profil u cenovnik ili sačuvaj deo ponovo.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="mt-4 flex justify-end gap-2">
+          <button className="btn btn-ghost" onClick={onClose}>
+            Zatvori
+          </button>
+          {rows && rows.length > 0 && (
+            <button className="btn btn-primary" onClick={insert} disabled={!pieces.length || missing.length > 0}>
+              Ubaci{part ? ` „${part.name}“` : ""}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

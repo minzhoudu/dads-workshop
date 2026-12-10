@@ -71,6 +71,27 @@
       "when": 1796832147470,
       "tag": "0009_roll_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796923289126,
+      "tag": "0010_member_holes",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796926378083,
+      "tag": "0011_my_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796927159341,
+      "tag": "0012_member_fittings",
+      "breakpoints": true
     }
   ]
 }

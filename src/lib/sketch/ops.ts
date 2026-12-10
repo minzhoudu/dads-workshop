@@ -1,6 +1,8 @@
 import { number } from "@/lib/format";
 import { distance, faceSize } from "@/lib/geometry";
 import { isSlanted, sectionFrame, sectionReach, type MemberCut } from "@/lib/joints";
+import { fittingsOnLength } from "@/lib/fittings";
+import { mirrorMember } from "@/lib/mirror";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { angleOf, project, roundVec, unproject, worldDelta, type P2, type ViewDef } from "./views";
 
@@ -24,7 +26,10 @@ export function setLength(m: MemberDraft, length: number, anchor: End): MemberDr
   const from = m[anchor];
   const sign = anchor === "a" ? 1 : -1;
   const moved = roundVec([from[0] + sign * dir[0] * length, from[1] + sign * dir[1] * length, from[2] + sign * dir[2] * length]);
-  return { ...m, [other(anchor)]: moved };
+  // Holes are measured from A: when A is the end that moves, they keep their place from B.
+  const holes = anchor === "b" && m.holes ? m.holes.map((h) => ({ ...h, at: Math.round((h.at + length - len) * 10) / 10 })) : m.holes;
+  const fittings = fittingsOnLength(m.fittings, len, length, anchor === "b");
+  return { ...m, [other(anchor)]: moved, ...(holes && { holes }), ...(fittings && { fittings }) };
 }
 
 /** Rotates the piece in the plane of the view around its `anchor` end; positive is counter-clockwise on screen. */
@@ -123,12 +128,9 @@ export function mirrorCopies(
   axis: "h" | "v",
 ): MemberDraft[] {
   const b = boundsOf(view, members, byCode);
-  const flip = (p: P2): P2 => (axis === "h" ? [2 * b.maxX - p[0], p[1]] : [p[0], 2 * b.minY - p[1]]);
-  return members.map((m) => ({
-    ...m,
-    a: roundVec(unproject(view, flip(project(view, m.a)), m.a)),
-    b: roundVec(unproject(view, flip(project(view, m.b)), m.b)),
-  }));
+  // The view's x is the model's u axis; its y is the v axis, upside down when the view flips it.
+  if (axis === "h") return members.map((m) => mirrorMember(m, view.u, b.maxX));
+  return members.map((m) => mirrorMember(m, view.v, view.flipV ? -b.minY : b.minY));
 }
 
 /**
@@ -210,13 +212,8 @@ export function depthRange(view: ViewDef, m: MemberDraft): [number, number] {
  */
 export function mirrorDepth(view: ViewDef, all: MemberDraft[], pieces: MemberDraft[]): MemberDraft[] {
   const ds = all.flatMap((m) => [m.a[view.depth], m.b[view.depth]]);
-  const sum = Math.min(...ds) + Math.max(...ds);
-  const flip = (p: Vec3): Vec3 => {
-    const out = [...p] as Vec3;
-    out[view.depth] = sum - p[view.depth];
-    return roundVec(out);
-  };
-  return pieces.map((m) => ({ ...m, a: flip(m.a), b: flip(m.b) }));
+  const mid = (Math.min(...ds) + Math.max(...ds)) / 2;
+  return pieces.map((m) => mirrorMember(m, view.depth, mid));
 }
 
 /** Moves the pieces along the depth axis so the first of them sits at `depth`. */

@@ -16,6 +16,7 @@ import { statusLabels } from "@/lib/format";
 import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generators";
 import { generatedItems } from "@/lib/materialize";
 import { computePrice, costSections, type PricingInput, type SteelPricing } from "@/lib/pricing";
+import { fittingItems } from "@/lib/fittings";
 import { followPanels, panelItems } from "@/lib/panels";
 import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
 import { useHistory } from "@/lib/useHistory";
@@ -159,7 +160,8 @@ export function ProjectWorkspace({
   const stock = useMemo(() => planStock(positions, settings.kerfMm), [positions, settings.kerfMm]);
   const panels = generator === CUSTOM ? customPanels : NO_PANELS;
   const plateItems = useMemo(() => panelItems(panels, catalog), [panels, catalog]);
-  const allItems = useMemo(() => [...generated.items, ...plateItems, ...manualItems], [generated.items, plateItems, manualItems]);
+  const fitItems = useMemo(() => fittingItems(generated.members, catalog), [generated.members, catalog]);
+  const allItems = useMemo(() => [...generated.items, ...plateItems, ...fitItems, ...manualItems], [generated.items, plateItems, fitItems, manualItems]);
   const effective = {
     laborRate: laborRate ?? settings.laborRate,
     overheadPct: overheadPct ?? settings.overheadPct,
@@ -348,9 +350,9 @@ export function ProjectWorkspace({
   }
 
   /** A change made in the 3D view (a joint, removing pieces): edit mode starts first when needed. */
-  async function applyFrom3D(next: MemberDraft[]) {
+  async function applyFrom3D(next: MemberDraft[], mergeKey?: string) {
     if (!editing && !(await startEditing({ stay: true }))) return;
-    setMembers(next);
+    setMembers(next, mergeKey);
   }
 
   function cancelEditing() {
@@ -601,6 +603,7 @@ export function ProjectWorkspace({
                   scene={String(project.id)}
                   members={generated.members}
                   profiles={profiles}
+                  catalog={catalog}
                   memberPos={memberPos}
                   highlight={highlight}
                   onHighlight={setHighlight}
@@ -633,6 +636,7 @@ export function ProjectWorkspace({
                   members={generated.members}
                   panels={panels}
                   profiles={profiles}
+                  catalog={catalog}
                   memberPos={memberPos}
                   highlight={highlight}
                   onHighlight={setHighlight}
@@ -727,7 +731,7 @@ export function ProjectWorkspace({
 
             {shownDetail === "items" && (
               <ItemsEditor
-                generated={[...generated.items, ...plateItems]}
+                generated={[...generated.items, ...plateItems, ...fitItems]}
                 manual={manualItems}
                 catalog={catalog}
                 onChange={touch(setManualItems)}

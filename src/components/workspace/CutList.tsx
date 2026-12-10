@@ -46,6 +46,7 @@ export function CutList({
 }) {
   if (!positions.length && !panels.length) return null;
   const totalPieces = positions.reduce((s, p) => s + p.quantity, 0);
+  const totalHoles = positions.reduce((s, p) => s + p.quantity * p.holeCount, 0);
   const totalKg = positions.reduce((s, p) => s + p.weightKg, 0);
   /** Positions with at least one selected piece, and how many of their pieces are selected. */
   const selCount = new Map<number, number>();
@@ -72,6 +73,7 @@ export function CutList({
         Krojna lista
         <span className="font-normal normal-case tracking-normal text-steel-400">
           · {totalPieces} kom · {number(totalKg, 1)} kg čelika
+          {totalHoles > 0 && ` · ${totalHoles} ${plural(totalHoles, "rupa", "rupe", "rupa")}`}
         </span>
       </h2>
       <p className="mb-3 text-xs text-steel-400">
@@ -116,6 +118,11 @@ export function CutList({
                 <td className="text-steel-200">
                   {p.labels.join(", ")}
                   <div className="text-xs text-steel-400 sm:hidden">{p.profile.name}</div>
+                  {p.holes && (
+                    <div className="text-xs text-sky-300" title="Rupe u svakom komadu ove pozicije: broj × prečnik (mesta od kraja komada)">
+                      Rupe: {p.holes}
+                    </div>
+                  )}
                 </td>
                 <td className="text-steel-300 max-sm:hidden">{p.profile.name}</td>
                 <td className="text-right whitespace-nowrap">

@@ -1,18 +1,36 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
-import { projects, settings } from "@/db/schema";
+import { parts, projects, settings } from "@/db/schema";
 import { CUSTOM, getGenerator } from "@/lib/generators";
 import { materialize } from "@/lib/materialize";
 import { requireUserId } from "@/lib/session";
+import type { PartRow } from "@/lib/parts";
 import type { ItemDraft, MemberDraft } from "@/lib/types";
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+
+const holeSchema = z.object({
+  at: z.number().min(0).max(30000),
+  d: z.number().min(1).max(100),
+  axis: z.enum(["x", "y"]),
+  side: z.union([z.literal(1), z.literal(-1)]),
+  off: z.number().min(-500).max(500).optional(),
+  through: z.boolean().optional(),
+});
+
+const fittingSchema = z.object({
+  code: z.string().min(1).max(80),
+  at: z.number().min(0).max(30000),
+  axis: z.enum(["x", "y"]),
+  side: z.union([z.literal(1), z.literal(-1)]),
+  off: z.number().min(-500).max(500).optional(),
+});
 
 const memberSchema = z.object({
   group: z.string().max(120),
@@ -26,6 +44,8 @@ const memberSchema = z.object({
   fitB: z.boolean().optional(),
   turned: z.boolean().optional(),
   roll: z.number().min(-360).max(360).optional(),
+  holes: z.array(holeSchema).max(200).optional(),
+  fittings: z.array(fittingSchema).max(100).optional(),
 });
 
 const panelSchema = z.object({
@@ -205,4 +225,55 @@ export async function saveBusinessInfo(input: z.infer<typeof businessSchema>): P
     .set({ businessName: parsed.data.name.trim(), businessDetails: parsed.data.details.trim() })
     .where(eq(settings.userId, userId));
   return { ok: true };
+}
+
+// ---- "Moji delovi": saved parts ----
+
+const partName = z.string().trim().min(1, "Upiši naziv dela.").max(120, "Naziv je predugačak.");
+const partSchema = z.object({ name: partName, members: z.array(memberSchema).min(1).max(500) });
+
+/** The user's saved parts, the last changed first. */
+export async function listParts(): Promise<PartRow[]> {
+  const userId = await requireUserId();
+  const rows = await db.select().from(parts).where(eq(parts.userId, userId)).orderBy(desc(parts.updatedAt));
+  return rows.map((r) => ({ id: r.id, name: r.name, members: r.members, updatedAt: r.updatedAt.toISOString() }));
+}
+
+/** Saves pieces as a part; a part of the same name is replaced. */
+export async function savePart(input: z.infer<typeof partSchema>): Promise<{ id: number } | { error: string }> {
+  const userId = await requireUserId();
+  const parsed = partSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Deo nije ispravan." };
+  const { name, members } = parsed.data;
+  const [old] = await db
+    .select({ id: parts.id })
+    .from(parts)
+    .where(and(eq(parts.userId, userId), eq(parts.name, name)));
+  if (old) {
+    await db.update(parts).set({ members, updatedAt: new Date() }).where(eq(parts.id, old.id));
+    return { id: old.id };
+  }
+  const [row] = await db.insert(parts).values({ userId, name, members }).returning({ id: parts.id });
+  return { id: row.id };
+}
+
+export async function renamePart(id: number, name: string): Promise<{ ok: true } | { error: string }> {
+  const userId = await requireUserId();
+  const parsed = partName.safeParse(name);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Naziv nije ispravan." };
+  const [taken] = await db
+    .select({ id: parts.id })
+    .from(parts)
+    .where(and(eq(parts.userId, userId), eq(parts.name, parsed.data), ne(parts.id, id)));
+  if (taken) return { error: `Već imaš deo „${parsed.data}“.` };
+  await db
+    .update(parts)
+    .set({ name: parsed.data, updatedAt: new Date() })
+    .where(and(eq(parts.id, id), eq(parts.userId, userId)));
+  return { ok: true };
+}
+
+export async function deletePart(id: number): Promise<void> {
+  const userId = await requireUserId();
+  await db.delete(parts).where(and(eq(parts.id, id), eq(parts.userId, userId)));
 }

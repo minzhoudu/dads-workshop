@@ -1,3 +1,4 @@
+import { holesNote, holesOn, holesSignature } from "./holes";
 import { resolveCuts, type MemberCut } from "./joints";
 import type { MemberDraft, ProfileLite } from "./types";
 
@@ -15,6 +16,10 @@ export interface Position {
   quantity: number;
   labels: string[];
   weightKg: number;
+  /** What to drill in each piece, "2 × Ø9 (50 · 220 mm)"; empty for a piece without holes. */
+  holes: string;
+  /** Holes in each piece. */
+  holeCount: number;
 }
 
 const angle = (deg: number) => Math.round(deg * 10) / 10;
@@ -26,7 +31,7 @@ function cutKind(c: MemberCut): Position["cutKind"] {
   return miter && !fit ? "gerung" : fit && !miter ? "kosi rez" : "rez";
 }
 
-/** Groups identical pieces (same profile, length and end cuts) into numbered positions, like a shop cut list. */
+/** Groups identical pieces (same profile, length, end cuts and holes) into numbered positions, like a shop cut list. */
 export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) {
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   const cuts = resolveCuts(members, byCode);
@@ -44,7 +49,8 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
     // Steel weight follows the centreline: what a miter adds on the outside it takes from the inside.
     const kg = (cut.centreMm / 1000) * profile.weightKgPerM;
     const kind = cutKind(cut);
-    const key = `${m.profileCode}|${len}|${shortMm}|${angles.join("/")}|${kind}`;
+    const holes = holesOn(m, cut.centreMm);
+    const key = `${m.profileCode}|${len}|${shortMm}|${angles.join("/")}|${kind}|${holesSignature(holes, cut.centreMm)}`;
     keys.push(key);
     const existing = map.get(key);
     if (existing) {
@@ -52,7 +58,7 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
       existing.weightKg += kg;
       if (!existing.labels.includes(m.label)) existing.labels.push(m.label);
     } else {
-      map.set(key, { profile, lengthMm: len, shortMm, angles, cutKind: kind, quantity: 1, labels: [m.label], weightKg: kg });
+      map.set(key, { profile, lengthMm: len, shortMm, angles, cutKind: kind, quantity: 1, labels: [m.label], weightKg: kg, holes: holesNote(holes, cut.centreMm), holeCount: holes.length });
     }
   });
 
