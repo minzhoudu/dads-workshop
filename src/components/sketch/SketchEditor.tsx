@@ -63,6 +63,8 @@ import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { HolesDialog } from "./HolesDialog";
+import { PartsDialog } from "./PartsDialog";
+import { SavePartDialog } from "./SavePartDialog";
 import { LEAN_TITLE, jointError, jointMenuItems, leanSelection } from "./jointMenu";
 import { GroupDialog } from "./GroupDialog";
 import { ResizePopup, stretchPlan, type ResizePlan, type StretchSide } from "./ResizePopup";
@@ -186,6 +188,8 @@ const ARROWS: Record<string, P2> = {
   ArrowDown: [0, 1],
 };
 
+const SAVE_PART_TITLE = "Izabrani delovi postaju tvoj deo (npr. nosač sa rupama), koji ubacuješ u bilo koji projekat, i u ogledalu";
+
 export function SketchEditor(props: SketchEditorProps) {
   const { members, panels, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
   const byCode = new Map(profiles.map((p) => [p.code, p]));
@@ -211,6 +215,9 @@ export function SketchEditor(props: SketchEditorProps) {
   const [plane, setPlane] = useState<number | null>(null);
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
   const [holesFor, setHolesFor] = useState<number[] | null>(null);
+  /** "Moji delovi" open, to put a part at this point. */
+  const [partsAt, setPartsAt] = useState<P2 | null>(null);
+  const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
   const [snapOn, setSnapOn] = useState(true);
   const [posOn, setPosOnState] = useState(showPositions);
   const setPosOn = (on: boolean) => {
@@ -511,6 +518,16 @@ export function SketchEditor(props: SketchEditorProps) {
     );
   }
 
+  /** Opens "Moji delovi" to put a part at `at`, or in the middle of what the drawing shows. */
+  function openParts(at: P2 | null) {
+    setPartsAt(at ?? grid([vb.x + vb.w / 2, vb.y + vb.h / 2], 100));
+  }
+
+  function insertPart(pieces: MemberDraft[], at: P2) {
+    if (!editing) return;
+    placeCopies(toDepth(view, pieces, defaultDepth()), at, 0);
+  }
+
   function selectGroupOf(i: number) {
     const group = members[i]?.group;
     if (group != null) props.onSelect(members.flatMap((m, j) => (m.group === group ? [j] : [])));
@@ -564,6 +581,7 @@ export function SketchEditor(props: SketchEditorProps) {
     if (!editing) {
       return [
         { label: "Kopiraj", shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
+        { label: "Sačuvaj kao moj deo…", disabled: !hasSel, title: SAVE_PART_TITLE, onClick: () => setSavePartFor(sel) },
         ...(groupOf
           ? [
               {
@@ -586,6 +604,7 @@ export function SketchEditor(props: SketchEditorProps) {
       return [
         { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
         { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+        { label: "Ubaci moj deo…", title: "Deo koji si sačuvao u Moje delove, po želji u ogledalu", onClick: () => openParts(m.p) },
         { label: "Ispuni polje ovde…", title: "Ploča (lim, drvo, polikarbonat) u otvoru oko ove tačke", onClick: () => fillAround(m.p) },
         "separator",
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
@@ -649,6 +668,7 @@ export function SketchEditor(props: SketchEditorProps) {
           { label: n > 1 ? `Nova grupa od izabranih (${n})…` : "Nova grupa od izabranog…", onClick: () => setGroupFor(sel) },
         ],
       },
+      { label: n > 1 ? `Sačuvaj kao moj deo (${n})…` : "Sačuvaj kao moj deo…", title: SAVE_PART_TITLE, onClick: () => setSavePartFor(sel) },
       {
         label: "Raspored",
         items: [
@@ -668,6 +688,7 @@ export function SketchEditor(props: SketchEditorProps) {
       },
       "separator",
       { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+      { label: "Ubaci moj deo…", onClick: () => openParts(m.p) },
       { label: n > 1 ? `Ukloni (${n})` : "Ukloni", shortcut: "Del", danger: true, onClick: deleteSelected },
     ];
   }
@@ -1408,6 +1429,13 @@ export function SketchEditor(props: SketchEditorProps) {
             >
               + Dodaj deo
             </button>
+            <button
+              className="rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400"
+              onClick={() => openParts(null)}
+              title="Ubaci deo koji si sačuvao (desni klik na izabrane delove → Sačuvaj kao moj deo)"
+            >
+              ★ Moji delovi
+            </button>
             <div className="flex">
               <IconBtn label="Poništi (Ctrl+Z)" disabled={!props.canUndo} onClick={props.onUndo}>
                 ↶
@@ -1869,6 +1897,32 @@ export function SketchEditor(props: SketchEditorProps) {
             onChange([...members, m]);
             props.onSelect([members.length]);
             setAddAt(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
+      {partsAt && (
+        <PartsDialog
+          view={view}
+          byCode={byCode}
+          onClose={() => {
+            setPartsAt(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+          onInsert={(pieces) => {
+            insertPart(pieces, partsAt);
+            setPartsAt(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
+      {savePartFor && (
+        <SavePartDialog
+          pieces={savePartFor.filter((i) => i < members.length).map((i) => members[i])}
+          onClose={() => {
+            setSavePartFor(null);
             wrapRef.current?.focus({ preventScroll: true });
           }}
         />

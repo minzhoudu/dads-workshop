@@ -14,6 +14,7 @@ import { cutGeometry, holeGeometry, holeMatrices, memberMatrix, modelBounds, pan
 import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { HolesDialog } from "@/components/sketch/HolesDialog";
+import { SavePartDialog } from "@/components/sketch/SavePartDialog";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
 import { showMessage } from "@/components/ui/dialogs";
 import { LEAN_TITLE, leanSelection } from "@/components/sketch/jointMenu";
@@ -236,6 +237,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
   const [explode, setExplode] = useState(recalled?.explode ?? 0);
   const [menu, setMenu] = useState<{ x: number; y: number; index: number | null; hole?: number } | null>(null);
   const [holesFor, setHolesFor] = useState<{ indices: number[]; hole?: number } | null>(null);
+  const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
   const rightDown = useRef<{ x: number; y: number; index: number | null; hole?: number } | null>(null);
 
   useEffect(() => {
@@ -364,6 +366,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
         ],
       },
       { label: n > 1 ? `Približi izabrane (${n})` : "Približi ovaj deo", onClick: () => zoomTo(sel) },
+      {
+        label: n > 1 ? `Sačuvaj kao moj deo (${n})…` : "Sačuvaj kao moj deo…",
+        title: "Izabrani delovi postaju tvoj deo, koji ubacuješ u bilo koji projekat (i u ogledalu)",
+        onClick: () => (onSelect(sel), setSavePartFor(sel)),
+      },
       ...(edit
         ? ([
             "separator",
@@ -790,6 +797,15 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, member
         )}
 
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.index, menu.hole)} onClose={() => setMenu(null)} />}
+        {savePartFor && (
+          <SavePartDialog
+            pieces={savePartFor.filter((i) => i < members.length).map((i) => members[i])}
+            onClose={() => {
+              setSavePartFor(null);
+              box.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
         {holesFor && edit && (
           <HolesDialog
             members={members}

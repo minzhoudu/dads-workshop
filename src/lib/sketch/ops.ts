@@ -1,6 +1,7 @@
 import { number } from "@/lib/format";
 import { distance, faceSize } from "@/lib/geometry";
 import { isSlanted, sectionFrame, sectionReach, type MemberCut } from "@/lib/joints";
+import { mirrorMember } from "@/lib/mirror";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { angleOf, project, roundVec, unproject, worldDelta, type P2, type ViewDef } from "./views";
 
@@ -125,12 +126,9 @@ export function mirrorCopies(
   axis: "h" | "v",
 ): MemberDraft[] {
   const b = boundsOf(view, members, byCode);
-  const flip = (p: P2): P2 => (axis === "h" ? [2 * b.maxX - p[0], p[1]] : [p[0], 2 * b.minY - p[1]]);
-  return members.map((m) => ({
-    ...m,
-    a: roundVec(unproject(view, flip(project(view, m.a)), m.a)),
-    b: roundVec(unproject(view, flip(project(view, m.b)), m.b)),
-  }));
+  // The view's x is the model's u axis; its y is the v axis, upside down when the view flips it.
+  if (axis === "h") return members.map((m) => mirrorMember(m, view.u, b.maxX));
+  return members.map((m) => mirrorMember(m, view.v, view.flipV ? -b.minY : b.minY));
 }
 
 /**
@@ -212,13 +210,8 @@ export function depthRange(view: ViewDef, m: MemberDraft): [number, number] {
  */
 export function mirrorDepth(view: ViewDef, all: MemberDraft[], pieces: MemberDraft[]): MemberDraft[] {
   const ds = all.flatMap((m) => [m.a[view.depth], m.b[view.depth]]);
-  const sum = Math.min(...ds) + Math.max(...ds);
-  const flip = (p: Vec3): Vec3 => {
-    const out = [...p] as Vec3;
-    out[view.depth] = sum - p[view.depth];
-    return roundVec(out);
-  };
-  return pieces.map((m) => ({ ...m, a: flip(m.a), b: flip(m.b) }));
+  const mid = (Math.min(...ds) + Math.max(...ds)) / 2;
+  return pieces.map((m) => mirrorMember(m, view.depth, mid));
 }
 
 /** Moves the pieces along the depth axis so the first of them sits at `depth`. */

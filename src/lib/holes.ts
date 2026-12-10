@@ -19,7 +19,7 @@ export const DEFAULT_HOLE_D = 9;
  * draws it (`profileShape`): the outer edge, and the inner edge of a tube. Material is inside an odd
  * number of them.
  */
-function contours(p: Section): Pt[][] {
+export function sectionContours(p: Section): Pt[][] {
   const big = Math.max(p.widthMm, p.heightMm, 1);
   const small = Math.max(Math.min(p.widthMm, p.heightMm), 1);
   const w = big / 2;
@@ -79,7 +79,7 @@ export function holeSpans(p: Section, hole: Hole): [number, number][] {
   const across = 1 - along;
   const off = hole.off ?? 0;
   const hits: number[] = [];
-  for (const poly of contours(p)) {
+  for (const poly of sectionContours(p)) {
     for (let i = 0; i < poly.length; i++) {
       const q = poly[i];
       const r = poly[(i + 1) % poly.length];

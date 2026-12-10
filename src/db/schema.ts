@@ -1,4 +1,4 @@
-import type { Hole, PanelDraft } from "@/lib/types";
+import type { Hole, MemberDraft, PanelDraft } from "@/lib/types";
 import { relations } from "drizzle-orm";
 import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
@@ -218,6 +218,24 @@ export const projectItems = pgTable("project_items", {
   generated: boolean("generated").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
 });
+
+/**
+ * "Moji delovi": a user's saved assembly of pieces (a bracket with its holes, a hinge plate, a leg
+ * with its foot) to put into any project, as drawn or mirrored. The pieces are stored with the
+ * lowest corner of their bounding box at the origin.
+ */
+export const parts = pgTable(
+  "parts",
+  {
+    id: serial("id").primaryKey(),
+    userId: ownerId().notNull(),
+    name: text("name").notNull(),
+    members: jsonb("members").$type<MemberDraft[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("parts_user_id_idx").on(t.userId)],
+);
 
 /** Shop settings per user; the row without an owner holds the defaults for new accounts. */
 export const settings = pgTable("settings", {
