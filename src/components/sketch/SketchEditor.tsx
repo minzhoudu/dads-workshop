@@ -415,16 +415,32 @@ export function SketchEditor(props: SketchEditorProps) {
     return `${number(Math.round(len3d ?? dist2(a, b)))} mm · ${number(angleOf(a, b))}°`;
   }
 
+  /**
+   * The group of the bar a newly drawn end touches (on its axis or against its side), so a brace drawn
+   * onto the frame joins the frame. Nothing touched: none, and the bar goes to `NEW_GROUP`.
+   */
+  function touchedGroup(p: Vec3): string | undefined {
+    let best: { d: number; group: string } | undefined;
+    members.forEach((o) => {
+      const prof = byCode.get(o.profileCode);
+      const reach = (prof ? Math.max(prof.widthMm, prof.heightMm) / 2 : 20) + 2;
+      const d = pointSegment3(p, o.a, o.b);
+      if (d <= reach && (!best || d < best.d)) best = { d, group: o.group };
+    });
+    return best?.group;
+  }
+
   /** Adds the bar drawn by press–drag–release; a press without dragging adds nothing. */
   function finishDraw(start: P2, depth: number, end: P2) {
     if (dist2(start, end) < 1) return;
-    const group = members[sel[0]]?.group ?? members[members.length - 1]?.group ?? "Delovi";
+    const a = roundVec(pointAt(view, start, depth));
+    const b = roundVec(pointAt(view, end, depth));
     const m: MemberDraft = {
-      group,
+      group: touchedGroup(a) ?? touchedGroup(b) ?? NEW_GROUP,
       label: nextBarLabel(members),
       profileCode: drawProfile,
-      a: roundVec(pointAt(view, start, depth)),
-      b: roundVec(pointAt(view, end, depth)),
+      a,
+      b,
     };
     onChange([...members, m]);
     props.onSelect([members.length]);
@@ -2103,7 +2119,7 @@ export function SketchEditor(props: SketchEditorProps) {
           depth={addAt.depth}
           profiles={profiles}
           defaultProfile={members[sel[0]]?.profileCode ?? drawProfile}
-          defaultGroup={members[sel[0]]?.group ?? members[members.length - 1]?.group ?? "Delovi"}
+          defaultGroup={touchedGroup(pointAt(view, addAt.p, addAt.depth)) ?? NEW_GROUP}
           nextLabel={nextBarLabel(members)}
           onClose={() => {
             setAddAt(null);
@@ -2622,4 +2638,15 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
       {children}
     </button>
   );
+}
+
+/** Group for drawn bars that touch nothing yet. */
+const NEW_GROUP = "Novi delovi";
+
+/** Distance from point p to the segment a–b, in 3D. */
+function pointSegment3(p: Vec3, a: Vec3, b: Vec3): number {
+  const d: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / l2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1], p[2] - a[2] - t * d[2]);
 }

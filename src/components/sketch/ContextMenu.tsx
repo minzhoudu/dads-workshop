@@ -7,6 +7,12 @@ export type MenuItem =
   | { label: string; items: MenuItem[]; disabled?: boolean }
   | "separator";
 
+/** The visible part of the window, without the scrollbars (`innerWidth` counts them, so a menu by the edge hid under one). */
+function viewport() {
+  const d = document.documentElement;
+  return { w: d.clientWidth || window.innerWidth, h: d.clientHeight || window.innerHeight };
+}
+
 const PANEL = "z-50 min-w-56 rounded-lg border border-steel-600 bg-steel-850 py-1 text-sm shadow-2xl shadow-black/60";
 
 /**
@@ -21,8 +27,9 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    el.style.left = `${Math.max(4, Math.min(x, window.innerWidth - r.width - 4))}px`;
-    el.style.top = `${Math.max(4, Math.min(y, window.innerHeight - r.height - 4))}px`;
+    const v = viewport();
+    el.style.left = `${Math.max(4, Math.min(x, v.w - r.width - 4))}px`;
+    el.style.top = `${Math.max(4, Math.min(y, v.h - r.height - 4))}px`;
   }, [x, y]);
 
   useEffect(() => {
@@ -102,11 +109,12 @@ function Submenu({ items, onClose }: { items: MenuItem[]; onClose: () => void })
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    if (r.right > window.innerWidth - 4) {
+    const v = viewport();
+    if (r.right > v.w - 4) {
       el.style.left = "auto";
       el.style.right = "100%";
     }
-    const over = r.bottom - (window.innerHeight - 4);
+    const over = r.bottom - (v.h - 4);
     if (over > 0) el.style.top = `${-over}px`;
   }, []);
   return (
