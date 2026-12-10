@@ -60,6 +60,7 @@ import {
 } from "@/lib/sketch/views";
 import { barsOf, nextPanelLabel, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPath, placeOf, planFill, type FillPlan } from "@/lib/panels";
 import { barEndPlaces, viewPlace, type PlatePlace } from "@/lib/sketch/platePlaces";
+import { platesWith } from "@/lib/parts";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
@@ -148,6 +149,8 @@ export interface SketchEditorProps {
   /** Plates on the frame (see lib/panels), drawn under the bars. */
   panels: PanelDraft[];
   onPanelsChange: (panels: PanelDraft[], mergeKey?: string) => void;
+  /** Bars and plates changed together, as one step (inserting a part with its plates). */
+  onDrawingChange: (members: MemberDraft[], panels: PanelDraft[]) => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -535,9 +538,23 @@ export function SketchEditor(props: SketchEditorProps) {
     setPartsAt(at ?? grid([vb.x + vb.w / 2, vb.y + vb.h / 2], 100));
   }
 
-  function insertPart(pieces: MemberDraft[], at: P2) {
-    if (!editing) return;
-    placeCopies(toDepth(view, pieces, defaultDepth()), at, 0);
+  function insertPart(pieces: MemberDraft[], at: P2, plates: PanelDraft[] = []) {
+    if (!editing || !pieces.length) return;
+    if (!plates.length) {
+      placeCopies(toDepth(view, pieces, defaultDepth()), at, 0);
+      return;
+    }
+    // The pieces land centred on the point, at the working depth; the plates move the same way.
+    const [lo, hi] = depthRange(view, pieces[0]);
+    const d: Vec3 = [0, 0, 0];
+    d[view.depth] = defaultDepth() - (lo + hi) / 2;
+    const b = boundsOf(view, pieces.map((m) => translate(m, d)), byCode);
+    const w = worldDelta(view, grid([at[0] - (b.minX + b.maxX) / 2, at[1] - (b.minY + b.maxY) / 2], STEP));
+    const move: Vec3 = [d[0] + w[0], d[1] + w[1], d[2] + w[2]];
+    const start = members.length;
+    const moved = plates.map((p) => ({ ...p, label: p.label, origin: [0, 1, 2].map((k) => Math.round((p.origin[k] + move[k]) * 10) / 10) as Vec3 }));
+    props.onDrawingChange([...members, ...numberCopies(members, pieces.map((m) => translate(m, move)))], [...panels, ...moved]);
+    props.onSelect(pieces.map((_, k) => start + k));
   }
 
   function selectGroupOf(i: number) {
@@ -1985,8 +2002,8 @@ export function SketchEditor(props: SketchEditorProps) {
             setPartsAt(null);
             wrapRef.current?.focus({ preventScroll: true });
           }}
-          onInsert={(pieces) => {
-            insertPart(pieces, partsAt);
+          onInsert={(pieces, plates) => {
+            insertPart(pieces, partsAt, plates);
             setPartsAt(null);
             wrapRef.current?.focus({ preventScroll: true });
           }}
@@ -1996,6 +2013,7 @@ export function SketchEditor(props: SketchEditorProps) {
       {savePartFor && (
         <SavePartDialog
           pieces={savePartFor.filter((i) => i < members.length).map((i) => members[i])}
+          plates={platesWith(members, panels, savePartFor).map((k) => panels[k])}
           onClose={() => {
             setSavePartFor(null);
             wrapRef.current?.focus({ preventScroll: true });

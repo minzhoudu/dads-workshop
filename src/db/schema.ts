@@ -233,6 +233,8 @@ export const parts = pgTable(
     userId: ownerId().notNull(),
     name: text("name").notNull(),
     members: jsonb("members").$type<MemberDraft[]>().notNull(),
+    /** Plates that go with the pieces (a cover sheet, an anchor plate), in the same coordinates. */
+    panels: jsonb("panels").$type<PanelDraft[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

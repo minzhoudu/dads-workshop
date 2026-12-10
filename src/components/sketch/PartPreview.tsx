@@ -5,22 +5,33 @@ import { sectionFrame } from "@/lib/joints";
 import { holeMarks } from "@/lib/sketch/holes2d";
 import { boundsOf, outline } from "@/lib/sketch/ops";
 import { project, type ViewDef } from "@/lib/sketch/views";
-import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { PANEL_COLORS, panelMaterial, panelPath, panelPolygon } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 
 /** A small drawing of a part's pieces in one view, scaled to fit. */
 export function PartPreview({
   members,
+  panels = [],
   view,
   byCode,
   className = "",
 }: {
   members: MemberDraft[];
+  /** Plates of the part, drawn under the pieces. */
+  panels?: PanelDraft[];
   view: ViewDef;
   byCode: Map<string, ProfileLite>;
   className?: string;
 }) {
   if (!members.length) return null;
-  const b = boundsOf(view, members, byCode);
+  const bars = boundsOf(view, members, byCode);
+  const pts = panels.flatMap((p) => panelPolygon(view, p));
+  const b = {
+    minX: Math.min(bars.minX, ...pts.map((q) => q[0])),
+    maxX: Math.max(bars.maxX, ...pts.map((q) => q[0])),
+    minY: Math.min(bars.minY, ...pts.map((q) => q[1])),
+    maxY: Math.max(bars.maxY, ...pts.map((q) => q[1])),
+  };
   const w = Math.max(b.maxX - b.minX, 1);
   const h = Math.max(b.maxY - b.minY, 1);
   const pad = Math.max(w, h) * 0.08 + 5;
@@ -33,6 +44,10 @@ export function PartPreview({
       role="img"
       aria-label="Izgled dela"
     >
+      {panels.map((p, k) => {
+        const c = PANEL_COLORS[panelMaterial(p.material).kind];
+        return <path key={`p${k}`} d={panelPath(view, p)} fillRule="evenodd" fill={c.fill} fillOpacity={0.35} stroke={c.stroke} strokeWidth={stroke} />;
+      })}
       {members.map((m, k) => {
         const p = byCode.get(m.profileCode);
         if (!p) {

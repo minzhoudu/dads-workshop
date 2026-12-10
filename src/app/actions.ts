@@ -241,13 +241,13 @@ export async function saveBusinessInfo(input: z.infer<typeof businessSchema>): P
 // ---- "Moji delovi": saved parts ----
 
 const partName = z.string().trim().min(1, "Upiši naziv dela.").max(120, "Naziv je predugačak.");
-const partSchema = z.object({ name: partName, members: z.array(memberSchema).min(1).max(500) });
+const partSchema = z.object({ name: partName, members: z.array(memberSchema).min(1).max(500), panels: z.array(panelSchema).max(200).optional() });
 
 /** The user's saved parts, the last changed first. */
 export async function listParts(): Promise<PartRow[]> {
   const userId = await requireUserId();
   const rows = await db.select().from(parts).where(eq(parts.userId, userId)).orderBy(desc(parts.updatedAt));
-  return rows.map((r) => ({ id: r.id, name: r.name, members: r.members, updatedAt: r.updatedAt.toISOString() }));
+  return rows.map((r) => ({ id: r.id, name: r.name, members: r.members, panels: r.panels, updatedAt: r.updatedAt.toISOString() }));
 }
 
 /** Saves pieces as a part; a part of the same name is replaced. */
@@ -256,15 +256,16 @@ export async function savePart(input: z.infer<typeof partSchema>): Promise<{ id:
   const parsed = partSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Deo nije ispravan." };
   const { name, members } = parsed.data;
+  const panels = parsed.data.panels ?? [];
   const [old] = await db
     .select({ id: parts.id })
     .from(parts)
     .where(and(eq(parts.userId, userId), eq(parts.name, name)));
   if (old) {
-    await db.update(parts).set({ members, updatedAt: new Date() }).where(eq(parts.id, old.id));
+    await db.update(parts).set({ members, panels, updatedAt: new Date() }).where(eq(parts.id, old.id));
     return { id: old.id };
   }
-  const [row] = await db.insert(parts).values({ userId, name, members }).returning({ id: parts.id });
+  const [row] = await db.insert(parts).values({ userId, name, members, panels }).returning({ id: parts.id });
   return { id: row.id };
 }
 

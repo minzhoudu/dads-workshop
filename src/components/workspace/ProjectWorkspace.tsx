@@ -613,6 +613,10 @@ export function ProjectWorkspace({
                   onChange={setMembers}
                   panels={panels}
                   onPanelsChange={setPanels}
+                  onDrawingChange={(members, panels) => {
+                    history.set({ members, panels });
+                    markDirty();
+                  }}
                   onUndo={() => {
                     history.undo();
                     markDirty();

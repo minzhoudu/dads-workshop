@@ -92,6 +92,13 @@
       "when": 1796927159341,
       "tag": "0012_member_fittings",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796938078156,
+      "tag": "0013_part_panels",
+      "breakpoints": true
     }
   ]
 }

@@ -14,6 +14,7 @@ import { cutGeometry, fittingBoxGeometry, fittingMatrices, holeGeometry, holeMat
 import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { FittingsDialog } from "@/components/sketch/FittingsDialog";
+import { platesWith } from "@/lib/parts";
 import { HolesDialog } from "@/components/sketch/HolesDialog";
 import { SavePartDialog } from "@/components/sketch/SavePartDialog";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
@@ -872,6 +873,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
         {savePartFor && (
           <SavePartDialog
             pieces={savePartFor.filter((i) => i < members.length).map((i) => members[i])}
+            plates={platesWith(members, panels, savePartFor).map((k) => panels[k])}
             onClose={() => {
               setSavePartFor(null);
               box.current?.focus({ preventScroll: true });

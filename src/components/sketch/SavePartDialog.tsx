@@ -3,8 +3,8 @@
 import { useEffect, useId, useState } from "react";
 import { listParts, savePart } from "@/app/actions";
 import { BusyLabel } from "@/components/ui/Spinner";
-import { partFromPieces, piecesWord } from "@/lib/parts";
-import type { MemberDraft } from "@/lib/types";
+import { partFromPieces, piecesWord, platesWord } from "@/lib/parts";
+import type { MemberDraft, PanelDraft } from "@/lib/types";
 
 /** The name a part is first offered: the pieces' group when they share one, else the first one's name. */
 function suggestedName(pieces: MemberDraft[]): string {
@@ -13,8 +13,8 @@ function suggestedName(pieces: MemberDraft[]): string {
   return pieces[0]?.label || "Moj deo";
 }
 
-/** "Sačuvaj kao moj deo": asks for a name and keeps the selected pieces in the user's own parts. */
-export function SavePartDialog({ pieces, onClose }: { pieces: MemberDraft[]; onClose: () => void }) {
+/** "Sačuvaj kao moj deo": asks for a name and keeps the selected pieces (and the plates on them) in the user's own parts. */
+export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: MemberDraft[]; plates?: PanelDraft[]; onClose: () => void }) {
   const [name, setName] = useState(() => suggestedName(pieces));
   const [names, setNames] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,7 @@ export function SavePartDialog({ pieces, onClose }: { pieces: MemberDraft[]; onC
     setBusy(true);
     setError(null);
     try {
-      const r = await savePart({ name: trimmed, members: partFromPieces(pieces, trimmed) });
+      const r = await savePart({ name: trimmed, ...partFromPieces(pieces, trimmed, plates) });
       if ("error" in r) setError(r.error);
       else setDone(trimmed);
     } catch {
@@ -69,7 +69,7 @@ export function SavePartDialog({ pieces, onClose }: { pieces: MemberDraft[]; onC
         ) : (
           <>
             <label className="label" htmlFor={`${listId}-name`}>
-              Naziv dela ({piecesWord(pieces.length)})
+              Naziv dela ({[piecesWord(pieces.length), platesWord(plates.length)].filter(Boolean).join(" i ")})
             </label>
             <input
               id={`${listId}-name`}
@@ -89,7 +89,7 @@ export function SavePartDialog({ pieces, onClose }: { pieces: MemberDraft[]; onC
             <p className="mt-2 text-xs text-steel-400">
               {exists
                 ? `Već imaš deo „${trimmed}“ – biće zamenjen ovim.`
-                : "Deo se čuva sa svim merama, profilima, rupama i spojevima, i može se ubaciti u bilo koji projekat."}
+                : `Deo se čuva sa svim merama, profilima, rupama, okovom i spojevima${plates.length ? ", i sa pločama koje leže na njemu" : ""}, i može se ubaciti u bilo koji projekat.`}
             </p>
             {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
           </>
