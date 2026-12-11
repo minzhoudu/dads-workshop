@@ -319,9 +319,27 @@ export function ProjectWorkspace({
     setDirty(true);
     setSaved(false);
   };
+  /**
+   * A run of changes under one merge key (a drag, repeated nudges) and the drawing before it: plates
+   * follow the bars from where they were when the run began, so bars passing over another plate on
+   * the way never pick it up.
+   */
+  const followRun = useRef<{ key: string; before: Drawing; made: WeakSet<object> } | null>(null);
   /** New bars; plates on them move along with the bar ends they sit at (see followPanels). */
   const setMembers = (members: MemberDraft[], mergeKey?: string) => {
-    history.set({ members, panels: followPanels(customMembers, members, customPanels) }, mergeKey);
+    const run = followRun.current;
+    // Still the same run while the drawing is one this run made (a render may lag behind a fast drag).
+    const goingOn =
+      !!mergeKey && !!run && run.key === mergeKey && run.made.has(customMembers) && run.made.has(customPanels) && run.before.members.length === members.length;
+    const before = goingOn ? run!.before : { members: customMembers, panels: customPanels };
+    const next = { members, panels: followPanels(before.members, members, before.panels) };
+    if (mergeKey) {
+      const made = goingOn ? run!.made : new WeakSet<object>([before.members, before.panels]);
+      made.add(next.members);
+      made.add(next.panels);
+      followRun.current = { key: mergeKey, before, made };
+    } else followRun.current = null;
+    history.set(next, mergeKey);
     markDirty();
   };
   const setPanels = (next: PanelDraft[], mergeKey?: string) => {

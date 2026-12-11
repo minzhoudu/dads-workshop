@@ -279,9 +279,9 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
    * that lie on the plate (an anchor plate on its post, a cover sheet on its frame). A plate merely
    * lying near a bar stays where it is.
    */
-  const carry = (p: PanelDraft): Vec3 => {
+  const carry = (p: PanelDraft, pool: typeof allEnds): Vec3 => {
     const c = panelCentre(p);
-    ends = allEnds.filter((e) => endOnPlate(p, e.p));
+    ends = pool.filter((e) => endOnPlate(p, e.p));
     let bestD = Infinity;
     let move: Vec3 = [0, 0, 0];
     for (const e of ends) {
@@ -293,17 +293,35 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
     }
     return move;
   };
+  // A plate of an assembly goes with that assembly's bars only, never with a bar of another one
+  // passing over it; when the whole assembly moves as one, its plates move with it wherever they lie.
+  const owners = new Map<string, number[]>();
+  before.forEach((m, i) => {
+    if (m.assembly) owners.set(m.assembly, [...(owners.get(m.assembly) ?? []), i]);
+  });
   let changed = false;
   const out = panels.map((p) => {
+    const mine = p.assembly ? owners.get(p.assembly) : undefined;
+    let pool = allEnds;
+    if (mine) {
+      const set = new Set(mine);
+      pool = allEnds.filter((e) => set.has(e.i));
+      const d0 = pool[0].d;
+      if (pool.every((e) => len(sub(e.d, d0)) < 0.01)) {
+        if (len(d0) < 0.01) return p;
+        changed = true;
+        return { ...p, origin: roundV(add(p.origin, d0)) };
+      }
+    }
     if (p.cut) {
-      const d = carry(p);
+      const d = carry(p, pool);
       if (len(d) < 0.01) return p;
       changed = true;
       return { ...p, origin: roundV(add(p.origin, d)) };
     }
     // A plate in a frame stretches with the bars of that frame only, not with any bar near a corner.
     const own = new Set(frameBars(before, p));
-    ends = allEnds.filter((e) => own.has(e.i));
+    ends = pool.filter((e) => own.has(e.i));
     if (!ends.length) return p;
     const c0 = shift(p.origin);
     const c1 = shift(add(p.origin, p.u));

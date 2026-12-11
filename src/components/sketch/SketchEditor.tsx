@@ -63,7 +63,7 @@ import {
 import { barsOf, nextPanelLabel, panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPath, placeOf, planFill, type FillPlan } from "@/lib/panels";
 import { barEndPlaces, viewPlace, type PlatePlace } from "@/lib/sketch/platePlaces";
 import { platesWith } from "@/lib/parts";
-import { assemblyIndices, assemblyNames, expandPick, freshAssemblies, joinAssembly, renameAssembly, splitAssemblies, suggestAssemblyName, wholeAssemblies } from "@/lib/assembly";
+import { assemblyIndices, assemblyNames, expandPick, freshAssemblies, joinAssembly, plateAssembly, renameAssembly, splitAssemblies, suggestAssemblyName, wholeAssemblies } from "@/lib/assembly";
 import { AssemblyDialog } from "./AssemblyDialog";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
@@ -481,6 +481,12 @@ export function SketchEditor(props: SketchEditorProps) {
   /** The plates lying on pieces `indices` (a sheet on its frame), which go with them when copied. */
   function platesFor(indices: number[]): PanelDraft[] {
     return plateIdxFor(indices).map((k) => panels[k]);
+  }
+
+  /** A new plate, in the assembly it is made in or laid on (see plateAssembly). */
+  function withAssembly(p: PanelDraft): PanelDraft {
+    const name = plateAssembly(members, p, open);
+    return name ? { ...p, assembly: name } : p;
   }
 
   /** The plates on pieces `indices`, and the plates of the assemblies taken whole. */
@@ -2401,7 +2407,7 @@ export function SketchEditor(props: SketchEditorProps) {
           onSubmit={(panel) => {
             const k = plateFor.edit;
             if (k !== undefined) props.onPanelsChange(panels.map((q, j) => (j === k ? panel : q)));
-            else props.onPanelsChange([...panels, panel]);
+            else props.onPanelsChange([...panels, withAssembly(panel)]);
             props.onSelect([]);
             setSelPanel(k ?? panels.length);
             setPlateFor(null);
@@ -2475,8 +2481,8 @@ export function SketchEditor(props: SketchEditorProps) {
           }}
           onSubmit={(panel) => {
             const k = fillFor.edit;
-            if (k !== undefined) props.onPanelsChange(panels.map((q, j) => (j === k ? { ...panel, group: q.group } : q)));
-            else props.onPanelsChange([...panels, panel]);
+            if (k !== undefined) props.onPanelsChange(panels.map((q, j) => (j === k ? { ...panel, group: q.group, assembly: q.assembly } : q)));
+            else props.onPanelsChange([...panels, withAssembly(panel)]);
             props.onSelect([]);
             setSelPanel(k ?? panels.length);
             setFillFor(null);

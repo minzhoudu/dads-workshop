@@ -1,4 +1,5 @@
-import type { MemberDraft, PanelDraft } from "./types";
+import { endOnPlate, panelCentre } from "./panels";
+import type { MemberDraft, PanelDraft, Vec3 } from "./types";
 
 /**
  * Assemblies ("sklopovi"): pieces welded into one element, named on each piece (`assembly`). A click
@@ -198,4 +199,24 @@ export function assemblyRows(
     }
   }
   return [...rows.values()];
+}
+
+/**
+ * The assembly a new plate joins: the one open, else the one of the bars it lies on whose box holds
+ * its middle (a sheet laid on a joined frame). None when no single assembly does.
+ */
+export function plateAssembly(members: MemberDraft[], plate: PanelDraft, open: string | null): string | undefined {
+  if (open) return open;
+  const mid = (m: MemberDraft): Vec3 => [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2, (m.a[2] + m.b[2]) / 2];
+  const on = members.filter((m) => endOnPlate(plate, m.a) || endOnPlate(plate, m.b) || endOnPlate(plate, mid(m)));
+  // Of the assemblies it touches, the one around its middle (a sheet on one leaf may graze the next).
+  const c = panelCentre(plate);
+  const around = assemblyNames(on).filter((name) => {
+    const list = members.filter((m) => m.assembly === name);
+    return [0, 1, 2].every((k) => {
+      const xs = list.flatMap((m) => [m.a[k], m.b[k]]);
+      return c[k] >= Math.min(...xs) - 60 && c[k] <= Math.max(...xs) + 60;
+    });
+  });
+  return around.length === 1 ? around[0] : undefined;
 }
