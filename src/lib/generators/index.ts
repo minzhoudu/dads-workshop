@@ -15,7 +15,7 @@ import { windowGrilleGenerator } from "./window-grille";
 import { wineRackGenerator } from "./wine-rack";
 import { barStoolGenerator, workbenchGenerator } from "./workbench";
 import type { Generator, GeneratorContext, GeneratorResult } from "./types";
-import type { Params, ProfileLite } from "../types";
+import type { MemberDraft, Params, ProfileLite } from "../types";
 
 export const CUSTOM = "custom";
 
@@ -64,7 +64,32 @@ export function runGenerator(key: string, params: Params, profiles: ProfileLite[
   if (!gen) throw new Error(`Nepoznat generator: ${key}`);
   const ctx = makeContext(profiles);
   const out = gen.generate(withDefaults(gen, params), ctx);
-  return { ...out, members: settleJoints(out.members, ctx) };
+  return { ...out, members: withAssemblies(key, settleJoints(out.members, ctx)) };
+}
+
+/** The part of a template group before " – ": "Levo krilo – ispuna" → "Levo krilo". */
+const head = (group: string) => group.split(" – ")[0].trim();
+
+/**
+ * Which assembly ("sklop") a template piece is welded into, from its group: a gate leaf, a fence
+ * field, a window grille, a stair tread. Posts and other loose pieces stand alone.
+ */
+const ASSEMBLY_OF: Record<string, (group: string) => string | undefined> = {
+  gate: head,
+  window_grille: head,
+  sliding_gate: (g) => (g === "Stubovi" ? undefined : "Krilo"),
+  gate_set: (g) => (g === "Stubovi" ? undefined : head(g)),
+  fence: (g) => (/^Polje \d+ – /.test(g) ? head(g) : undefined),
+  stairs: (g) => (/^Gazište \d+$/.test(g) ? g : undefined),
+};
+
+function withAssemblies(key: string, members: MemberDraft[]): MemberDraft[] {
+  const of = ASSEMBLY_OF[key];
+  if (!of) return members;
+  return members.map((m) => {
+    const name = of(m.group);
+    return name ? { ...m, assembly: name } : m;
+  });
 }
 
 export { defaultsOf };

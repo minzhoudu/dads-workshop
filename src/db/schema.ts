@@ -183,6 +183,8 @@ export const projectMembers = pgTable("project_members", {
     .notNull()
     .references(() => profiles.id),
   groupName: text("group_name").notNull(),
+  /** The assembly ("sklop") the piece is welded into, by name; null when it stands alone. */
+  assembly: text("assembly"),
   label: text("label").notNull(),
   x1: num("x1").notNull(),
   y1: num("y1").notNull(),

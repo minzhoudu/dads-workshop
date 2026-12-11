@@ -13,6 +13,7 @@ import { LEAN_NONE, LEAN_TITLE, buttNote, canLean, leanSelection } from "./joint
 import { arrayCopies, canTurn, lieWord, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
 import { sectionPicture } from "@/lib/sketch/section2d";
+import { freshAssemblies } from "@/lib/assembly";
 import type { CatalogItemLite, MemberDraft, ProfileLite } from "@/lib/types";
 
 interface Props {
@@ -29,6 +30,8 @@ interface Props {
   onDistribute: (axis: "h" | "v") => void;
   /** Copy (true) or move (false) the selection to the opposite side along the view's depth axis. */
   onOpposite: (copy: boolean) => void;
+  /** The open assembly: copies made inside it stay in it. */
+  openAssembly?: string | null;
   onNewGroup: () => void;
   depthAxis: string;
 }
@@ -308,7 +311,7 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
   );
 }
 
-function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDelete, onDistribute, onOpposite, depthAxis }: Props) {
+function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDelete, onDistribute, onOpposite, depthAxis, openAssembly = null }: Props) {
   const [count, setCount] = useState(4);
   const [spacing, setSpacing] = useState(120);
   const [dir, setDir] = useState<ScreenDir>("right");
@@ -317,7 +320,9 @@ function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDele
 
   function append(copies: MemberDraft[], keepOriginals: boolean) {
     const start = members.length;
-    onChange([...members, ...numberCopies(members, copies)]);
+    // Each copy of a whole assembly is an assembly of its own ("Polje 1" → "Polje 2", "Polje 3").
+    const fresh = freshAssemblies(members, [], numberCopies(members, copies), [], openAssembly, list.length);
+    onChange([...members, ...fresh.members]);
     const added = copies.map((_, k) => start + k);
     onSelect(keepOriginals ? [...selected, ...added] : added);
   }

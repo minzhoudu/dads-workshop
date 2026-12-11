@@ -46,6 +46,11 @@ export interface SettingsLite {
 /** One straight cut piece; a/b are its cut ends on the centerline, in mm. */
 export interface MemberDraft {
   group: string;
+  /**
+   * The assembly ("sklop") the piece is welded into, by name: pieces with the same name are picked,
+   * moved, copied and listed as one element. Without it the piece stands alone.
+   */
+  assembly?: string;
   label: string;
   profileCode: string;
   a: Vec3;
@@ -110,6 +115,8 @@ export interface Hole {
  */
 export interface PanelDraft {
   group: string;
+  /** The assembly the plate belongs to, as on `MemberDraft`. */
+  assembly?: string;
   label: string;
   /** Catalog code of the material, e.g. "LIM_2_1000x2000". */
   material: string;

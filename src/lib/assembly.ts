@@ -1,0 +1,201 @@
+import type { MemberDraft, PanelDraft } from "./types";
+
+/**
+ * Assemblies ("sklopovi"): pieces welded into one element, named on each piece (`assembly`). A click
+ * picks the whole assembly; opening it ("Uđi u sklop") lets single pieces be picked again.
+ */
+
+/** The names of the assemblies on the drawing, in drawing order. */
+export function assemblyNames(members: MemberDraft[], panels: PanelDraft[] = []): string[] {
+  const out: string[] = [];
+  for (const x of [...members, ...panels]) if (x.assembly && !out.includes(x.assembly)) out.push(x.assembly);
+  return out;
+}
+
+/** The pieces of assembly `name`. */
+export function assemblyIndices(members: MemberDraft[], name: string): number[] {
+  return members.flatMap((m, i) => (m.assembly === name ? [i] : []));
+}
+
+/**
+ * What picking `indices` selects: each piece with its whole assembly, except the pieces of the open
+ * assembly (`open`), which are picked one by one. Order is kept, each index once.
+ */
+export function expandPick(members: MemberDraft[], indices: number[], open: string | null): number[] {
+  const out: number[] = [];
+  const seen = new Set<number>();
+  const add = (i: number) => {
+    if (!seen.has(i)) {
+      seen.add(i);
+      out.push(i);
+    }
+  };
+  for (const i of indices) {
+    const name = members[i]?.assembly;
+    if (name && name !== open) assemblyIndices(members, name).forEach(add);
+    else add(i);
+  }
+  return out;
+}
+
+/** The assemblies wholly in the selection, by name. */
+export function wholeAssemblies(members: MemberDraft[], sel: number[]): string[] {
+  const set = new Set(sel);
+  return assemblyNames(sel.map((i) => members[i]).filter(Boolean)).filter((n) => assemblyIndices(members, n).every((i) => set.has(i)));
+}
+
+/** "Sklop 3": one past the highest number in use, or the first free name starting with `base`. */
+export function nextAssemblyName(members: MemberDraft[], panels: PanelDraft[] = [], base = "Sklop"): string {
+  const used = new Set(assemblyNames(members, panels));
+  if (base !== "Sklop" && !used.has(base)) return base;
+  for (let n = base === "Sklop" ? 1 : 2; ; n++) if (!used.has(`${base} ${n}`)) return `${base} ${n}`;
+}
+
+/** A name like "Krilo" for joining the selection: the group they all share, else "Sklop N". */
+export function suggestAssemblyName(members: MemberDraft[], panels: PanelDraft[], sel: number[]): string {
+  const groups = [...new Set(sel.map((i) => members[i]?.group).filter(Boolean))];
+  // Template groups are named "Krilo – ram", "Krilo – ispuna": the common start names the whole.
+  const heads = [...new Set(groups.map((g) => g.split(" – ")[0].trim()))];
+  const base = heads.length === 1 && heads[0] && heads[0] !== "Delovi" && heads[0] !== "Novi delovi" ? heads[0] : "Sklop";
+  const own = wholeAssemblies(members, sel);
+  if (own.length === 1 && base === "Sklop") return own[0];
+  return nextAssemblyName(
+    members.map((m, i) => (sel.includes(i) ? { ...m, assembly: undefined } : m)),
+    panels,
+    base,
+  );
+}
+
+/**
+ * Joins the pieces `sel` and the plates `plates` into assembly `name`. Pieces taken from other
+ * assemblies leave them; an assembly left with nothing is gone.
+ */
+export function joinAssembly(
+  members: MemberDraft[],
+  panels: PanelDraft[],
+  sel: number[],
+  plates: number[],
+  name: string,
+): { members: MemberDraft[]; panels: PanelDraft[] } {
+  const set = new Set(sel);
+  const plateSet = new Set(plates);
+  // Plates of an assembly taken whole go along, even when they lie off its bars.
+  const taken = new Set(wholeAssemblies(members, sel));
+  return {
+    members: members.map((m, i) => (set.has(i) ? { ...m, assembly: name } : m)),
+    panels: panels.map((p, k) => (plateSet.has(k) || (p.assembly && taken.has(p.assembly)) ? { ...p, assembly: name } : p)),
+  };
+}
+
+/** Splits the assemblies `names` back into loose pieces and plates. */
+export function splitAssemblies(members: MemberDraft[], panels: PanelDraft[], names: string[]): { members: MemberDraft[]; panels: PanelDraft[] } {
+  const set = new Set(names);
+  const loose = <T extends { assembly?: string }>(x: T): T => {
+    if (!x.assembly || !set.has(x.assembly)) return x;
+    const { assembly: _gone, ...rest } = x;
+    void _gone;
+    return rest as T;
+  };
+  return { members: members.map(loose), panels: panels.map(loose) };
+}
+
+/** Renames assembly `from` to `to` on every piece and plate. */
+export function renameAssembly(members: MemberDraft[], panels: PanelDraft[], from: string, to: string): { members: MemberDraft[]; panels: PanelDraft[] } {
+  return {
+    members: members.map((m) => (m.assembly === from ? { ...m, assembly: to } : m)),
+    panels: panels.map((p) => (p.assembly === from ? { ...p, assembly: to } : p)),
+  };
+}
+
+/**
+ * Copies of whole assemblies become assemblies of their own: "Krilo" copied next to "Krilo" is
+ * "Krilo 2". A copy made inside the open assembly (`keep`) stays in it, and names not on the
+ * drawing yet (pasted after cutting, a saved part) are kept. `batch` splits the copies into
+ * that many pieces each, every batch a new instance (an array of copies).
+ */
+export function freshAssemblies(
+  members: MemberDraft[],
+  panels: PanelDraft[],
+  copies: MemberDraft[],
+  plates: PanelDraft[] = [],
+  keep: string | null = null,
+  batch = copies.length,
+): { members: MemberDraft[]; panels: PanelDraft[] } {
+  const used = new Set(assemblyNames(members, panels));
+  const fresh = (name: string): string => {
+    const m = /^(.*?)\s*(\d+)$/.exec(name);
+    const base = m ? m[1] : name;
+    for (let n = m ? Number(m[2]) + 1 : 2; ; n++) {
+      const next = base ? `${base} ${n}` : String(n);
+      if (!used.has(next)) return next;
+    }
+  };
+  const batches: MemberDraft[][] = [];
+  const size = Math.max(1, batch);
+  for (let s = 0; s < copies.length; s += size) batches.push(copies.slice(s, s + size));
+  if (!batches.length) batches.push([]);
+  const outMembers: MemberDraft[] = [];
+  let outPlates: PanelDraft[] = [];
+  batches.forEach((chunk, b) => {
+    const map = new Map<string, string>();
+    const rename = <T extends { assembly?: string }>(x: T): T => {
+      const name = x.assembly;
+      if (!name || name === keep || !used.has(name)) return x;
+      let to = map.get(name);
+      if (!to) {
+        to = fresh(name);
+        map.set(name, to);
+        used.add(to);
+      }
+      return { ...x, assembly: to };
+    };
+    outMembers.push(...chunk.map(rename));
+    // The plates go with the first batch (arrays of copies carry bars only).
+    if (b === 0) outPlates = plates.map(rename);
+  });
+  return { members: outMembers, panels: outPlates };
+}
+
+/** One kind of assembly for the cut list: identical ones counted together. */
+export interface AssemblyRow {
+  /** The names of the identical assemblies, "Levo krilo", "Desno krilo". */
+  names: string[];
+  quantity: number;
+  /** Its pieces by position number, with how many of each in one assembly. */
+  parts: { no: number; quantity: number }[];
+  plates: number;
+  /** Steel weight of one assembly, kg (bars only). */
+  weightKg: number;
+}
+
+/**
+ * The assemblies of the drawing for the cut list: two assemblies are the same when they are made of
+ * the same positions in the same numbers (and the same number of plates).
+ */
+export function assemblyRows(
+  members: MemberDraft[],
+  panels: PanelDraft[],
+  memberPos: number[],
+  weightOf: (no: number) => number,
+): AssemblyRow[] {
+  const rows = new Map<string, AssemblyRow>();
+  for (const name of assemblyNames(members, panels)) {
+    const count = new Map<number, number>();
+    for (const i of assemblyIndices(members, name)) {
+      const no = memberPos[i];
+      if (no) count.set(no, (count.get(no) ?? 0) + 1);
+    }
+    const parts = [...count].sort((a, b) => a[0] - b[0]).map(([no, quantity]) => ({ no, quantity }));
+    const plates = panels.filter((p) => p.assembly === name).length;
+    if (!parts.length && !plates) continue;
+    const key = `${parts.map((p) => `${p.no}x${p.quantity}`).join(",")}|${plates}`;
+    const row = rows.get(key);
+    if (row) {
+      row.quantity++;
+      row.names.push(name);
+    } else {
+      rows.set(key, { names: [name], quantity: 1, parts, plates, weightKg: parts.reduce((s, p) => s + weightOf(p.no) * p.quantity, 0) });
+    }
+  }
+  return [...rows.values()];
+}

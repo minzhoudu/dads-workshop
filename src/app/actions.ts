@@ -34,6 +34,7 @@ const fittingSchema = z.object({
 
 const memberSchema = z.object({
   group: z.string().max(120),
+  assembly: z.string().max(120).optional(),
   label: z.string().max(120),
   profileCode: z.string().min(1),
   a: vec3,
@@ -50,6 +51,7 @@ const memberSchema = z.object({
 
 const panelSchema = z.object({
   group: z.string().max(120),
+  assembly: z.string().max(120).optional(),
   label: z.string().max(120),
   material: z.string().min(1).max(60),
   origin: vec3,

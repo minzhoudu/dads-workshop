@@ -63,6 +63,8 @@ import {
 import { barsOf, nextPanelLabel, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPath, placeOf, planFill, type FillPlan } from "@/lib/panels";
 import { barEndPlaces, viewPlace, type PlatePlace } from "@/lib/sketch/platePlaces";
 import { platesWith } from "@/lib/parts";
+import { assemblyIndices, assemblyNames, expandPick, freshAssemblies, joinAssembly, renameAssembly, splitAssemblies, suggestAssemblyName, wholeAssemblies } from "@/lib/assembly";
+import { AssemblyDialog } from "./AssemblyDialog";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
@@ -165,6 +167,9 @@ export interface SketchEditorProps {
   /** Autosave state shown in the edit toolbar. */
   saveStatus?: ReactNode;
   editHint?: string;
+  /** The assembly opened to work on its single pieces ("Uđi u sklop"), shared with the 3D view. */
+  openAssembly: string | null;
+  onOpenAssembly: (name: string | null) => void;
 }
 
 function fitBox(view: ViewDef, members: MemberDraft[], byCode: Map<string, ProfileLite>): Box {
@@ -211,6 +216,13 @@ export function SketchEditor(props: SketchEditorProps) {
   const cuts = resolveCuts(members, byCode);
   const sel = props.selected.filter((i) => i < members.length);
   const selSet = new Set(sel);
+  /** The open assembly: its pieces are picked one by one, the rest of the drawing is dimmed and still. */
+  const open = props.openAssembly && members.some((m) => m.assembly === props.openAssembly) ? props.openAssembly : null;
+  const locked = new Set(open ? members.flatMap((m, i) => (m.assembly !== open ? [i] : [])) : []);
+  /** What a click on pieces `indices` selects: each with its whole assembly, outside the open one. */
+  const pick = (indices: number[]) => expandPick(members, indices, open);
+  /** Everything, or inside an open assembly everything in it. */
+  const everything = () => (open ? assemblyIndices(members, open) : members.map((_, i) => i));
 
   const [viewKey, setViewKey] = useState<ViewKey>(() => recallView(props.scene)?.view ?? "front");
   const view = getView(viewKey);
@@ -228,6 +240,9 @@ export function SketchEditor(props: SketchEditorProps) {
   /** Depth of the working plane; null works across all planes. */
   const [plane, setPlane] = useState<number | null>(null);
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
+  /** "Spoji u sklop": the pieces being joined; or the assembly being renamed. */
+  const [joinFor, setJoinFor] = useState<number[] | null>(null);
+  const [renameFor, setRenameFor] = useState<string | null>(null);
   const [holesFor, setHolesFor] = useState<number[] | null>(null);
   const [fittingsFor, setFittingsFor] = useState<number[] | null>(null);
   /** The sheet-metal part editor: a new plate with where it may go, or plate `edit` changed. */
@@ -437,6 +452,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const b = roundVec(pointAt(view, end, depth));
     const m: MemberDraft = {
       group: touchedGroup(a) ?? touchedGroup(b) ?? NEW_GROUP,
+      ...(open && { assembly: open }),
       label: nextBarLabel(members),
       profileCode: drawProfile,
       a,
@@ -458,7 +474,12 @@ export function SketchEditor(props: SketchEditorProps) {
 
   /** The plates lying on pieces `indices` (a sheet on its frame), which go with them when copied. */
   function platesFor(indices: number[]): PanelDraft[] {
-    return platesWith(members, panels, indices).map((k) => panels[k]);
+    return plateIdxFor(indices).map((k) => panels[k]);
+  }
+
+  /** The plates on pieces `indices`, and the plates of the assemblies taken whole. */
+  function plateIdxFor(indices: number[]): number[] {
+    return platesWith(members, panels, indices);
   }
 
   const movePlate = (p: PanelDraft, d: Vec3): PanelDraft => ({ ...p, origin: p.origin.map((c, k) => Math.round((c + d[k]) * 10) / 10) as Vec3 });
@@ -495,10 +516,15 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     const d = worldDelta(view, delta);
     const start = members.length;
-    changeWithPlates(
-      [...members, ...numberCopies(members, pieces.map((m) => translate(m, d)))],
+    // Copies of whole assemblies are assemblies of their own ("Krilo" → "Krilo 2").
+    const fresh = freshAssemblies(
+      members,
+      panels,
+      numberCopies(members, pieces.map((m) => translate(m, d))),
       plates.map((p) => movePlate(p, d)),
+      open,
     );
+    changeWithPlates([...members, ...fresh.members], fresh.panels);
     props.onSelect(pieces.map((_, k) => start + k));
   }
 
@@ -573,11 +599,12 @@ export function SketchEditor(props: SketchEditorProps) {
     // The plates on the pieces go across with them, reflected in the same plane.
     const ds = members.flatMap((m) => [m.a[view.depth], m.b[view.depth]]);
     const mid = (Math.min(...ds) + Math.max(...ds)) / 2;
-    const plateIdx = platesWith(members, panels, sel);
+    const plateIdx = plateIdxFor(sel);
     const flipped = plateIdx.map((k) => mirrorPanel(panels[k], view.depth, mid));
     if (copy) {
       const start = members.length;
-      changeWithPlates([...members, ...numberCopies(members, mirrored)], flipped);
+      const fresh = freshAssemblies(members, panels, numberCopies(members, mirrored), flipped, open);
+      changeWithPlates([...members, ...fresh.members], fresh.panels);
       props.onSelect(mirrored.map((_, k) => start + k));
     } else {
       const byIdx = new Map(sel.map((i, k) => [i, mirrored[k]]));
@@ -594,7 +621,7 @@ export function SketchEditor(props: SketchEditorProps) {
     if (!editing || !sel.length) return;
     copySelection();
     // The plates that went to the clipboard with the pieces leave with them.
-    const gone = new Set(platesWith(members, panels, sel));
+    const gone = new Set(plateIdxFor(sel));
     if (!gone.size) {
       deleteSelected();
       return;
@@ -669,7 +696,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const attr = el?.getAttribute("data-member");
     if (attr != null) {
       const i = Number(attr);
-      if (!selSet.has(i)) props.onSelect([i]);
+      if (!selSet.has(i)) props.onSelect(pick([i]));
     }
     const panelAttr = attr == null ? (e.target as Element).closest("[data-panel]")?.getAttribute("data-panel") : null;
     if (panelAttr != null) {
@@ -677,6 +704,45 @@ export function SketchEditor(props: SketchEditorProps) {
       setSelPanel(Number(panelAttr));
     }
     setMenu({ x: e.clientX, y: e.clientY, p: toSvg(e.clientX, e.clientY), onMember: attr != null, panel: panelAttr != null ? Number(panelAttr) : null });
+  }
+
+  /** The assembly entries of the menu: join, open, rename, split; inside one, leave it. */
+  function assemblyItems(): MenuItem[] {
+    const whole = wholeAssemblies(members, sel);
+    if (open) {
+      return [
+        { label: `Izađi iz sklopa „${open}“`, shortcut: "Esc", onClick: exitAssembly },
+        ...(editing && sel.length
+          ? [{ label: sel.length > 1 ? `Izdvoji iz sklopa (${sel.length})` : "Izdvoji iz sklopa", title: "Izabrani delovi više nisu deo sklopa", onClick: leaveAssembly }]
+          : []),
+      ];
+    }
+    const items: MenuItem[] = [];
+    if (whole.length === 1) {
+      items.push({
+        label: `Sklop „${whole[0]}“`,
+        items: [
+          { label: "Uđi u sklop", shortcut: "dupli klik", title: "Menjaš pojedinačne delove sklopa; ostatak crteža miruje", onClick: () => enterAssembly(whole[0]) },
+          ...(editing
+            ? ([
+                { label: "Preimenuj…", onClick: () => setRenameFor(whole[0]) },
+                { label: "Razdvoji sklop", shortcut: "Ctrl+Shift+J", onClick: splitSelection },
+              ] satisfies MenuItem[])
+            : []),
+        ],
+      });
+    } else if (whole.length > 1 && editing) {
+      items.push({ label: `Razdvoji sklopove (${whole.length})`, shortcut: "Ctrl+Shift+J", onClick: splitSelection });
+    }
+    if (editing && sel.length > 1 && !(whole.length === 1 && assemblyIndices(members, whole[0]).length === sel.length)) {
+      items.push({
+        label: whole.length ? "Spoji u jedan sklop…" : "Spoji u sklop…",
+        shortcut: "Ctrl+J",
+        title: "Izabrani delovi postaju jedan element: bira se jednim klikom, pomera, kopira i briše zajedno",
+        onClick: startJoin,
+      });
+    }
+    return items;
   }
 
   function menuItems(m: { p: P2; onMember: boolean; panel: number | null }): MenuItem[] {
@@ -689,6 +755,7 @@ export function SketchEditor(props: SketchEditorProps) {
       return [
         { label: "Kopiraj", shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
         { label: "Sačuvaj kao moj deo…", disabled: !hasSel, title: SAVE_PART_TITLE, onClick: () => setSavePartFor(sel) },
+        ...assemblyItems(),
         ...(groupOf
           ? [
               {
@@ -700,7 +767,7 @@ export function SketchEditor(props: SketchEditorProps) {
               },
             ]
           : []),
-        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
+        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(everything()) },
         { label: "Uklopi prikaz", onClick: fit },
         "separator",
         { label: "✎ Uredi crtež", onClick: props.onStartEdit },
@@ -714,8 +781,9 @@ export function SketchEditor(props: SketchEditorProps) {
         { label: "Ubaci moj deo…", title: "Deo koji si sačuvao u Moje delove, po želji u ogledalu", onClick: () => openParts(m.p) },
         { label: "Ispuni polje ovde…", title: "Ploča (lim, drvo, polikarbonat) u otvoru oko ove tačke", onClick: () => fillAround(m.p) },
         { label: "Limeni deo ovde…", title: "Ploča isečena po meri: oblik, zaobljeni uglovi, rupe", onClick: () => openPlate([viewPlace(view, m.p, defaultDepth())]) },
+        ...(open ? (["separator", ...assemblyItems()] satisfies MenuItem[]) : []),
         "separator",
-        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(members.map((_, i) => i)) },
+        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(everything()) },
         { label: "Uklopi prikaz", onClick: fit },
       ];
     }
@@ -774,6 +842,7 @@ export function SketchEditor(props: SketchEditorProps) {
         title: n < 2 ? "Izaberi šipke koje okružuju polje (npr. sve četiri strane rama)" : "Ploča (lim, drvo, polikarbonat) preko izabranih šipki ili u otvoru između njih",
         onClick: () => openFill(sel),
       },
+      ...assemblyItems(),
       {
         label: groupOf ? `Grupa „${groupOf}“` : "Grupa",
         items: [
@@ -1043,7 +1112,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const hits: number[] = [];
     members.forEach((m, i) => {
       const profile = byCode.get(m.profileCode);
-      if (!profile || offPlane.has(i)) return;
+      if (!profile || offPlane.has(i) || locked.has(i)) return;
       const poly = outline(view, m, profile, cuts[i]);
       if (touch ? polygonTouches(poly, r) : polygonInside(poly, r)) hits.push(i);
     });
@@ -1128,7 +1197,8 @@ export function SketchEditor(props: SketchEditorProps) {
     if (!drawing && memberAttr != null) {
       const i = Number(memberAttr);
       if (additive) {
-        props.onSelect(selSet.has(i) ? sel.filter((j) => j !== i) : [...sel, i]);
+        const whole = pick([i]);
+        props.onSelect(selSet.has(i) ? sel.filter((j) => !whole.includes(j)) : [...sel, ...whole.filter((j) => !selSet.has(j))]);
         drag.current = null;
         return;
       }
@@ -1138,8 +1208,8 @@ export function SketchEditor(props: SketchEditorProps) {
         drag.current = { kind: "pan", ...base, startVb: vb, tap: i };
         return;
       }
-      const indices = selSet.has(i) ? sel : [i];
-      if (!selSet.has(i)) props.onSelect([i]);
+      const indices = selSet.has(i) ? sel : pick([i]);
+      if (!selSet.has(i)) props.onSelect(indices);
       // In view mode nothing can move, so dragging from a piece with the mouse draws a selection rectangle.
       if (!editing) {
         drag.current = { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: [], tap: "none" };
@@ -1263,7 +1333,7 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     if (d.kind === "box") {
       // The selection follows the rectangle live, so you see what you are about to pick.
-      const hits = boxHits(d.a, p, e.altKey);
+      const hits = pick(boxHits(d.a, p, e.altKey));
       const next = d.base.length ? [...d.base, ...hits.filter((i) => !d.base.includes(i))] : hits;
       if (next.length !== sel.length || next.some((i, k) => i !== sel[k])) props.onSelect(next);
       setMarquee({ a: d.a, b: p, inside: e.altKey });
@@ -1396,9 +1466,9 @@ export function SketchEditor(props: SketchEditorProps) {
         props.onSelect([]);
         setSelPanel(null);
       }
-      else if (typeof d.tap === "number") props.onSelect([d.tap]);
+      else if (typeof d.tap === "number") props.onSelect(pick([d.tap]));
     } else if (d.kind === "move" && sel.length > 1) {
-      props.onSelect([d.tap]);
+      props.onSelect(pick([d.tap]));
     }
   }
 
@@ -1449,8 +1519,76 @@ export function SketchEditor(props: SketchEditorProps) {
 
   function deleteSelected() {
     if (!editing || !sel.length) return;
-    onChange(members.filter((_, i) => !selSet.has(i)));
+    // An assembly removed whole takes its plates with it.
+    const whole = new Set(wholeAssemblies(members, sel));
+    if (panels.some((p) => p.assembly && whole.has(p.assembly))) {
+      props.onDrawingChange(
+        members.filter((_, i) => !selSet.has(i)),
+        panels.filter((p) => !p.assembly || !whole.has(p.assembly)),
+      );
+      setSelPanel(null);
+    } else onChange(members.filter((_, i) => !selSet.has(i)));
     props.onSelect([]);
+  }
+
+  // ---- assemblies ----
+  /** Joins the selection into one assembly, after asking its name. */
+  function startJoin() {
+    if (!editing || open || sel.length < 2) return;
+    setJoinFor(sel);
+  }
+
+  function join(indices: number[], name: string) {
+    const r = joinAssembly(members, panels, indices, plateIdxFor(indices), name);
+    props.onDrawingChange(r.members, r.panels);
+    props.onSelect(indices);
+  }
+
+  /** Splits the assemblies taken whole in the selection back into loose pieces. */
+  function splitSelection() {
+    const names = wholeAssemblies(members, sel);
+    if (!editing || !names.length) return;
+    const r = splitAssemblies(members, panels, names);
+    props.onDrawingChange(r.members, r.panels);
+  }
+
+  /** Takes the selected pieces out of the open assembly: they stand alone again. */
+  function leaveAssembly() {
+    if (!editing || !open || !sel.length) return;
+    onChange(
+      members.map((m, i) => {
+        if (!selSet.has(i)) return m;
+        const { assembly: _a, ...rest } = m;
+        void _a;
+        return rest;
+      }),
+    );
+    props.onSelect([]);
+  }
+
+  function enterAssembly(name: string, piece?: number) {
+    props.onOpenAssembly(name);
+    props.onSelect(piece !== undefined ? [piece] : []);
+    setSelPanel(null);
+  }
+
+  /** Leaves the open assembly, which stays selected as a whole. */
+  function exitAssembly() {
+    if (!open) return;
+    props.onOpenAssembly(null);
+    props.onSelect(assemblyIndices(members, open));
+  }
+
+  function onDoubleClick(e: ReactMouseEvent<SVGSVGElement>) {
+    if (tool !== "select") return;
+    // The drawing captures the pointer while a piece is pressed, so the event's target is the drawing
+    // itself: find the piece under the pointer instead.
+    const hit = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.closest("[data-member]"));
+    const attr = hit?.closest("[data-member]")?.getAttribute("data-member");
+    const i = attr != null ? Number(attr) : null;
+    const name = i !== null ? members[i]?.assembly : undefined;
+    if (i !== null && name && name !== open) enterAssembly(name, i);
+    else if (i === null && open) exitAssembly();
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -1477,6 +1615,7 @@ export function SketchEditor(props: SketchEditorProps) {
       else if (measure) setMeasure(null);
       else if (protractor) setProtractor(null);
       else if (tool !== "select") setTool("select");
+      else if (open && !sel.length) exitAssembly();
       else {
         props.onSelect([]);
         setSelPanel(null);
@@ -1488,7 +1627,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const key = e.key.toLowerCase();
     if (mod && key === "a") {
       e.preventDefault();
-      props.onSelect(members.map((_, i) => i));
+      props.onSelect(everything());
       return;
     }
     // Copying is harmless, so it works in view mode too (e.g. to paste into another project).
@@ -1498,6 +1637,13 @@ export function SketchEditor(props: SketchEditorProps) {
       return;
     }
     if (!editing) return;
+    if (mod && (key === "j" || key === "g")) {
+      // Ctrl+J (as in Blender) or Ctrl+G joins into an assembly; with Shift it splits.
+      e.preventDefault();
+      if (e.shiftKey) splitSelection();
+      else startJoin();
+      return;
+    }
     if (mod && key === "x") {
       e.preventDefault();
       cutSelection();
@@ -1558,7 +1704,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const round = profile.kind === "round_tube" || profile.kind === "round_bar";
       const points = outline(view, m, profile, cuts[i]);
       const sec = sectionMarks(view, m, profile, cuts[i]);
-      return { i, m, a, b, t, len2d, depth, round, points, sec, dim: offPlane.has(i), holes: holeMarks(view, m, profile), fits: fittingMarks(view, m, profile, (c) => itemByCode.get(c)) };
+      return { i, m, a, b, t, len2d, depth, round, points, sec, dim: offPlane.has(i) || locked.has(i), holes: holeMarks(view, m, profile), fits: fittingMarks(view, m, profile, (c) => itemByCode.get(c)) };
     })
     .filter((s) => s !== null)
     .sort((s1, s2) => s1.depth - s2.depth);
@@ -1566,6 +1712,16 @@ export function SketchEditor(props: SketchEditorProps) {
   const minorStep = GRID_STEPS.find((s) => s / pxSize >= 14) ?? 10000;
   const majorStep = minorStep * 5;
   const fs = 11.5 * pxSize;
+  /** A dashed box around each assembly selected whole, and around the open one. */
+  const assemblyBoxes = [...new Set([...wholeAssemblies(members, sel), ...(open ? [open] : [])])].flatMap((name) => {
+    const list = assemblyIndices(members, name)
+      .filter((i) => !offPlane.has(i))
+      .map((i) => members[i]);
+    if (!list.length) return [];
+    const b = boundsOf(view, list, byCode);
+    const pad = 6 * pxSize;
+    return [{ name, open: name === open, x: b.minX - pad, y: b.minY - pad, w: b.maxX - b.minX + 2 * pad, h: b.maxY - b.minY + 2 * pad }];
+  });
   const bounds = members.length ? boundsOf(view, members, byCode) : null;
   const handleR = (coarse ? 11 : 7) * pxSize;
   const single = sel.length === 1 ? shapes.find((s) => s.i === sel[0]) : undefined;
@@ -1701,6 +1857,16 @@ export function SketchEditor(props: SketchEditorProps) {
         {/* The hints for the tool lie over the top of the drawing, so the drawing never moves under
             the pointer when a tool is picked. */}
         <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-col gap-2">
+          {open && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2 self-start rounded-md bg-amber-950/90 px-3 py-1.5 text-xs text-amber-100 shadow-lg ring-1 ring-amber-700">
+              <span>
+                Unutar sklopa <b>„{open}“</b>: menjaš pojedinačne delove, ostalo miruje.
+              </span>
+              <button className="rounded border border-amber-600 bg-amber-900 px-2 py-0.5 font-semibold hover:bg-amber-800" onClick={exitAssembly}>
+                Izađi iz sklopa (Esc)
+              </button>
+            </div>
+          )}
           {tool === "measure" && (
             <div className="rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
               {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
@@ -1778,6 +1944,7 @@ export function SketchEditor(props: SketchEditorProps) {
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           onContextMenu={onContextMenu}
+          onDoubleClick={onDoubleClick}
           onPointerLeave={() => {
             hoverP.current = null;
             if (!drag.current) {
@@ -2016,6 +2183,24 @@ export function SketchEditor(props: SketchEditorProps) {
           {protractor && protractor.pts.length > 0 && (
             <Protractor pts={protractor.pts.length < 3 && protractor.cursor ? [...protractor.pts, protractor.cursor] : protractor.pts} fs={fs} px={pxSize} />
           )}
+          {assemblyBoxes.map((b) => (
+            <g key={b.name} pointerEvents="none">
+              <rect
+                x={b.x}
+                y={b.y}
+                width={b.w}
+                height={b.h}
+                fill="none"
+                stroke={b.open ? "#fbbf24" : "#ff8a3d"}
+                strokeWidth={1}
+                strokeDasharray="6 4"
+                vectorEffect="non-scaling-stroke"
+              />
+              <text x={b.x} y={b.y - 4 * pxSize} fontSize={fs} fill={b.open ? "#fbbf24" : "#ffb27d"} style={{ fontWeight: 600 }}>
+                {b.open ? `Unutar sklopa „${b.name}“` : `Sklop „${b.name}“`}
+              </text>
+            </g>
+          ))}
           {marquee && <MarqueeBox a={marquee.a} b={marquee.b} inside={marquee.inside} />}
 
           {editing && tool === "select" && single && single.len2d >= 0.5 && (
@@ -2126,7 +2311,7 @@ export function SketchEditor(props: SketchEditorProps) {
             wrapRef.current?.focus({ preventScroll: true });
           }}
           onAdd={(m) => {
-            onChange([...members, m]);
+            onChange([...members, open ? { ...m, assembly: open } : m]);
             props.onSelect([members.length]);
             setAddAt(null);
             wrapRef.current?.focus({ preventScroll: true });
@@ -2263,6 +2448,59 @@ export function SketchEditor(props: SketchEditorProps) {
         />
       )}
 
+      <AssemblyStrip
+        members={members}
+        sel={sel}
+        open={open}
+        editing={editing}
+        onJoin={startJoin}
+        onEnter={(name) => enterAssembly(name)}
+        onExit={exitAssembly}
+        onRename={setRenameFor}
+        onSplit={splitSelection}
+        onLeave={leaveAssembly}
+      />
+
+      {joinFor && (
+        <AssemblyDialog
+          title="Spoji u sklop"
+          count={joinFor.length}
+          initial={suggestAssemblyName(members, panels, joinFor)}
+          taken={assemblyNames(
+            members.filter((_, i) => !joinFor.includes(i)),
+            panels,
+          )}
+          onClose={() => {
+            setJoinFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+          onSubmit={(name) => {
+            join(joinFor, name);
+            setJoinFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+      {renameFor && (
+        <AssemblyDialog
+          title="Preimenuj sklop"
+          count={assemblyIndices(members, renameFor).length}
+          initial={renameFor}
+          taken={assemblyNames(members, panels).filter((n) => n !== renameFor)}
+          onClose={() => {
+            setRenameFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+          onSubmit={(name) => {
+            const r = renameAssembly(members, panels, renameFor, name);
+            props.onDrawingChange(r.members, r.panels);
+            if (props.openAssembly === renameFor) props.onOpenAssembly(name);
+            setRenameFor(null);
+            wrapRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+
       <SelectionPanel
         members={members}
         selected={sel}
@@ -2278,6 +2516,7 @@ export function SketchEditor(props: SketchEditorProps) {
         onOpposite={oppositeSide}
         onNewGroup={() => setGroupFor(sel)}
         depthAxis={AXIS_DIMS[view.depth]}
+        openAssembly={open}
       />
     </div>
   );
@@ -2638,6 +2877,85 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
       {children}
     </button>
   );
+}
+
+/**
+ * The line above the selection panel for assemblies: what is selected and what can be done with it
+ * (join, open, rename, split), or that an assembly is open.
+ */
+function AssemblyStrip(props: {
+  members: MemberDraft[];
+  sel: number[];
+  open: string | null;
+  editing: boolean;
+  onJoin: () => void;
+  onEnter: (name: string) => void;
+  onExit: () => void;
+  onRename: (name: string) => void;
+  onSplit: () => void;
+  onLeave: () => void;
+}) {
+  const { members, sel, open, editing } = props;
+  const whole = wholeAssemblies(members, sel);
+  const btn = "rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400";
+  const justOne = whole.length === 1 && assemblyIndices(members, whole[0]).length === sel.length;
+  let body: ReactNode = null;
+  if (open) {
+    body = (
+      <>
+        <span>
+          Unutar sklopa <b className="text-amber-200">„{open}“</b>
+          {sel.length ? ` · izabrano ${sel.length}` : " · klikni deo da ga menjaš"}
+        </span>
+        {editing && sel.length > 0 && (
+          <button className={btn} onClick={props.onLeave} title="Izabrani delovi više nisu deo sklopa">
+            Izdvoji iz sklopa
+          </button>
+        )}
+        <button className={btn} onClick={props.onExit}>
+          Izađi iz sklopa (Esc)
+        </button>
+      </>
+    );
+  } else if (justOne) {
+    const n = sel.length;
+    body = (
+      <>
+        <span>
+          Sklop <b className="text-orange-200">„{whole[0]}“</b> · {n} {n % 10 >= 2 && n % 10 <= 4 && (n < 12 || n > 14) ? "dela" : n % 10 === 1 && n !== 11 ? "deo" : "delova"}
+        </span>
+        <button className={btn} onClick={() => props.onEnter(whole[0])} title="Ili dupli klik na sklop">
+          Uđi u sklop
+        </button>
+        {editing && (
+          <>
+            <button className={btn} onClick={() => props.onRename(whole[0])}>
+              Preimenuj
+            </button>
+            <button className={btn} onClick={props.onSplit} title="Ctrl+Shift+J">
+              Razdvoji
+            </button>
+          </>
+        )}
+      </>
+    );
+  } else if (editing && sel.length > 1) {
+    body = (
+      <>
+        <span className="text-steel-400">{whole.length ? `Izabrano ${whole.length > 1 ? `${whole.length} sklopa` : "sklop"} i još delova.` : "Više izabranih delova."}</span>
+        <button className={btn} onClick={props.onJoin} title="Ctrl+J: izabrano postaje jedan element koji se bira jednim klikom">
+          ⧉ Spoji u sklop (Ctrl+J)
+        </button>
+        {whole.length > 1 && (
+          <button className={btn} onClick={props.onSplit}>
+            Razdvoji sklopove
+          </button>
+        )}
+      </>
+    );
+  }
+  if (!body) return null;
+  return <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-steel-900/60 px-3 py-1.5 text-xs text-steel-300 ring-1 ring-steel-700">{body}</div>;
 }
 
 /** Group for drawn bars that touch nothing yet. */

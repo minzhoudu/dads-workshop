@@ -96,6 +96,8 @@ export function ProjectWorkspace({
   const customPanels = history.value.panels;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
+  /** The assembly opened in the drawing or 3D to work on its single pieces ("Uđi u sklop"). */
+  const [openAssembly, setOpenAssembly] = useState<string | null>(null);
   const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">(() => (recallTab(String(project.id)) as "editor" | "drawing" | "3d" | null) ?? "editor");
   useEffect(() => rememberTab(String(project.id), sketchTab), [project.id, sketchTab]);
   /** Cut list, parts table and hardware share one tabbed area under the drawing, so none of them needs long scrolling. */
@@ -641,6 +643,8 @@ export function ProjectWorkspace({
                   saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo"}
                   saveStatus={saveStatus}
                   editHint={generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined}
+                  openAssembly={openAssembly}
+                  onOpenAssembly={setOpenAssembly}
                 />
               ) : sketchTab === "3d" ? (
                 <Viewer3D
@@ -653,6 +657,8 @@ export function ProjectWorkspace({
                   onHighlight={setHighlight}
                   selected={selected}
                   onSelect={setSelected}
+                  openAssembly={openAssembly}
+                  onOpenAssembly={setOpenAssembly}
                   scene={String(project.id)}
                   edit={{
                     editing: !!editing,
@@ -738,6 +744,7 @@ export function ProjectWorkspace({
                 onSelect={setSelected}
                 canDelete={!!editing && generator === CUSTOM}
                 onDelete={deleteSelectedPieces}
+                members={generated.members}
               />
             )}
 

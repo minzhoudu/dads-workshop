@@ -8,6 +8,9 @@ import type { MemberDraft, PanelDraft } from "@/lib/types";
 
 /** The name a part is first offered: the pieces' group when they share one, else the first one's name. */
 function suggestedName(pieces: MemberDraft[]): string {
+  // One assembly saved whole is named after it.
+  const assemblies = new Set(pieces.map((m) => m.assembly));
+  if (assemblies.size === 1 && pieces[0].assembly) return pieces[0].assembly;
   const groups = new Set(pieces.map((m) => m.group));
   if (groups.size === 1 && pieces[0].group) return pieces[0].group;
   return pieces[0]?.label || "Moj deo";

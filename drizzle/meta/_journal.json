@@ -99,6 +99,13 @@
       "when": 1796938078156,
       "tag": "0013_part_panels",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797020381419,
+      "tag": "0014_member_assembly",
+      "breakpoints": true
     }
   ]
 }

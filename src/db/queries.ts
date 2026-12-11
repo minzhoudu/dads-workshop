@@ -83,6 +83,7 @@ export async function getProject(id: number, userId: string) {
 
   const members: MemberDraft[] = project.members.map((m) => ({
     group: m.groupName,
+    ...(m.assembly && { assembly: m.assembly }),
     label: m.label,
     profileCode: m.profile.code,
     a: [m.x1, m.y1, m.z1],
@@ -130,6 +131,7 @@ export async function writeProjectContents(tx: Tx, projectId: number, owner: str
           projectId,
           profileId: pid,
           groupName: m.group,
+          assembly: m.assembly || null,
           label: m.label,
           x1: m.a[0],
           y1: m.a[1],

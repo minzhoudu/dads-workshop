@@ -1,4 +1,5 @@
 import { endOnPlate, nextPanelLabel, panelCentre, panelCorners } from "@/lib/panels";
+import { assemblyNames, freshAssemblies, wholeAssemblies } from "./assembly";
 import { numberCopies } from "@/lib/sketch/labels";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
 
@@ -23,12 +24,14 @@ const PLATE_REACH = 60;
 export function platesWith(members: MemberDraft[], panels: PanelDraft[], indices: number[]): number[] {
   const list = indices.filter((i) => i < members.length).map((i) => members[i]);
   if (!list.length || !panels.length) return [];
+  // The plates of an assembly taken whole go with it wherever they lie.
+  const whole = new Set(wholeAssemblies(members, indices));
   const lo = [0, 1, 2].map((k) => Math.min(...list.flatMap((m) => [m.a[k], m.b[k]])) - PLATE_REACH);
   const hi = [0, 1, 2].map((k) => Math.max(...list.flatMap((m) => [m.a[k], m.b[k]])) + PLATE_REACH);
   return panels.flatMap((p, k) => {
     const c = panelCentre(p);
     const inside = [0, 1, 2].every((i) => c[i] >= lo[i] && c[i] <= hi[i]);
-    return inside || list.some((m) => endOnPlate(p, m.a) || endOnPlate(p, m.b)) ? [k] : [];
+    return inside || (p.assembly && whole.has(p.assembly)) || list.some((m) => endOnPlate(p, m.a) || endOnPlate(p, m.b)) ? [k] : [];
   });
 }
 
@@ -39,11 +42,16 @@ const r1 = (n: number) => Math.round(n * 10) / 10 || 0;
  * all in one group named after the part, so an inserted part shows up as one group.
  */
 export function partFromPieces(pieces: MemberDraft[], name: string, panels: PanelDraft[] = []): { members: MemberDraft[]; panels: PanelDraft[] } {
+  // Pieces in one assembly or none become one assembly named after the part, so the inserted part
+  // is picked with one click; several assemblies (two gate leaves) keep theirs.
+  const own = assemblyNames(pieces, panels);
+  const asOne = pieces.length + panels.length > 1 && own.length <= 1;
+  const named = <T extends { assembly?: string }>(x: T): T => (asOne ? { ...x, assembly: name } : x);
   const min = [0, 1, 2].map((k) => Math.min(...pieces.flatMap((m) => [m.a[k], m.b[k]]), ...panels.flatMap((p) => panelCorners(p).map((c) => c[k]))));
   const shift = (p: Vec3): Vec3 => [r1(p[0] - min[0]), r1(p[1] - min[1]), r1(p[2] - min[2])];
   return {
-    members: pieces.map((m) => ({ ...m, group: name, a: shift(m.a), b: shift(m.b) })),
-    panels: panels.map((p) => ({ ...p, group: name, origin: shift(p.origin) })),
+    members: pieces.map((m) => named({ ...m, group: name, a: shift(m.a), b: shift(m.b) })),
+    panels: panels.map((p) => named({ ...p, group: name, origin: shift(p.origin) })),
   };
 }
 
@@ -75,14 +83,23 @@ export function addCopies(
   pieces: MemberDraft[],
   plates: PanelDraft[],
   d: Vec3,
+  /** The open assembly: copies made in it stay in it. */
+  keep: string | null = null,
 ): { members: MemberDraft[]; panels: PanelDraft[]; added: number[] } {
   const move = (p: Vec3): Vec3 => [r1(p[0] + d[0]), r1(p[1] + d[1]), r1(p[2] + d[2])];
-  const copies = numberCopies(
+  const fresh = freshAssemblies(
     members,
-    pieces.map((m) => ({ ...m, a: move(m.a), b: move(m.b) })),
+    panels,
+    numberCopies(
+      members,
+      pieces.map((m) => ({ ...m, a: move(m.a), b: move(m.b) })),
+    ),
+    plates,
+    keep,
   );
+  const copies = fresh.members;
   let all = panels;
-  for (const p of plates) {
+  for (const p of fresh.panels) {
     const q = { ...p, origin: move(p.origin) };
     all = [...all, /^Ploča \d+$/.test(p.label) ? { ...q, label: nextPanelLabel(all) } : q];
   }
