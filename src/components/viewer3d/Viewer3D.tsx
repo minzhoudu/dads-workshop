@@ -407,6 +407,9 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
               { label: p.cut ? "Izmeni oblik i rupe…" : "Oblik i rupe…", title: "Mere, materijal, zaobljeni uglovi i rupe", onClick: () => setPlateFor(plate) },
               { label: "Otvori na crtežu", title: "Ploča u otvoru rama se menja u crtežu (Izmeni…)", onClick: edit.onOpenDrawing },
               "separator",
+              { label: "Kopiraj", shortcut: "Ctrl+C", onClick: () => setClipboard([], [p]) },
+              { label: "Dupliraj", shortcut: "Ctrl+D", title: "Ista ploča pored ove", onClick: () => duplicatePlate(plate) },
+              "separator",
               {
                 label: "Ukloni ploču",
                 danger: true,
@@ -424,7 +427,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     }
     if (index === null) {
       return [
-        ...(edit && getClipboard().length ? ([{ label: "Nalepi", shortcut: "Ctrl+V", onClick: pasteCopies }, "separator"] satisfies MenuItem[]) : []),
+        ...(edit && (getClipboard().length || getClipboardPlates().length) ? ([{ label: "Nalepi", shortcut: "Ctrl+V", onClick: pasteCopies }, "separator"] satisfies MenuItem[]) : []),
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => onSelect(everything()) },
         ...(selected.length ? [{ label: "Poništi izbor", shortcut: "Esc", onClick: () => onSelect([]) }] : []),
         ...(open ? assemblyItems([]) : []),
@@ -599,11 +602,36 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   /** The copied pieces again, a little further each time (the way the drawing pastes without a point). */
   function pasteCopies() {
     const items = getClipboard();
-    if (!edit || !items.length) return;
+    const plates = getClipboardPlates();
+    if (!edit || (!items.length && !plates.length)) return;
     const k = nextPasteNumber() * 100;
-    const r = addCopies(members, panels, items, getClipboardPlates(), [k, 0, k], open);
+    const r = addCopies(members, panels, items, items.length ? plates : plates.map((p) => loosePlate(p)), [k, 0, k], open);
     edit.applyDrawing(r.members, r.panels);
     onSelect(r.added);
+    // A plate pasted on its own is picked.
+    setSelPlate(items.length ? null : r.panels.length - 1);
+  }
+
+  /** A plate copied on its own leaves its assembly, unless it goes into the open one. */
+  function loosePlate(p: PanelDraft): PanelDraft {
+    const { assembly: _a, ...rest } = p;
+    void _a;
+    return open ? { ...rest, assembly: open } : rest;
+  }
+
+  /** The same plate again beside it, along its longer side. */
+  function duplicatePlate(k: number) {
+    const p = panels[k];
+    if (!edit || !p) return;
+    const corners = panelCorners(p);
+    const span = [0, 1, 2].map((i) => Math.max(...corners.map((c) => c[i])) - Math.min(...corners.map((c) => c[i])));
+    const along = span[0] >= span[2] ? 0 : 2;
+    const d: Vec3 = [0, 0, 0];
+    d[along] = Math.round((span[along] + 50) / 10) * 10;
+    const r = addCopies(members, panels, [], [loosePlate(p)], d, open);
+    edit.applyDrawing(r.members, r.panels);
+    onSelect([]);
+    setSelPlate(r.panels.length - 1);
   }
 
   /**
@@ -838,6 +866,12 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           } else if (mod && e.key.toLowerCase() === "c" && selected.length) {
             e.preventDefault();
             copyPieces(selected);
+          } else if (mod && e.key.toLowerCase() === "c" && selPlate !== null && panels[selPlate]) {
+            e.preventDefault();
+            setClipboard([], [panels[selPlate]]);
+          } else if (edit?.editing && mod && e.key.toLowerCase() === "d" && !selected.length && selPlate !== null && panels[selPlate]) {
+            e.preventDefault();
+            duplicatePlate(selPlate);
           } else if (edit?.editing && mod && e.key.toLowerCase() === "v") {
             e.preventDefault();
             pasteCopies();

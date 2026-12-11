@@ -60,7 +60,7 @@ import {
   type ViewDef,
   type ViewKey,
 } from "@/lib/sketch/views";
-import { barsOf, nextPanelLabel, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPath, placeOf, planFill, type FillPlan } from "@/lib/panels";
+import { barsOf, nextPanelLabel, panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPath, placeOf, planFill, type FillPlan } from "@/lib/panels";
 import { barEndPlaces, viewPlace, type PlatePlace } from "@/lib/sketch/platePlaces";
 import { platesWith } from "@/lib/parts";
 import { assemblyIndices, assemblyNames, expandPick, freshAssemblies, joinAssembly, renameAssembly, splitAssemblies, suggestAssemblyName, wholeAssemblies } from "@/lib/assembly";
@@ -263,7 +263,7 @@ export function SketchEditor(props: SketchEditorProps) {
   const [cursor, setCursor] = useState<P2 | null>(null);
   const [hint, setHint] = useState<Snap | null>(null);
   const [live, setLive] = useState<{ p: P2; text: string } | null>(null);
-  const [clipCount, setClipCount] = useState(() => getClipboard().length);
+  const [clipCount, setClipCount] = useState(() => getClipboard().length || getClipboardPlates().length);
   const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean; panel: number | null } | null>(null);
   const [addAt, setAddAt] = useState<{ p: P2; depth: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: P2; b: P2; inside: boolean } | null>(null);
@@ -464,6 +464,12 @@ export function SketchEditor(props: SketchEditorProps) {
 
   // ---- clipboard ----
   function copySelection() {
+    if (!sel.length && activePanel !== null) {
+      // A plate picked on its own (a sheet-metal part) is copied by itself.
+      setClipboard([], [panels[activePanel]]);
+      setClipCount(1);
+      return;
+    }
     if (!sel.length) return;
     setClipboard(
       sel.map((i) => members[i]),
@@ -506,10 +512,10 @@ export function SketchEditor(props: SketchEditorProps) {
 
   /** Adds copies of `pieces` (and their plates), moved so their center lands on `at` (or offset from the originals), and selects them. */
   function placeCopies(pieces: MemberDraft[], at: P2 | null, offsetSteps: number, plates: PanelDraft[] = []) {
-    if (!pieces.length) return;
+    if (!pieces.length && !plates.length) return;
     let delta: P2;
     if (at) {
-      const b = boundsOf(view, pieces, byCode);
+      const b = pieces.length ? boundsOf(view, pieces, byCode) : platesBox(plates);
       delta = grid([at[0] - (b.minX + b.maxX) / 2, at[1] - (b.minY + b.maxY) / 2], STEP);
     } else {
       delta = [PASTE_OFFSET * offsetSteps, PASTE_OFFSET * offsetSteps];
@@ -524,13 +530,42 @@ export function SketchEditor(props: SketchEditorProps) {
       plates.map((p) => movePlate(p, d)),
       open,
     );
+    if (!pieces.length) {
+      // Plates alone: they leave any assembly (except the one open), and the new plate is picked.
+      changeWithPlates(
+        members,
+        plates.map((p) => {
+          const q = movePlate(p, d);
+          const { assembly: _a, ...rest } = q;
+          void _a;
+          return open ? { ...rest, assembly: open } : rest;
+        }),
+      );
+      props.onSelect([]);
+      setSelPanel(panels.length + plates.length - 1);
+      return;
+    }
     changeWithPlates([...members, ...fresh.members], fresh.panels);
     props.onSelect(pieces.map((_, k) => start + k));
   }
 
+  /** The same plate again right beside it, with a 50 mm gap. */
+  function duplicatePlate(k: number) {
+    const b = platesBox([panels[k]]);
+    placeCopies([], [(b.minX + b.maxX) / 2 + (b.maxX - b.minX) + 50, (b.minY + b.maxY) / 2], 0, [panels[k]]);
+  }
+
+  /** The box the plates cover in this view. */
+  function platesBox(plates: PanelDraft[]) {
+    const pts = plates.flatMap((p) => panelCorners(p).map((c) => project(view, c)));
+    const xs = pts.map((q) => q[0]);
+    const ys = pts.map((q) => q[1]);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  }
+
   function paste(at: P2 | null) {
     const items = getClipboard();
-    if (!editing || !items.length) return;
+    if (!editing || (!items.length && !getClipboardPlates().length)) return;
     // With a working plane chosen, pasted pieces land in it (e.g. copied from the left side to the right).
     const s = plane !== null ? depthShift(items, plane) : ([0, 0, 0] as Vec3);
     placeCopies(
@@ -618,6 +653,11 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   function cutSelection() {
+    if (editing && !sel.length && activePanel !== null) {
+      copySelection();
+      removePanel(activePanel);
+      return;
+    }
     if (!editing || !sel.length) return;
     copySelection();
     // The plates that went to the clipboard with the pieces leave with them.
@@ -636,6 +676,10 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   function duplicateSelection() {
+    if (editing && !sel.length && activePanel !== null) {
+      duplicatePlate(activePanel);
+      return;
+    }
     if (!editing || !sel.length) return;
     placeCopies(
       sel.map((i) => members[i]),
@@ -983,6 +1027,10 @@ export function SketchEditor(props: SketchEditorProps) {
           onClick: () => props.onPanelsChange(panels.map((q, j) => (j === k ? { ...q, material: mat.code } : q))),
         })),
       },
+      "separator",
+      { label: "Kopiraj", shortcut: "Ctrl+C", onClick: () => (setSelPanel(k), setClipboard([], [panels[k]]), setClipCount(1)) },
+      { label: "Dupliraj", shortcut: "Ctrl+D", title: "Ista ploča pored ove", onClick: () => duplicatePlate(k) },
+      { label: "Iseci", shortcut: "Ctrl+X", onClick: () => (setClipboard([], [panels[k]]), setClipCount(1), removePanel(k)) },
       "separator",
       { label: "Ukloni ploču", shortcut: "Del", danger: true, onClick: () => removePanel(k) },
     ];
