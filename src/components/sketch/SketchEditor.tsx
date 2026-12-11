@@ -63,7 +63,21 @@ import {
 import { barsOf, nextPanelLabel, panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelCentre, panelDepth, panelMaterial, panelPath, placeOf, planFill, type FillPlan } from "@/lib/panels";
 import { barEndPlaces, viewPlace, type PlatePlace } from "@/lib/sketch/platePlaces";
 import { platesWith } from "@/lib/parts";
-import { assemblyIndices, assemblyNames, expandPick, freshAssemblies, joinAssembly, plateAssembly, renameAssembly, splitAssemblies, suggestAssemblyName, wholeAssemblies } from "@/lib/assembly";
+import {
+  assemblyIndices,
+  assemblyNames,
+  expandPick,
+  freshAssemblies,
+  joinAssembly,
+  plateAssembly,
+  plateLocked,
+  plateOwner,
+  renameAssembly,
+  setPlatesAssembly,
+  splitAssemblies,
+  suggestAssemblyName,
+  wholeAssemblies,
+} from "@/lib/assembly";
 import { AssemblyDialog } from "./AssemblyDialog";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
@@ -280,6 +294,15 @@ export function SketchEditor(props: SketchEditorProps) {
   } | null>(null);
   /** The plate clicked last; it counts as selected while no bars are. */
   const [selPanel, setSelPanel] = useState<number | null>(null);
+  /**
+   * Plates added to the selected pieces with Ctrl+click, to join with them (Ctrl+J). They stay while
+   * the pieces they were added to stay selected.
+   */
+  const [extra, setExtra] = useState<{ base: number[]; plates: number[] }>({ base: [], plates: [] });
+  const extraPlates = sel.length && extra.base.length && extra.base.every((i) => selSet.has(i)) ? extra.plates.filter((k) => k < panels.length) : [];
+  const extraSet = new Set(extraPlates);
+  /** Assemblies selected whole: their plates show as selected too. */
+  const wholeSel = new Set(wholeAssemblies(members, sel));
   /** The fill dialog, open with the field worked out from these bars. */
   const [fillFor, setFillFor] = useState<{ plan: FillPlan; count: number; edit?: number; fromClick?: boolean; fields?: { label: string; note: string; plan: FillPlan; count: number }[] } | null>(null);
   /** Space held: dragging with the mouse pans instead of selecting. */
@@ -784,7 +807,10 @@ export function SketchEditor(props: SketchEditorProps) {
     } else if (whole.length > 1 && editing) {
       items.push({ label: `Razdvoji sklopove (${whole.length})`, shortcut: "Ctrl+Shift+J", onClick: splitSelection });
     }
-    if (editing && sel.length > 1 && !(whole.length === 1 && assemblyIndices(members, whole[0]).length === sel.length)) {
+    const justOne = whole.length === 1 && assemblyIndices(members, whole[0]).length === sel.length;
+    if (editing && justOne && extraPlates.length) {
+      items.push({ label: `Dodaj ${extraPlates.length > 1 ? `ploče (${extraPlates.length})` : "ploču"} u sklop „${whole[0]}“`, shortcut: "Ctrl+J", onClick: startJoin });
+    } else if (editing && sel.length + extraPlates.length > 1 && !justOne) {
       items.push({
         label: whole.length ? "Spoji u jedan sklop…" : "Spoji u sklop…",
         shortcut: "Ctrl+J",
@@ -1033,6 +1059,7 @@ export function SketchEditor(props: SketchEditorProps) {
           onClick: () => props.onPanelsChange(panels.map((q, j) => (j === k ? { ...q, material: mat.code } : q))),
         })),
       },
+      ...plateAssemblyItems(k),
       "separator",
       { label: "Kopiraj", shortcut: "Ctrl+C", onClick: () => (setSelPanel(k), setClipboard([], [panels[k]]), setClipCount(1)) },
       { label: "Dupliraj", shortcut: "Ctrl+D", title: "Ista ploča pored ove", onClick: () => duplicatePlate(k) },
@@ -1040,6 +1067,49 @@ export function SketchEditor(props: SketchEditorProps) {
       "separator",
       { label: "Ukloni ploču", shortcut: "Del", danger: true, onClick: () => removePanel(k) },
     ];
+  }
+
+  /** The menu entries for plate `k` and assemblies: pick or open its assembly, take it out, or put it in one. */
+  function plateAssemblyItems(k: number): MenuItem[] {
+    const p = panels[k];
+    const own = p.assembly && members.some((m) => m.assembly === p.assembly) ? p.assembly : null;
+    if (own) {
+      return [
+        {
+          label: `Sklop „${own}“`,
+          items: [
+            ...(own !== open
+              ? ([
+                  { label: "Izaberi ceo sklop", title: "Klik na ploču bira ceo sklop", onClick: () => (setSelPanel(null), props.onSelect(assemblyIndices(members, own))) },
+                  { label: "Uđi u sklop", shortcut: "dupli klik", onClick: () => (enterAssembly(own), setSelPanel(k)) },
+                ] satisfies MenuItem[])
+              : []),
+            { label: "Izdvoji ploču iz sklopa", title: "Ploča se opet bira i pomera sama", onClick: () => plateToAssembly(k, null) },
+          ],
+        },
+      ];
+    }
+    if (open) return [];
+    // The assembly it lies on comes first.
+    const near = plateAssembly(members, p, null);
+    const names = assemblyNames(members).sort((a, b) => Number(b === near) - Number(a === near));
+    if (!names.length) return [];
+    return [
+      {
+        label: "Dodaj u sklop",
+        items: names.map((n) => ({ label: `„${n}“`, title: "Ploča se bira, pomera, kopira i briše zajedno sa sklopom", onClick: () => plateToAssembly(k, n) })),
+      },
+    ];
+  }
+
+  /** Puts plate `k` into assembly `name`, which is then selected, or takes it out of its own (null). */
+  function plateToAssembly(k: number, name: string | null) {
+    if (!editing) return;
+    props.onPanelsChange(setPlatesAssembly(panels, [k], name));
+    if (name && name !== open) {
+      setSelPanel(null);
+      props.onSelect(assemblyIndices(members, name));
+    } else setSelPanel(open && !name ? null : k);
   }
 
   /** Corner joints between the selected pieces, as a submenu; nothing when no two of them meet. */
@@ -1285,6 +1355,45 @@ export function SketchEditor(props: SketchEditorProps) {
     // A plate: a click selects it; a drag from it still draws a selection rectangle or pans.
     const panelAttr = (e.target as Element).closest("[data-panel]")?.getAttribute("data-panel");
     const panel = panelAttr != null && !drawing ? Number(panelAttr) : undefined;
+    if (panel !== undefined && additive && sel.length && tool === "select") {
+      // Ctrl+click on a plate with pieces selected: its assembly joins the selection, or a loose
+      // plate is added to the pieces, to join them with it (Ctrl+J).
+      const owner = plateOwner(members, panels[panel], open);
+      if (owner) {
+        const whole = assemblyIndices(members, owner);
+        props.onSelect(whole.every((i) => selSet.has(i)) ? sel.filter((j) => !whole.includes(j)) : [...sel, ...whole.filter((j) => !selSet.has(j))]);
+      } else if (editing) {
+        setExtra({ base: sel, plates: extraSet.has(panel) ? extraPlates.filter((k) => k !== panel) : [...extraPlates, panel] });
+      }
+      drag.current = null;
+      return;
+    }
+    // A plate of an assembly is picked, and moved, with its whole assembly.
+    const owner = panel !== undefined ? plateOwner(members, panels[panel], open) : null;
+    if (owner) {
+      const whole = assemblyIndices(members, owner);
+      const indices = whole.every((i) => selSet.has(i)) ? sel : whole;
+      setSelPanel(null);
+      if (!editing && !mouse) {
+        drag.current = { kind: "pan", ...base, startVb: vb, tap: whole[0] };
+        return;
+      }
+      if (indices !== sel) props.onSelect(indices);
+      drag.current = editing
+        ? {
+            kind: "move",
+            ...base,
+            indices,
+            startP: toSvg(e.clientX, e.clientY),
+            start: members,
+            key: nextKey(),
+            tap: whole[0],
+            rect: selRect(members, indices) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+            others: placed(members, new Set(indices)),
+          }
+        : { kind: "box", ...base, a: toSvg(e.clientX, e.clientY), base: [], tap: "none" };
+      return;
+    }
     if (panel !== undefined && editing && tool === "select" && panels[panel]?.cut) {
       drag.current = { kind: "plate", ...base, k: panel, startP: toSvg(e.clientX, e.clientY), origin: panels[panel].origin, key: nextKey() };
       return;
@@ -1588,14 +1697,24 @@ export function SketchEditor(props: SketchEditorProps) {
   // ---- assemblies ----
   /** Joins the selection into one assembly, after asking its name. */
   function startJoin() {
-    if (!editing || open || sel.length < 2) return;
+    if (!editing || open || !sel.length) return;
+    // Plates added to one whole assembly go into it, with no name to ask.
+    const whole = wholeAssemblies(members, sel);
+    if (whole.length === 1 && assemblyIndices(members, whole[0]).length === sel.length) {
+      if (!extraPlates.length) return;
+      props.onPanelsChange(setPlatesAssembly(panels, extraPlates, whole[0]));
+      setExtra({ base: [], plates: [] });
+      return;
+    }
+    if (sel.length + extraPlates.length < 2) return;
     setJoinFor(sel);
   }
 
   function join(indices: number[], name: string) {
-    const r = joinAssembly(members, panels, indices, plateIdxFor(indices), name);
+    const r = joinAssembly(members, panels, indices, [...plateIdxFor(indices), ...extraPlates], name);
     props.onDrawingChange(r.members, r.panels);
     props.onSelect(indices);
+    setExtra({ base: [], plates: [] });
   }
 
   /** Splits the assemblies taken whole in the selection back into loose pieces. */
@@ -1641,8 +1760,15 @@ export function SketchEditor(props: SketchEditorProps) {
     const attr = hit?.closest("[data-member]")?.getAttribute("data-member");
     const i = attr != null ? Number(attr) : null;
     const name = i !== null ? members[i]?.assembly : undefined;
+    // A plate of an assembly opens it too, with the plate picked.
+    const plateAttr = i === null ? document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.closest("[data-panel]"))?.closest("[data-panel]")?.getAttribute("data-panel") : null;
+    const k = plateAttr != null ? Number(plateAttr) : null;
+    const owner = k !== null ? plateOwner(members, panels[k], open) : null;
     if (i !== null && name && name !== open) enterAssembly(name, i);
-    else if (i === null && open) exitAssembly();
+    else if (k !== null && owner) {
+      enterAssembly(owner);
+      setSelPanel(k);
+    } else if (i === null && k === null && open) exitAssembly();
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -2033,11 +2159,13 @@ export function SketchEditor(props: SketchEditorProps) {
             .sort((x, y) => x.depth - y.depth)
             .map(({ p, k }) => {
               const color = PANEL_COLORS[panelMaterial(p.material).kind];
-              const on = activePanel === k;
+              const on = activePanel === k || extraSet.has(k) || (!!p.assembly && wholeSel.has(p.assembly));
+              const still = plateLocked(p, open);
               return (
                 <path
                   key={`panel${k}`}
-                  data-panel={k}
+                  data-panel={still ? undefined : k}
+                  opacity={still ? 0.22 : 1}
                   d={panelPath(view, p)}
                   fillRule="evenodd"
                   fill={on ? "rgba(255,138,61,0.35)" : color.fill}
@@ -2046,10 +2174,10 @@ export function SketchEditor(props: SketchEditorProps) {
                   strokeWidth={on ? 2 : 1}
                   strokeDasharray={on ? undefined : "6 3"}
                   vectorEffect="non-scaling-stroke"
-                  pointerEvents={drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
+                  pointerEvents={still || drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
                   style={{ cursor: "pointer" }}
                 >
-                  <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}`}</title>
+                  <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}${p.assembly ? ` · sklop „${p.assembly}“` : ""}`}</title>
                 </path>
               );
             })}
@@ -2505,6 +2633,7 @@ export function SketchEditor(props: SketchEditorProps) {
       <AssemblyStrip
         members={members}
         sel={sel}
+        plates={extraPlates.length}
         open={open}
         editing={editing}
         onJoin={startJoin}
@@ -2940,6 +3069,8 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
 function AssemblyStrip(props: {
   members: MemberDraft[];
   sel: number[];
+  /** Plates added to the selection with Ctrl+click. */
+  plates: number;
   open: string | null;
   editing: boolean;
   onJoin: () => void;
@@ -2949,8 +3080,9 @@ function AssemblyStrip(props: {
   onSplit: () => void;
   onLeave: () => void;
 }) {
-  const { members, sel, open, editing } = props;
+  const { members, sel, open, editing, plates } = props;
   const whole = wholeAssemblies(members, sel);
+  const platesNote = plates ? ` + ${plates} ${plates === 1 ? "ploča" : plates < 5 ? "ploče" : "ploča"}` : "";
   const btn = "rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400";
   const justOne = whole.length === 1 && assemblyIndices(members, whole[0]).length === sel.length;
   let body: ReactNode = null;
@@ -2978,6 +3110,11 @@ function AssemblyStrip(props: {
         <span>
           Sklop <b className="text-orange-200">„{whole[0]}“</b> · {n} {n % 10 >= 2 && n % 10 <= 4 && (n < 12 || n > 14) ? "dela" : n % 10 === 1 && n !== 11 ? "deo" : "delova"}
         </span>
+        {editing && plates > 0 && (
+          <button className={btn} onClick={props.onJoin} title="Ctrl+J: ploče se biraju i pomeraju zajedno sa sklopom">
+            ⧉ Dodaj {plates === 1 ? "ploču" : `ploče (${plates})`} u sklop (Ctrl+J)
+          </button>
+        )}
         <button className={btn} onClick={() => props.onEnter(whole[0])} title="Ili dupli klik na sklop">
           Uđi u sklop
         </button>
@@ -2993,10 +3130,13 @@ function AssemblyStrip(props: {
         )}
       </>
     );
-  } else if (editing && sel.length > 1) {
+  } else if (editing && sel.length + plates > 1) {
     body = (
       <>
-        <span className="text-steel-400">{whole.length ? `Izabrano ${whole.length > 1 ? `${whole.length} sklopa` : "sklop"} i još delova.` : "Više izabranih delova."}</span>
+        <span className="text-steel-400">
+          {whole.length ? `Izabrano ${whole.length > 1 ? `${whole.length} sklopa` : "sklop"} i još delova` : sel.length > 1 ? "Više izabranih delova" : "Izabran deo"}
+          {platesNote}.
+        </span>
         <button className={btn} onClick={props.onJoin} title="Ctrl+J: izabrano postaje jedan element koji se bira jednim klikom">
           ⧉ Spoji u sklop (Ctrl+J)
         </button>

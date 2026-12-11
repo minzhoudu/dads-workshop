@@ -16,7 +16,20 @@ import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { FittingsDialog } from "@/components/sketch/FittingsDialog";
 import type { Finish, SolidShape } from "@/lib/fittings";
 import { addCopies, platesWith } from "@/lib/parts";
-import { assemblyIndices, assemblyNames, expandPick, joinAssembly, renameAssembly, splitAssemblies, suggestAssemblyName, wholeAssemblies } from "@/lib/assembly";
+import {
+  assemblyIndices,
+  assemblyNames,
+  expandPick,
+  joinAssembly,
+  plateAssembly,
+  plateLocked,
+  plateOwner,
+  renameAssembly,
+  setPlatesAssembly,
+  splitAssemblies,
+  suggestAssemblyName,
+  wholeAssemblies,
+} from "@/lib/assembly";
 import { AssemblyDialog } from "@/components/sketch/AssemblyDialog";
 import { PlateEditor } from "@/components/sketch/PlateEditor";
 import { getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
@@ -268,6 +281,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   /** The plate clicked (with no piece under the pointer), and the one under the pointer. */
   const [selPlate, setSelPlate] = useState<number | null>(null);
   const [hoverPlate, setHoverPlate] = useState<number | null>(null);
+  /** Plates added to the selected pieces with Ctrl+click, to join with them; kept while those pieces stay selected. */
+  const [extra, setExtra] = useState<{ base: number[]; plates: number[] }>({ base: [], plates: [] });
+  const extraPlates = selected.length && extra.base.length && extra.base.every((i) => selSet.has(i)) ? extra.plates.filter((k) => k < panels.length) : [];
+  /** Assemblies selected whole: their plates light up too. */
+  const wholeSel = new Set(wholeAssemblies(members, selected));
   /** The sheet-metal part editor, for plate `edit`. */
   const [plateFor, setPlateFor] = useState<number | null>(null);
   /** Where the camera is, to turn the arrow keys into the axes on screen. */
@@ -329,6 +347,75 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     else onSelect(selSet.has(index) ? selected.filter((i) => !all.includes(i)) : [...selected, ...all.filter((i) => !selSet.has(i))]);
   }
 
+  /**
+   * A click on plate `k`: a plate of an assembly picks the whole assembly; with Ctrl, it joins the
+   * selection, or a loose plate is added to the selected pieces to join them with it (Ctrl+J).
+   */
+  function clickPlate(k: number, additive: boolean) {
+    const owner = plateOwner(members, panels[k], open);
+    if (owner) {
+      const all = assemblyIndices(members, owner);
+      setSelPlate(null);
+      if (!additive) onSelect(all);
+      else onSelect(all.every((i) => selSet.has(i)) ? selected.filter((i) => !all.includes(i)) : [...selected, ...all.filter((i) => !selSet.has(i))]);
+      return;
+    }
+    if (additive && selected.length) {
+      if (edit?.editing) setExtra({ base: selected, plates: extraPlates.includes(k) ? extraPlates.filter((j) => j !== k) : [...extraPlates, k] });
+      return;
+    }
+    onSelect([]);
+    setSelPlate(k);
+  }
+
+  /** Joins the selection (and the plates added to it) into an assembly; plates added to one whole assembly just go in. */
+  function startJoin() {
+    if (!edit?.editing || open || !selected.length) return;
+    const names = wholeAssemblies(members, selected);
+    if (names.length === 1 && assemblyIndices(members, names[0]).length === selected.length) {
+      if (!extraPlates.length) return;
+      edit.applyDrawing(members, setPlatesAssembly(panels, extraPlates, names[0]));
+      setExtra({ base: [], plates: [] });
+      return;
+    }
+    if (selected.length + extraPlates.length > 1) setJoinFor(selected);
+  }
+
+  /** The menu entries for plate `k` and assemblies: pick or open its assembly, take it out, or put it in one. */
+  function plateAssemblyItems(k: number): MenuItem[] {
+    if (!edit?.editing || !onOpenAssembly) return [];
+    const p = panels[k];
+    const own = p.assembly && members.some((m) => m.assembly === p.assembly) ? p.assembly : null;
+    const put = (name: string | null) => {
+      edit.applyDrawing(members, setPlatesAssembly(panels, [k], name));
+      if (name && name !== open) {
+        setSelPlate(null);
+        onSelect(assemblyIndices(members, name));
+      } else if (open && !name) setSelPlate(null);
+    };
+    if (own) {
+      return [
+        {
+          label: `Sklop „${own}“`,
+          items: [
+            ...(own !== open
+              ? ([
+                  { label: "Izaberi ceo sklop", onClick: () => (setSelPlate(null), onSelect(assemblyIndices(members, own))) },
+                  { label: "Uđi u sklop", shortcut: "dupli klik", onClick: () => (onOpenAssembly(own), onSelect([]), setSelPlate(k)) },
+                ] satisfies MenuItem[])
+              : []),
+            { label: "Izdvoji ploču iz sklopa", title: "Ploča se opet bira i pomera sama", onClick: () => put(null) },
+          ],
+        },
+      ];
+    }
+    if (open) return [];
+    const near = plateAssembly(members, p, null);
+    const names = assemblyNames(members).sort((a, b) => Number(b === near) - Number(a === near));
+    if (!names.length) return [];
+    return [{ label: "Dodaj u sklop", items: names.map((n) => ({ label: `„${n}“`, title: "Ploča se bira, pomera, kopira i briše zajedno sa sklopom", onClick: () => put(n) })) }];
+  }
+
   /** A double click on an assembly opens it, to pick its pieces one by one. */
   function enterFrom(e: ThreeEvent<MouseEvent>, index: number) {
     e.stopPropagation();
@@ -365,7 +452,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
         ],
       });
     } else if (names.length > 1 && editing) items.push({ label: `Razdvoji sklopove (${names.length})`, onClick: () => splitSel(sel) });
-    if (editing && sel.length > 1 && !(names.length === 1 && assemblyIndices(members, names[0]).length === sel.length)) {
+    const justOne = names.length === 1 && assemblyIndices(members, names[0]).length === sel.length;
+    const added = sel === selected ? extraPlates.length : 0;
+    if (editing && justOne && added) {
+      items.push({ label: `Dodaj ${added > 1 ? `ploče (${added})` : "ploču"} u sklop „${names[0]}“`, shortcut: "Ctrl+J", onClick: startJoin });
+    } else if (editing && sel.length + added > 1 && !justOne) {
       items.push({ label: "Spoji u sklop…", shortcut: "Ctrl+J", onClick: () => (onSelect(sel), setJoinFor(sel)) });
     }
     return items;
@@ -406,6 +497,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           ? ([
               { label: p.cut ? "Izmeni oblik i rupe…" : "Oblik i rupe…", title: "Mere, materijal, zaobljeni uglovi i rupe", onClick: () => setPlateFor(plate) },
               { label: "Otvori na crtežu", title: "Ploča u otvoru rama se menja u crtežu (Izmeni…)", onClick: edit.onOpenDrawing },
+              ...plateAssemblyItems(plate),
               "separator",
               { label: "Kopiraj", shortcut: "Ctrl+C", onClick: () => setClipboard([], [p]) },
               { label: "Dupliraj", shortcut: "Ctrl+D", title: "Ista ploča pored ove", onClick: () => duplicatePlate(plate) },
@@ -890,7 +982,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             // Ctrl+J joins the selection into an assembly, Ctrl+Shift+J splits it.
             e.preventDefault();
             if (e.shiftKey) splitSel(selected);
-            else if (!open && selected.length > 1) setJoinFor(selected);
+            else startJoin();
           } else if (mod && e.key.toLowerCase() === "a") {
             e.preventDefault();
             onSelect(everything());
@@ -1036,7 +1128,9 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           {plates.map((pl, k) => {
               if (hidden.has(pl.p.group)) return null;
               const [min0, max0] = bounds;
-              const plateLit = selPlate === k || hoverPlate === k;
+              const still = plateLocked(pl.p, open);
+              const plateOn = selPlate === k || extraPlates.includes(k) || (!!pl.p.assembly && wholeSel.has(pl.p.assembly));
+              const plateLit = !still && (plateOn || hoverPlate === k);
               // A piece under the pointer wins over the plate: bars behind a sheet stay easy to pick.
               const overPiece = (e: ThreeEvent<PointerEvent | MouseEvent>) => e.intersections.some((i) => i.object.userData?.piece !== undefined);
               const centre = new Vector3((min0[0] + max0[0]) / 2, (min0[1] + max0[1]) / 2, (min0[2] + max0[2]) / 2);
@@ -1046,9 +1140,17 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                   <mesh
                     geometry={pl.geometry}
                     renderOrder={1}
+                    raycast={still ? () => null : undefined}
                     onClick={(e) => {
                       if (e.delta > 4 || tool !== "select" || overPiece(e)) return;
                       e.stopPropagation();
+                      clickPlate(k, e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey);
+                    }}
+                    onDoubleClick={(e) => {
+                      const owner = plateOwner(members, panels[k], open);
+                      if (!owner || !onOpenAssembly || tool !== "select" || overPiece(e)) return;
+                      e.stopPropagation();
+                      onOpenAssembly(owner);
                       onSelect([]);
                       setSelPlate(k);
                     }}
@@ -1062,11 +1164,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                     onPointerOut={() => setHoverPlate((x) => (x === k ? null : x))}
                   >
                     <meshStandardMaterial
-                      color={plateLit ? (selPlate === k ? COLORS.selected : COLORS.highlight) : PANEL_COLORS[pl.kind].fill}
+                      color={plateLit ? (plateOn ? COLORS.selected : COLORS.highlight) : PANEL_COLORS[pl.kind].fill}
                       metalness={pl.kind === "drvo" ? 0 : 0.25}
                       roughness={0.7}
                       transparent
-                      opacity={pl.kind === "polikarbonat" ? 0.3 : 0.6}
+                      opacity={still ? 0.12 : pl.kind === "polikarbonat" ? 0.3 : 0.6}
                       depthWrite={false}
                     />
                   </mesh>
@@ -1180,10 +1282,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             )}
             onClose={() => setJoinFor(null)}
             onSubmit={(name) => {
-              const r = joinAssembly(members, panels, joinFor, platesWith(members, panels, joinFor), name);
+              const r = joinAssembly(members, panels, joinFor, [...platesWith(members, panels, joinFor), ...extraPlates], name);
               edit.applyDrawing(r.members, r.panels);
               onSelect(joinFor);
               setJoinFor(null);
+              setExtra({ base: [], plates: [] });
             }}
           />
         )}

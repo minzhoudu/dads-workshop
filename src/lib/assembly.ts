@@ -220,3 +220,28 @@ export function plateAssembly(members: MemberDraft[], plate: PanelDraft, open: s
   });
   return around.length === 1 ? around[0] : undefined;
 }
+
+/**
+ * The assembly a click on plate `p` picks whole: its own, when that one has pieces and is not the
+ * one open. Null when the plate is picked alone.
+ */
+export function plateOwner(members: MemberDraft[], p: PanelDraft | undefined, open: string | null): string | null {
+  const name = p?.assembly;
+  return name && name !== open && members.some((m) => m.assembly === name) ? name : null;
+}
+
+/** Inside an open assembly, the plates outside it stand still like its other pieces. */
+export function plateLocked(p: PanelDraft | undefined, open: string | null): boolean {
+  return !!open && p?.assembly !== open;
+}
+
+/** Plates `ks` put into assembly `name`, or taken out of theirs when `name` is null. */
+export function setPlatesAssembly(panels: PanelDraft[], ks: number[], name: string | null): PanelDraft[] {
+  const set = new Set(ks);
+  return panels.map((p, k) => {
+    if (!set.has(k)) return p;
+    const { assembly: _a, ...rest } = p;
+    void _a;
+    return name ? { ...rest, assembly: name } : rest;
+  });
+}
