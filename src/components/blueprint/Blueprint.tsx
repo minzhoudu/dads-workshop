@@ -1,4 +1,5 @@
 import type { MouseEvent } from "react";
+import { sectionMarks, type SectionMarks } from "@/lib/sketch/section2d";
 import { faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import { pickPosition } from "@/lib/cutlist";
@@ -8,7 +9,7 @@ import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks, type HoleMarks } from "@/lib/sketch/holes2d";
 import { outline } from "@/lib/sketch/ops";
 import { VIEWS, type Axis, type P2, type ViewDef } from "@/lib/sketch/views";
-import { panelDepth, panelPolygon } from "@/lib/panels";
+import { panelDepth, panelPath, panelPolygon } from "@/lib/panels";
 import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { DimH, DimV, PAPER_DIMS, SCREEN_DIMS, type DimColors } from "./dims";
 
@@ -149,6 +150,8 @@ interface Shape {
   holes: HoleMarks;
   /** Outlines of the hardware on the piece. */
   fits: P2[][];
+  /** The real section seen end-on, or the legs' edges seen from the side. */
+  sec: SectionMarks;
 }
 
 function BlueprintView({
@@ -214,6 +217,7 @@ function BlueprintView({
         dir: "o",
         holes,
         fits,
+        sec: { lines: [] },
         points: [
           [center[0] - h, center[1] - h],
           [center[0] + h, center[1] - h],
@@ -223,12 +227,12 @@ function BlueprintView({
       };
     }
     const dir = len2d < 0.5 ? "o" : Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
-    return { pos, picked, depth, round: false, a, b, center, len2d, dir, holes, fits, points: outline(view, m, profile, cut) };
+    return { pos, picked, depth, round: false, a, b, center, len2d, dir, holes, fits, sec: sectionMarks(view, m, profile, cut), points: outline(view, m, profile, cut) };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
   const plates = panels
-    .map((p) => ({ depth: panelDepth(view, p), points: panelPolygon(view, p) }))
+    .map((p) => ({ depth: panelDepth(view, p), points: panelPolygon(view, p), d: panelPath(view, p), cut: !!p.cut }))
     .sort((p, q) => p.depth - q.depth);
   const xs = [...shapes, ...plates].flatMap((s) => s.points.map((p) => p[0]));
   const ys = [...shapes, ...plates].flatMap((s) => s.points.map((p) => p[1]));
@@ -262,13 +266,14 @@ function BlueprintView({
       <svg viewBox={vb.join(" ")} className="block h-auto w-full" style={{ maxHeight: pal.maxHeight }} onClick={onClear}>
         <g>
           {plates.map((p, i) => (
-            <polygon
+            <path
               key={`plate${i}`}
-              points={p.points.map((q) => q.join(",")).join(" ")}
+              d={p.d}
+              fillRule="evenodd"
               fill={pal.plateFill}
               stroke={pal.plateStroke}
               strokeWidth={1}
-              strokeDasharray="6 3"
+              strokeDasharray={p.cut ? undefined : "6 3"}
               vectorEffect="non-scaling-stroke"
             />
           ))}
@@ -288,7 +293,26 @@ function BlueprintView({
             }
             return (
               <g key={i}>
-                <polygon points={s.points.map((p) => p.join(",")).join(" ")} {...common} />
+                {s.sec.endOn ? (
+                  // Seen end-on, the real section (an L, a U, a ring).
+                  <path d={s.sec.endOn} fillRule="evenodd" {...common} />
+                ) : (
+                  <polygon points={s.points.map((p) => p.join(",")).join(" ")} {...common} />
+                )}
+                {s.sec.lines.map((l, k) => (
+                  <line
+                    key={`e${k}`}
+                    x1={l.p[0]}
+                    y1={l.p[1]}
+                    x2={l.q[0]}
+                    y2={l.q[1]}
+                    stroke={common.stroke}
+                    strokeWidth={1}
+                    strokeDasharray={l.hidden ? "5 3" : undefined}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
                 {s.holes.circles.map((h, k) => (
                   <circle key={k} cx={h.c[0]} cy={h.c[1]} r={h.r} fill="none" stroke={common.stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
                 ))}

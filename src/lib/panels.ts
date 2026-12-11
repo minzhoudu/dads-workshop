@@ -1,6 +1,7 @@
 import { resolveCuts, sectionFrame, sectionPoints } from "./joints";
+import { cutArea, holesSummary, outlinePoints, type Pt } from "./plates";
 import { project, type P2, type ViewDef } from "./sketch/views";
-import type { CatalogItemLite, MemberDraft, PanelDraft, PanelPlace, ProfileLite, Vec3 } from "./types";
+import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, PanelPlace, ProfileLite, Vec3 } from "./types";
 
 export type { PanelPlace };
 
@@ -70,11 +71,28 @@ export function panelSize(p: PanelDraft): { w: number; h: number; areaM2: number
   return { w, h, areaM2: (w * h) / 1e6 };
 }
 
+/** How far the plate's two faces lie from its reference face along the normal, mm. */
+export function panelFaces(p: PanelDraft): [number, number] {
+  const t = panelMaterial(p.material).thicknessMm;
+  return p.side === 1 ? [0, t] : p.side === -1 ? [-t, 0] : [-t / 2, t / 2];
+}
+
+/** A point of the plate's plane (x along u, y along v, mm) at height `z` along the normal, in the model. */
+export function panelPoint(p: PanelDraft, [x, y]: Pt, z = 0): Vec3 {
+  return add(add(add(p.origin, mul(unit(p.u), x)), mul(unit(p.v), y)), mul(panelNormal(p), z));
+}
+
+/** The real area (a cut plate without its holes) in m², and the weight. */
+export function panelArea(p: PanelDraft): { areaM2: number; kg: number } {
+  const { w, h } = panelSize(p);
+  const areaM2 = cutArea(p.cut, w, h) / 1e6;
+  return { areaM2, kg: areaM2 * panelMaterial(p.material).kgPerM2 };
+}
+
 /** The eight corners of the plate: the four of the face nearer −n first, then the four nearer +n. */
 export function panelCorners(p: PanelDraft): Vec3[] {
-  const t = panelMaterial(p.material).thicknessMm;
   const n = panelNormal(p);
-  const [lo, hi] = p.side === 1 ? [0, t] : p.side === -1 ? [-t, 0] : [-t / 2, t / 2];
+  const [lo, hi] = panelFaces(p);
   const face = [p.origin, add(p.origin, p.u), add(add(p.origin, p.u), p.v), add(p.origin, p.v)];
   return [...face.map((c) => add(c, mul(n, lo))), ...face.map((c) => add(c, mul(n, hi)))];
 }
@@ -238,11 +256,12 @@ const FOLLOW_REACH = 200;
  */
 export function followPanels(before: MemberDraft[], after: MemberDraft[], panels: PanelDraft[]): PanelDraft[] {
   if (!panels.length || after.length < before.length || before === after) return panels;
-  const ends = before.flatMap((m, i) => [
-    { p: m.a, d: sub(after[i].a, m.a) },
-    { p: m.b, d: sub(after[i].b, m.b) },
+  const allEnds = before.flatMap((m, i) => [
+    { p: m.a, d: sub(after[i].a, m.a), i },
+    { p: m.b, d: sub(after[i].b, m.b), i },
   ]);
-  if (ends.every((e) => len(e.d) < 0.01)) return panels;
+  if (allEnds.every((e) => len(e.d) < 0.01)) return panels;
+  let ends = allEnds;
   const shift = (c: Vec3): Vec3 => {
     let bestD = FOLLOW_REACH;
     let move: Vec3 = [0, 0, 0];
@@ -255,8 +274,37 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
     }
     return add(c, move);
   };
+  /**
+   * A cut plate keeps its size: it moves the way the bar end nearest its middle moved, of the ends
+   * that lie on the plate (an anchor plate on its post, a cover sheet on its frame). A plate merely
+   * lying near a bar stays where it is.
+   */
+  const carry = (p: PanelDraft): Vec3 => {
+    const c = panelCentre(p);
+    ends = allEnds.filter((e) => endOnPlate(p, e.p));
+    let bestD = Infinity;
+    let move: Vec3 = [0, 0, 0];
+    for (const e of ends) {
+      const dist = len(sub(e.p, c));
+      if (dist < bestD) {
+        bestD = dist;
+        move = e.d;
+      }
+    }
+    return move;
+  };
   let changed = false;
   const out = panels.map((p) => {
+    if (p.cut) {
+      const d = carry(p);
+      if (len(d) < 0.01) return p;
+      changed = true;
+      return { ...p, origin: roundV(add(p.origin, d)) };
+    }
+    // A plate in a frame stretches with the bars of that frame only, not with any bar near a corner.
+    const own = new Set(frameBars(before, p));
+    ends = allEnds.filter((e) => own.has(e.i));
+    if (!ends.length) return p;
     const c0 = shift(p.origin);
     const c1 = shift(add(p.origin, p.u));
     const c3 = shift(add(p.origin, p.v));
@@ -266,6 +314,46 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
     return next;
   });
   return changed ? out : panels;
+}
+
+/** Whether bar end `e` lies on the plate: over its face (give or take a little) and close to its plane. */
+export function endOnPlate(p: PanelDraft, e: Vec3): boolean {
+  const r = sub(e, p.origin);
+  const x = dot(r, unit(p.u));
+  const y = dot(r, unit(p.v));
+  const m = 30;
+  return Math.abs(dot(r, panelNormal(p))) <= 120 && x >= -m && x <= len(p.u) + m && y >= -m && y <= len(p.v) + m;
+}
+
+/**
+ * The bars a plate in a frame lies in or on: bars in its plane running along one of its edges for a
+ * good part of that edge (the rails and posts around an opening). Needs no profiles, so it is a little
+ * generous across the edge.
+ */
+function frameBars(members: MemberDraft[], p: PanelDraft): number[] {
+  const e1 = unit(p.u);
+  const e2 = unit(p.v);
+  const n = panelNormal(p);
+  const w = len(p.u);
+  const h = len(p.v);
+  const margin = 80 + Math.abs(p.inset ?? 0);
+  const out: number[] = [];
+  members.forEach((m, i) => {
+    const d = sub(m.b, m.a);
+    const l = len(d);
+    if (l < 1) return;
+    const q = [m.a, m.b].map((e) => sub(e, p.origin));
+    if (q.some((r) => Math.abs(dot(r, n)) > 150)) return;
+    const xs = q.map((r) => dot(r, e1));
+    const ys = q.map((r) => dot(r, e2));
+    const along = (a: number[], b: number[], edge: number, size: number) =>
+      // Runs along the edge: about level with it, and covering at least a third of it.
+      b.every((v) => Math.abs(v) <= margin || Math.abs(v - size) <= margin) &&
+      Math.abs(b[0] - b[1]) <= margin &&
+      Math.min(Math.max(...a), edge) - Math.max(Math.min(...a), 0) >= edge / 3;
+    if (Math.abs(dot(d, e1)) / l > 0.95 ? along(xs, ys, w, h) : Math.abs(dot(d, e2)) / l > 0.95 ? along(ys, xs, h, w) : false) out.push(i);
+  });
+  return out;
 }
 
 /** The middle of the panel's reference face. */
@@ -312,72 +400,142 @@ export function barsOf(members: MemberDraft[], byCode: Map<string, ProfileLite>,
 
 // ---- buying ----
 
-/** How many sheets of size `sheet` the pieces need: big pieces are split into sheet-sized parts, then parts are packed in rows. */
-export function sheetsNeeded(pieces: [number, number][], sheet: [number, number]): number {
+/** One part laid on a sheet: its place (x along the sheet's long side), size as laid, and which piece it is. */
+export interface SheetPart {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Index of the piece in the list given to `nestSheets`. */
+  piece: number;
+  /** Laid turned a quarter (its width runs across the sheet). */
+  turned: boolean;
+  /** Only a part of a piece bigger than the sheet. */
+  split: boolean;
+}
+
+/**
+ * How pieces w × h are laid on sheets of size `sheet` (long side first): big pieces are split into
+ * sheet-sized parts, then the parts are packed in rows across the sheet's long side, tallest first,
+ * each lying the way it fits flatter. One list of parts per sheet.
+ */
+export function nestSheets(pieces: [number, number][], sheet: [number, number]): SheetPart[][] {
   const [SW, SH] = sheet;
-  const parts: [number, number][] = [];
-  for (const [w0, h0] of pieces) {
+  const parts: { w: number; h: number; piece: number; split: boolean; swap: boolean }[] = [];
+  pieces.forEach(([w0, h0], piece) => {
     // The way round that needs fewer parts.
     const count = (w: number, h: number) => Math.ceil(w / SW - 1e-6) * Math.ceil(h / SH - 1e-6);
-    const [w, h] = count(w0, h0) <= count(h0, w0) ? [w0, h0] : [h0, w0];
+    const swap = count(w0, h0) > count(h0, w0);
+    const [w, h] = swap ? [h0, w0] : [w0, h0];
     const nx = Math.ceil(w / SW - 1e-6);
     const ny = Math.ceil(h / SH - 1e-6);
     for (let x = 0; x < nx; x++) {
-      for (let y = 0; y < ny; y++) parts.push([Math.min(SW, w - x * SW), Math.min(SH, h - y * SH)]);
+      for (let y = 0; y < ny; y++) parts.push({ w: Math.min(SW, w - x * SW), h: Math.min(SH, h - y * SH), piece, split: nx * ny > 1, swap });
     }
-  }
-  // Rows across the sheet's long side, tallest parts first; each part lies the way it fits flatter.
+  });
   const oriented = parts
-    .map(([w, h]): [number, number] => (h > w && h <= SW && w <= SH ? [h, w] : [w, h]))
-    .sort((p, q) => q[1] - p[1] || q[0] - p[0]);
-  const sheets: { rows: { used: number; h: number }[]; height: number }[] = [];
-  for (const [w, h] of oriented) {
+    .map((p) => (p.h > p.w && p.h <= SW && p.w <= SH ? { ...p, w: p.h, h: p.w, swap: !p.swap } : p))
+    .sort((p, q) => q.h - p.h || q.w - p.w);
+  const sheets: { rows: { y: number; used: number; h: number }[]; height: number; parts: SheetPart[] }[] = [];
+  for (const p of oriented) {
+    const part = (x: number, y: number): SheetPart => ({ x, y, w: p.w, h: p.h, piece: p.piece, turned: p.swap, split: p.split });
     let placed = false;
     for (const s of sheets) {
-      const row = s.rows.find((r) => r.h >= h && SW - r.used >= w);
+      const row = s.rows.find((r) => r.h >= p.h && SW - r.used >= p.w);
       if (row) {
-        row.used += w;
+        s.parts.push(part(row.used, row.y));
+        row.used += p.w;
         placed = true;
         break;
       }
-      if (SH - s.height >= h) {
-        s.rows.push({ used: w, h });
-        s.height += h;
+      if (SH - s.height >= p.h) {
+        s.rows.push({ y: s.height, used: p.w, h: p.h });
+        s.parts.push(part(0, s.height));
+        s.height += p.h;
         placed = true;
         break;
       }
     }
-    if (!placed) sheets.push({ rows: [{ used: w, h }], height: h });
+    if (!placed) sheets.push({ rows: [{ y: 0, used: p.w, h: p.h }], height: p.h, parts: [part(0, 0)] });
   }
-  return sheets.length;
+  return sheets.map((s) => s.parts);
 }
 
-/** What to buy for the panels: whole sheets, or square metres (rounded up to 0.1) for material sold by area. */
-export function panelPurchases(panels: PanelDraft[]): { catalogCode: string; quantity: number }[] {
+/** How many sheets of size `sheet` the pieces need (see `nestSheets`). */
+export function sheetsNeeded(pieces: [number, number][], sheet: [number, number]): number {
+  return nestSheets(pieces, sheet).length;
+}
+
+/** The sheets each material sold by the sheet is cut into, with the panel index of every part. */
+export function panelLayouts(panels: PanelDraft[]): { material: string; sheet: [number, number]; sheets: (SheetPart & { panel: number })[][] }[] {
+  const byMaterial = new Map<string, number[]>();
+  panels.forEach((p, i) => byMaterial.set(p.material, [...(byMaterial.get(p.material) ?? []), i]));
+  return [...byMaterial].flatMap(([code, list]) => {
+    const sheet = panelMaterial(code).sheet;
+    if (!sheet) return [];
+    const sizes = list.map((i): [number, number] => {
+      const s = panelSize(panels[i]);
+      return [s.w, s.h];
+    });
+    return [{ material: code, sheet, sheets: nestSheets(sizes, sheet).map((parts) => parts.map((q) => ({ ...q, panel: list[q.piece] }))) }];
+  });
+}
+
+/**
+ * What to buy for the panels: whole sheets, or square metres (rounded up to 0.1) for material sold by
+ * area. Cut plates (small parts cut to a shape) are counted apart, as the area of the rectangles they
+ * are cut from (`cutM2`, rounded up to 0.01 m²): they come out of leftovers or a bought piece, not a
+ * whole sheet each.
+ */
+export function panelPurchases(panels: PanelDraft[]): { catalogCode: string; quantity: number; cutM2: number }[] {
   const byMaterial = new Map<string, PanelDraft[]>();
   for (const p of panels) byMaterial.set(p.material, [...(byMaterial.get(p.material) ?? []), p]);
   return [...byMaterial].map(([code, list]) => {
     const mat = panelMaterial(code);
-    const sizes = list.map((p) => panelSize(p));
-    const quantity = mat.sheet
-      ? sheetsNeeded(
-          sizes.map((s) => [s.w, s.h]),
-          mat.sheet,
-        )
-      : Math.ceil(sizes.reduce((s, z) => s + z.areaM2, 0) * 10 - 1e-9) / 10;
-    return { catalogCode: code, quantity };
+    const whole = mat.sheet ? list.filter((p) => !p.cut) : list;
+    const cut = mat.sheet ? list.filter((p) => p.cut) : [];
+    const sizes = whole.map((p) => panelSize(p));
+    let quantity = 0;
+    let pieceM2 = cut.reduce((s, p) => s + panelSize(p).areaM2, 0);
+    if (sizes.length && mat.sheet) {
+      // Whole sheets, except a last sheet used less than half: its plates are bought by the m²
+      // (from an offcut or a cut piece), so one small plate doesn't cost a whole sheet.
+      const sheets = nestSheets(
+        sizes.map((s) => [s.w, s.h]),
+        mat.sheet,
+      );
+      const last = sheets[sheets.length - 1];
+      const used = last.reduce((s, q) => s + q.w * q.h, 0);
+      if (used < (mat.sheet[0] * mat.sheet[1]) / 2) {
+        quantity = sheets.length - 1;
+        pieceM2 += used / 1e6;
+      } else quantity = sheets.length;
+    } else if (sizes.length) quantity = Math.ceil(sizes.reduce((s, z) => s + z.areaM2, 0) * 10 - 1e-9) / 10;
+    const cutM2 = Math.ceil(pieceM2 * 100 - 1e-9) / 100;
+    return { catalogCode: code, quantity, cutM2 };
   });
 }
 
 /** Panel purchases as price list lines (generated, so they are recomputed and never saved as manual items). */
 export function panelItems(panels: PanelDraft[], catalog: CatalogItemLite[]) {
   const byCode = new Map(catalog.map((c) => [c.code, c]));
-  return panelPurchases(panels).flatMap(({ catalogCode, quantity }) => {
+  return panelPurchases(panels).flatMap(({ catalogCode, quantity, cutM2 }) => {
     const c = byCode.get(catalogCode);
     if (!c) return [];
-    // Sold by area in the price list even though a sheet size is known: buy the area.
-    const qty = c.unit === "m²" ? Math.ceil(panels.filter((p) => p.material === catalogCode).reduce((s, p) => s + panelSize(p).areaM2, 0) * 10 - 1e-9) / 10 : quantity;
-    return [{ catalogCode: c.code, name: `${c.name} (ploče)`, quantity: qty, unit: c.unit, unitPrice: c.unitPrice, generated: true }];
+    const sheet = panelMaterial(catalogCode).sheet;
+    const out: ItemDraft[] = [];
+    if (c.unit === "m²") {
+      // Sold by area in the price list even though a sheet size is known: buy the area.
+      const qty = Math.ceil(panels.filter((p) => p.material === catalogCode).reduce((s, p) => s + panelSize(p).areaM2, 0) * 10 - 1e-9) / 10;
+      return [{ catalogCode: c.code, name: `${c.name} (ploče)`, quantity: qty, unit: c.unit, unitPrice: c.unitPrice, generated: true }];
+    }
+    if (quantity > 0) out.push({ catalogCode: c.code, name: `${c.name} (ploče)`, quantity, unit: c.unit, unitPrice: c.unitPrice, generated: true });
+    if (cutM2 > 0 && sheet) {
+      // The sheet's price spread over its area.
+      const perM2 = Math.round(c.unitPrice / ((sheet[0] * sheet[1]) / 1e6));
+      out.push({ catalogCode: c.code, name: `${c.name} (delovi po m²)`, quantity: cutM2, unit: "m²", unitPrice: perM2, generated: true });
+    }
+    return out;
   });
 }
 
@@ -388,6 +546,8 @@ export interface PanelRow {
   names: string[];
   w: number;
   h: number;
+  /** For cut plates: "sečeno, 4× Ø13". */
+  note: string;
   count: number;
   areaM2: number;
   kg: number;
@@ -401,12 +561,14 @@ export function panelRows(panels: PanelDraft[]): PanelRow[] {
   panels.forEach((p, i) => {
     const s = panelSize(p);
     const [w, h] = [Math.round(Math.max(s.w, s.h)), Math.round(Math.min(s.w, s.h))];
-    const key = `${p.material}|${w}|${h}`;
+    const key = `${p.material}|${w}|${h}|${p.cut ? JSON.stringify(p.cut) : ""}`;
     const mat = panelMaterial(p.material);
-    const row = rows.get(key) ?? { material: p.material, label: mat.label, names: [], w, h, count: 0, areaM2: 0, kg: 0, indices: [] };
+    const note = p.cut ? [p.cut.shape === "circle" ? "krug" : "sečeno", holesSummary(p.cut.holes)].filter(Boolean).join(", ") : "";
+    const row = rows.get(key) ?? { material: p.material, label: mat.label, names: [], w, h, note, count: 0, areaM2: 0, kg: 0, indices: [] };
+    const real = panelArea(p);
     row.count += 1;
-    row.areaM2 += s.areaM2;
-    row.kg += s.areaM2 * mat.kgPerM2;
+    row.areaM2 += real.areaM2;
+    row.kg += real.kg;
     row.indices.push(i);
     if (p.label && !row.names.includes(p.label)) row.names.push(p.label);
     rows.set(key, row);
@@ -426,9 +588,20 @@ export function nextPanelLabel(panels: PanelDraft[]): string {
 
 // ---- 2D ----
 
-/** The panel's outline in a view: the convex hull of its eight corners projected into the view. */
+/** Whether the view looks straight at the plate's face (so its shape and holes show true). */
+export function facesView(view: ViewDef, p: PanelDraft): boolean {
+  return Math.abs(panelNormal(p)[view.depth]) > 0.995;
+}
+
+/**
+ * The panel's outline in a view: a cut plate seen face on shows its true shape; otherwise the convex
+ * hull of its corners (of both faces, and of the cut outline) projected into the view.
+ */
 export function panelPolygon(view: ViewDef, p: PanelDraft): P2[] {
-  const pts = panelCorners(p)
+  const { w, h } = panelSize(p);
+  if (p.cut && facesView(view, p)) return outlinePoints(p.cut, w, h).map((q) => project(view, panelPoint(p, q)));
+  const corners = p.cut ? panelFaces(p).flatMap((z) => outlinePoints(p.cut, w, h).map((q) => panelPoint(p, q, z))) : panelCorners(p);
+  const pts = corners
     .map((c) => project(view, c))
     .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const turn = (o: P2, a: P2, b: P2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
@@ -442,6 +615,24 @@ export function panelPolygon(view: ViewDef, p: PanelDraft): P2[] {
     return h;
   };
   return [...half(pts), ...half([...pts].reverse())];
+}
+
+/** The holes of a cut plate seen face on, as circles in the view; none when it is seen at an angle. */
+export function panelHoles(view: ViewDef, p: PanelDraft): { c: P2; r: number }[] {
+  if (!p.cut?.holes.length || !facesView(view, p)) return [];
+  return p.cut.holes.map((x) => ({ c: project(view, panelPoint(p, [x.x, x.y])), r: x.d / 2 }));
+}
+
+/** An SVG path of the panel in a view, with its holes cut out (use fill-rule evenodd). */
+export function panelPath(view: ViewDef, p: PanelDraft): string {
+  const poly = panelPolygon(view, p);
+  const outer = `M${poly.map((q) => `${q[0]},${q[1]}`).join("L")}Z`;
+  return (
+    outer +
+    panelHoles(view, p)
+      .map(({ c, r }) => `M${c[0] + r},${c[1]}A${r},${r} 0 1 0 ${c[0] - r},${c[1]}A${r},${r} 0 1 0 ${c[0] + r},${c[1]}Z`)
+      .join("")
+  );
 }
 
 /** Depth of the panel's middle in a view, for drawing order (nearer pieces drawn later). */

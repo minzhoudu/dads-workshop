@@ -9,9 +9,10 @@ import { number } from "@/lib/format";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
 import { FittingsPanel } from "./FittingsPanel";
 import { HolesPanel } from "./HolesPanel";
-import { LEAN_TITLE, buttNote, leanSelection } from "./jointMenu";
+import { LEAN_NONE, LEAN_TITLE, buttNote, canLean, leanSelection } from "./jointMenu";
 import { arrayCopies, canTurn, lieWord, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
+import { sectionPicture } from "@/lib/sketch/section2d";
 import type { CatalogItemLite, MemberDraft, ProfileLite } from "@/lib/types";
 
 interface Props {
@@ -152,12 +153,14 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
               </span>
             </span>
             <button
-              className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
+              className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400 disabled:cursor-not-allowed disabled:opacity-40"
               onClick={() => leanSelection(members, [index], byCode, onChange)}
-              title={LEAN_TITLE}
+              disabled={!canLean(members, [index], byCode)}
+              title={canLean(members, [index], byCode) ? LEAN_TITLE : LEAN_NONE}
             >
               ⟋ Nasloni na šipku ispod
             </button>
+            <SectionThumb m={m} profile={byCode.get(m.profileCode)} />
           </div>
         )}
       </div>
@@ -281,9 +284,10 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
         <div>
           <div className="label">Nagib profila</div>
           <button
-            className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
+            className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400 disabled:cursor-not-allowed disabled:opacity-40"
             onClick={() => leanSelection(members, rollable, byCode, onChange)}
-            title={LEAN_TITLE}
+            disabled={!canLean(members, rollable, byCode)}
+            title={canLean(members, rollable, byCode) ? LEAN_TITLE : LEAN_NONE}
           >
             ⟋ Nasloni na šipku ispod{rollable.length > 1 ? ` (${rollable.length})` : ""}
           </button>
@@ -511,5 +515,26 @@ function Info({ label, value, strong, mono }: { label: string; value: string; st
       <dt className="text-xs text-steel-500">{label}</dt>
       <dd className={`${strong ? "font-semibold text-spark-300" : ""} ${mono ? "font-mono text-xs" : ""}`}>{value}</dd>
     </div>
+  );
+}
+
+/** The section as it lies now, looking along the bar: changes as the tilt ("Nagib") changes. */
+function SectionThumb({ m, profile }: { m: MemberDraft; profile: ProfileLite | undefined }) {
+  const pic = profile ? sectionPicture(m, profile) : null;
+  if (!pic) return null;
+  const r = Math.max(...pic.contours.flat().map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))), 1) * 1.25;
+  const d = pic.contours.map((poly) => `M${poly.map((p) => p.map((c) => Math.round(c * 100) / 100).join(",")).join("L")}Z`).join("");
+  return (
+    <span className="flex items-center gap-1.5" title={`Presek ${pic.from}: gore je ${pic.up}, desno je ${pic.right}`}>
+      <svg viewBox={`${-r} ${-r} ${2 * r} ${2 * r}`} className="h-12 w-12 rounded bg-steel-950 ring-1 ring-steel-700" role="img" aria-label="Presek profila">
+        <line x1={0} y1={-r} x2={0} y2={r} stroke="#334155" strokeWidth={r / 60} />
+        <line x1={-r} y1={0} x2={r} y2={0} stroke="#334155" strokeWidth={r / 60} />
+        <path d={d} fillRule="evenodd" fill="rgba(255,138,61,0.55)" stroke="#ff8a3d" strokeWidth={r / 40} />
+      </svg>
+      <span className="leading-tight text-[11px] text-steel-400">
+        {pic.from}
+        <br />↑ {pic.up} · → {pic.right}
+      </span>
+    </span>
   );
 }

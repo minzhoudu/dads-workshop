@@ -122,6 +122,36 @@ export interface PanelDraft {
   place?: PanelPlace;
   /** Edges pulled in (or out, when negative) from the bars, mm. */
   inset?: number;
+  /**
+   * A plate cut to a shape (an anchor plate, a lug, a bracket): its outline and holes. Without it
+   * the plate is the full rectangle. The outline spans the rectangle exactly, so `u` and `v` are
+   * its bounding box. A cut plate keeps its size when the frame under it is stretched.
+   */
+  cut?: PlateCut;
+}
+
+/** A plate's shape in its own plane: x along `u` from `origin`, y along `v`, mm. */
+export interface PlateCut {
+  /** A polygon (`points`), or a circle filling the box (its diameter is the width). */
+  shape: "poly" | "circle";
+  /** The corners of a polygon, in order; each may be rounded (`r`) or cut off at 45° (`c`). */
+  points?: PlatePoint[];
+  holes: PlateHole[];
+}
+
+export interface PlatePoint {
+  x: number;
+  y: number;
+  /** Radius of the rounded corner, mm. */
+  r?: number;
+  /** Length cut off along each edge for a bevelled corner, mm. */
+  c?: number;
+}
+
+export interface PlateHole {
+  x: number;
+  y: number;
+  d: number;
 }
 
 /** Where a panel goes: on one face of the bars (`over`), or between them (`inside`), in the middle or flush with a face. */

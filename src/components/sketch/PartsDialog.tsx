@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { deletePart, listParts, renamePart } from "@/app/actions";
 import { askConfirm } from "@/components/ui/dialogs";
 import { Spinner } from "@/components/ui/Spinner";
-import { mirrorPieces } from "@/lib/mirror";
-import { piecesWord, type PartRow } from "@/lib/parts";
+import { mirrorPart } from "@/lib/mirror";
+import { piecesWord, platesWord, type PartRow } from "@/lib/parts";
 import { VIEWS, type ViewDef } from "@/lib/sketch/views";
-import type { MemberDraft, ProfileLite } from "@/lib/types";
+import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { PartPreview } from "./PartPreview";
 
 const MIRRORS = [
@@ -29,8 +29,8 @@ export function PartsDialog({
   view: ViewDef;
   byCode: Map<string, ProfileLite>;
   onClose: () => void;
-  /** The pieces to add, mirrored as chosen and in a group named after the part. */
-  onInsert: (pieces: MemberDraft[]) => void;
+  /** The pieces and plates to add, mirrored as chosen and in a group named after the part. */
+  onInsert: (pieces: MemberDraft[], plates: PanelDraft[]) => void;
 }) {
   const [rows, setRows] = useState<PartRow[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -57,17 +57,17 @@ export function PartsDialog({
   }, []);
 
   const part = rows?.find((r) => r.id === pick) ?? null;
-  const pieces = useMemo(() => {
-    if (!part) return [];
-    let out = part.members.map((m) => ({ ...m, group: part.name }));
-    for (const { axis } of MIRRORS) if (mirror[axis]) out = mirrorPieces(out, axis);
-    return out;
+  const { pieces, plates } = useMemo(() => {
+    if (!part) return { pieces: [] as MemberDraft[], plates: [] as PanelDraft[] };
+    let out = { pieces: part.members.map((m) => ({ ...m, group: part.name })), panels: (part.panels ?? []).map((p) => ({ ...p, group: part.name })) };
+    for (const { axis } of MIRRORS) if (mirror[axis]) out = mirrorPart(out.pieces, out.panels, axis);
+    return { pieces: out.pieces, plates: out.panels };
   }, [part, mirror]);
   const missing = [...new Set(pieces.map((m) => m.profileCode).filter((c) => !byCode.has(c)))];
 
   function insert() {
     if (!pieces.length || missing.length) return;
-    onInsert(pieces);
+    onInsert(pieces, plates);
   }
 
   async function remove(r: PartRow) {
@@ -159,10 +159,10 @@ export function PartsDialog({
                         if (r.id === pick) insert();
                       }}
                     >
-                      <PartPreview members={r.members} view={view} byCode={byCode} className="h-10 w-12 shrink-0 rounded bg-steel-950/70" />
+                      <PartPreview members={r.members} panels={r.panels} view={view} byCode={byCode} className="h-10 w-12 shrink-0 rounded bg-steel-950/70" />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm text-steel-100">{r.name}</div>
-                        <div className="text-xs text-steel-400">{piecesWord(r.members.length)}</div>
+                        <div className="text-xs text-steel-400">{[piecesWord(r.members.length), platesWord(r.panels?.length ?? 0)].filter(Boolean).join(" i ")}</div>
                       </div>
                       <button
                         className="rounded px-1 text-steel-400 hover:bg-steel-800 hover:text-steel-100"
@@ -203,7 +203,7 @@ export function PartsDialog({
                     </button>
                   ))}
                 </div>
-                <PartPreview members={pieces} view={shown} byCode={byCode} className="h-56 w-full rounded-md bg-steel-950/70 ring-1 ring-steel-700" />
+                <PartPreview members={pieces} panels={plates} view={shown} byCode={byCode} className="h-56 w-full rounded-md bg-steel-950/70 ring-1 ring-steel-700" />
                 <div className="mt-3">
                   <div className="label">Ubaci u ogledalu</div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1">

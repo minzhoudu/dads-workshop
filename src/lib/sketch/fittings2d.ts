@@ -21,8 +21,8 @@ function hull(points: P2[]): P2[] {
 }
 
 /**
- * How a piece's hardware is drawn in a view: the outline of each solid of each fitting (a cylinder by
- * its box), with the fitting's index in `m.fittings`.
+ * How a piece's hardware is drawn in a view: the outline of each solid of each fitting (a round one by
+ * its box; small bits like screw heads left out), with the fitting's index in `m.fittings`.
  */
 export function fittingMarks(
   view: ViewDef,
@@ -32,6 +32,8 @@ export function fittingMarks(
 ): { fit: number; points: P2[] }[] {
   if (!m.fittings?.length) return [];
   return m.fittings.flatMap((x, k) =>
-    fittingSolids(m, x, profile, itemOf?.(x.code)).map((s) => ({ fit: k, points: hull(solidCorners(s).map((c) => project(view, c))) })),
+    fittingSolids(m, x, profile, itemOf?.(x.code))
+      .filter((s) => !s.detail)
+      .map((s) => ({ fit: k, points: hull(solidCorners(s).map((c) => project(view, c))) })),
   );
 }

@@ -355,6 +355,13 @@ export function ProjectWorkspace({
     setMembers(next, mergeKey);
   }
 
+  /** Pieces and plates changed together in the 3D view (copies with their plates, a changed plate). */
+  async function drawingFrom3D(members: MemberDraft[], panels: PanelDraft[], mergeKey?: string) {
+    if (!editing && !(await startEditing({ stay: true }))) return;
+    history.set({ members, panels }, mergeKey);
+    markDirty();
+  }
+
   function cancelEditing() {
     if (!editing) return;
     setGenerator(editing.generator);
@@ -613,6 +620,10 @@ export function ProjectWorkspace({
                   onChange={setMembers}
                   panels={panels}
                   onPanelsChange={setPanels}
+                  onDrawingChange={(members, panels) => {
+                    history.set({ members, panels });
+                    markDirty();
+                  }}
                   onUndo={() => {
                     history.undo();
                     markDirty();
@@ -646,6 +657,7 @@ export function ProjectWorkspace({
                   edit={{
                     editing: !!editing,
                     apply: applyFrom3D,
+                    applyDrawing: drawingFrom3D,
                     onStartEdit: () => startEditing({ stay: true }),
                     onSave: finishEditing,
                     onCancel: cancelEditing,

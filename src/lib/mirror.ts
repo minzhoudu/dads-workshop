@@ -1,5 +1,6 @@
 import { sectionFrame } from "@/lib/joints";
-import type { MemberDraft, Vec3 } from "@/lib/types";
+import { panelCorners } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, PanelPlace, Vec3 } from "@/lib/types";
 
 type Axis = 0 | 1 | 2;
 
@@ -59,4 +60,35 @@ export function mirrorPieces(pieces: MemberDraft[], axis: Axis, at?: number): Me
     mid = (Math.min(...vs) + Math.max(...vs)) / 2;
   }
   return pieces.map((m) => mirrorMember(m, axis, mid));
+}
+
+const FLIP_PLACE: Record<PanelPlace, PanelPlace> = { "over+": "over-", "over-": "over+", inside0: "inside0", "inside+": "inside-", "inside-": "inside+" };
+
+/**
+ * A plate reflected in the plane `axis` = `at`. Its corner and edges are reflected, which keeps a cut
+ * plate's outline and holes in place on the mirrored plate; u × v then points against the reflected
+ * normal, so the side the thickness grows to flips too.
+ */
+export function mirrorPanel(p: PanelDraft, axis: Axis, at: number): PanelDraft {
+  const point = (q: Vec3): Vec3 => {
+    const out = q.map(r1) as Vec3;
+    out[axis] = r1(2 * at - q[axis]);
+    return out;
+  };
+  const vec = (q: Vec3): Vec3 => {
+    const out = q.map(r1) as Vec3;
+    out[axis] = r1(-q[axis]);
+    return out;
+  };
+  const out: PanelDraft = { ...p, origin: point(p.origin), u: vec(p.u), v: vec(p.v), side: p.side === 0 ? 0 : p.side === 1 ? -1 : 1 };
+  if (p.place) out.place = FLIP_PLACE[p.place];
+  return out;
+}
+
+/** A part (pieces and plates) reflected in the middle of its own extent along `axis`. */
+export function mirrorPart(pieces: MemberDraft[], panels: PanelDraft[], axis: Axis): { pieces: MemberDraft[]; panels: PanelDraft[] } {
+  const vs = [...pieces.flatMap((m) => [m.a[axis], m.b[axis]]), ...panels.flatMap((p) => panelCorners(p).map((c) => c[axis]))];
+  if (!vs.length) return { pieces, panels };
+  const mid = (Math.min(...vs) + Math.max(...vs)) / 2;
+  return { pieces: pieces.map((m) => mirrorMember(m, axis, mid)), panels: panels.map((q) => mirrorPanel(q, axis, mid)) };
 }

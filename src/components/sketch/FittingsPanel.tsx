@@ -5,7 +5,7 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { END_KINDS, fittingKind, isPlaceable, KIND_WORDS, type FittingKind } from "@/lib/fittings";
 import { distance } from "@/lib/geometry";
 import { number, plural } from "@/lib/format";
-import { drillSides, rowPositions, sideFacing, SIDE_ORDER } from "@/lib/holes";
+import { drillSides, endWord, rowPositions, sideFacing, SIDE_ORDER } from "@/lib/holes";
 import type { CatalogItemLite, Fitting, MemberDraft } from "@/lib/types";
 
 /** The face a fitting sits on, as said in the panel. */
@@ -28,15 +28,6 @@ const DEFAULTS: Partial<Record<FittingKind, { count: number; from: number; side?
 };
 
 type End = "a" | "b" | "both";
-
-/** Where end `end` of piece `m` points, seen from its other end: "gore", "levo"... */
-function endWord(m: MemberDraft, end: "a" | "b"): string {
-  const [p, q] = end === "a" ? [m.a, m.b] : [m.b, m.a];
-  const d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
-  const k = [0, 1, 2].reduce((best, i) => (Math.abs(d[i]) > Math.abs(d[best]) ? i : best), 0);
-  const words = [["levo", "desno"], ["dole", "gore"], ["pozadi", "spreda"]][k];
-  return words[d[k] >= 0 ? 1 : 0];
-}
 
 /** "kraj A · gore" */
 const endLabel = (m: MemberDraft, end: "a" | "b") => `kraj ${end.toUpperCase()} · ${endWord(m, end)}`;

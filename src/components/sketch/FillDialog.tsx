@@ -5,6 +5,17 @@ import { number, plural } from "@/lib/format";
 import { PANEL_MATERIALS, panelMaterial, panelPurchases, panelSize, sideWord, type FillPlan, type PanelPlace } from "@/lib/panels";
 import type { PanelDraft } from "@/lib/types";
 
+/** "širina 940 × visina 1.000 mm" for a standing plate, "1.200 × 600 mm" for one lying flat. */
+function sizeText(p: PanelDraft): string {
+  const w = Math.hypot(...p.u);
+  const h = Math.hypot(...p.v);
+  const uUp = Math.abs(p.u[1]) / (w || 1);
+  const vUp = Math.abs(p.v[1]) / (h || 1);
+  if (Math.max(uUp, vUp) < 0.7) return `${number(Math.round(Math.max(w, h)))} × ${number(Math.round(Math.min(w, h)))} mm`;
+  const [across, up] = vUp >= uUp ? [w, h] : [h, w];
+  return `širina ${number(Math.round(across))} × visina ${number(Math.round(up))} mm`;
+}
+
 /** The material and placement last used, offered again for the next panel. */
 let lastMaterial = "LIM_2_1000x2000";
 let lastPlace: { lying: PanelPlace; standing: PanelPlace } = { lying: "over+", standing: "inside0" };
@@ -20,8 +31,10 @@ function rememberFill(material: string, lying: boolean, place: PanelPlace) {
  * `editing` it changes an existing plate, starting from its own settings.
  */
 export function FillDialog({
-  plan,
-  count,
+  plan: firstPlan,
+  count: firstCount,
+  fields,
+  fromClick,
   initialLabel,
   editing,
   onClose,
@@ -30,12 +43,19 @@ export function FillDialog({
   plan: FillPlan;
   /** How many bars the field is taken from. */
   count: number;
+  /** Other fields to choose from around the clicked point (the whole frame opening, the gap between bars); the first is the default. */
+  fields?: { label: string; note: string; plan: FillPlan; count: number }[];
+  /** The field was found around a clicked point, not from selected bars. */
+  fromClick?: boolean;
   initialLabel: string;
   /** The plate being changed, or none for a new one. */
   editing?: { place: PanelPlace; material: string; inset: number };
   onClose: () => void;
   onSubmit: (panel: PanelDraft) => void;
 }) {
+  const [field, setField] = useState(0);
+  const plan = fields?.[field]?.plan ?? firstPlan;
+  const count = fields?.[field]?.count ?? firstCount;
   // A plate lying flat (floor, shelf) usually goes on top; a standing one (gate, side) into the opening.
   const lying = Math.abs(plan.n[1]) > 0.7;
   const [place, setPlace] = useState<PanelPlace>(editing?.place ?? (lying ? lastPlace.lying : lastPlace.standing));
@@ -82,8 +102,30 @@ export function FillDialog({
         <p className="-mt-2 mb-3 text-xs text-steel-400">
           {editing
             ? `Ploča leži na ${count} ${plural(count, "šipki", "šipke", "šipki")}; mera se računa ponovo od njih.`
-            : `Polje je uzeto od ${count} ${plural(count, "izabrane šipke", "izabrane šipke", "izabranih šipki")}.`}
+            : fromClick
+              ? `Polje oko kliknute tačke, između ${count} ${plural(count, "šipke", "šipke", "šipki")}.`
+              : `Polje je uzeto od ${count} ${plural(count, "izabrane šipke", "izabrane šipke", "izabranih šipki")}.`}
         </p>
+
+        {fields && fields.length > 1 && (
+          <div className="mb-3">
+            <div className="label">Koje polje</div>
+            <div className="grid gap-1.5">
+              {fields.map((f, k) => (
+                <label
+                  key={k}
+                  className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm ${k === field ? "border-spark-500 bg-spark-500/10" : "border-steel-700 hover:border-steel-500"}`}
+                >
+                  <input type="radio" name="fill-field" className="mt-1" checked={k === field} onChange={() => setField(k)} />
+                  <span>
+                    <span className="font-semibold text-steel-100">{f.label}</span>
+                    <span className="block text-xs text-steel-400">{f.note}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
@@ -142,10 +184,11 @@ export function FillDialog({
             result.error
           ) : size && buy ? (
             <>
-              Ploča <b className="font-mono">{number(Math.round(Math.max(size.w, size.h)))} × {number(Math.round(Math.min(size.w, size.h)))} mm</b>, {number(size.areaM2, 2)} m²,
-              oko {number(size.areaM2 * mat.kgPerM2, 1)} kg.{" "}
+              Ploča <b className="font-mono">{sizeText(panel!)}</b>, {number(size.areaM2, 2)} m², oko {number(size.areaM2 * mat.kgPerM2, 1)} kg.{" "}
               {mat.sheet
-                ? `Treba ${buy.quantity} ${plural(buy.quantity, "tabla", "table", "tabli")} ${number(mat.sheet[0])}×${number(mat.sheet[1])}.`
+                ? buy.quantity > 0
+                  ? `Treba ${buy.quantity} ${plural(buy.quantity, "tabla", "table", "tabli")} ${number(mat.sheet[0])}×${number(mat.sheet[1])}${buy.cutM2 > 0 ? ` i komad od ${number(buy.cutM2, 2)} m²` : ""}.`
+                  : `Manje od pola table: računa se ${number(buy.cutM2, 2)} m² (iz ostatka ili kupljenog komada).`
                 : `Kupuje se ${number(buy.quantity, 1)} m².`}
             </>
           ) : null}

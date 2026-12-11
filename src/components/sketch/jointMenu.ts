@@ -20,6 +20,14 @@ export function leanSelection(members: MemberDraft[], sel: number[], byCode: Map
     });
 }
 
+/** Whether any of the selected bars has a bar under it to lean on (else the entry is greyed out). */
+export function canLean(members: MemberDraft[], sel: number[], byCode: Map<string, ProfileLite>): boolean {
+  return sel.length > 0 && leanOn(members, sel, byCode).done > 0;
+}
+
+/** The tip when there is nothing to lean on. */
+export const LEAN_NONE = "Ispod nema šipke koju ova poprečno prelazi (najviše 30 cm ispod nje), pa nema na šta da se nasloni";
+
 /** The tip for the button and menu entry. */
 export const LEAN_TITLE =
   "Šipka se okrene oko svoje ose pod istim nagibom kao šipka koju poprečno prelazi ispod sebe i spusti tako da cela strana nalegne na nju (podrožnica na kosom rogu)";
