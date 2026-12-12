@@ -153,11 +153,18 @@ export async function saveProfile(input: ProfileInput, id?: number): Promise<Sav
 /** Deletes a profile the user added, unless a project still has pieces of it. */
 export async function deleteProfile(id: number): Promise<{ ok: true } | { error: string }> {
   const userId = await requireUserId();
+  const notOwn = { error: "Brisati se mogu samo profili koje ste sami dodali." };
+  // Checked first, so an id of someone else's profile answers the same as one that does not exist.
+  const [own] = await db
+    .select({ id: profiles.id })
+    .from(profiles)
+    .where(and(ownRow(profiles, id, userId), eq(profiles.custom, true)));
+  if (!own) return notOwn;
   const used = await db
     .selectDistinct({ name: projects.name })
     .from(projectMembers)
     .innerJoin(projects, eq(projects.id, projectMembers.projectId))
-    .where(eq(projectMembers.profileId, id));
+    .where(and(eq(projectMembers.profileId, id), eq(projects.userId, userId)));
   if (used.length) {
     const names = used.slice(0, 3).map((u) => `„${u.name}“`).join(", ");
     return { error: `Profil se koristi u projektima: ${names}${used.length > 3 ? ` i još ${used.length - 3}` : ""}. Prvo ga zamenite u njima.` };
@@ -166,7 +173,7 @@ export async function deleteProfile(id: number): Promise<{ ok: true } | { error:
     .delete(profiles)
     .where(and(ownRow(profiles, id, userId), eq(profiles.custom, true)))
     .returning({ id: profiles.id });
-  if (!gone.length) return { error: "Brisati se mogu samo profili koje ste sami dodali." };
+  if (!gone.length) return notOwn;
   refreshAll();
   return { ok: true };
 }
@@ -318,10 +325,16 @@ export async function refreshPrices(): Promise<RefreshReport> {
       continue;
     }
     const newPrice = kgPerBar ? r3(item.price / kgPerBar) : r2(item.price);
+    if (!(newPrice > 0 && Number.isFinite(newPrice))) {
+      rows.push({ ...base, ...shop, status: "failed", newPrice: null, note: "cena na stranici nije ispravna" });
+      continue;
+    }
     const change = Math.abs(newPrice / e.price - 1);
     // A rough estimate may be far off, so only real prices are guarded against big jumps.
-    if (change > SUSPICIOUS_CHANGE && !e.wasEstimate) {
-      rows.push({ ...base, ...shop, status: "suspicious", newPrice, note: `promena ${Math.round(change * 100)} % – proveri link` });
+    // Written so that a change that cannot be worked out (no usable old price) also waits for a look.
+    if (!(change <= SUSPICIOUS_CHANGE) && !e.wasEstimate) {
+      const by = Number.isFinite(change) ? `promena ${Math.round(change * 100)} %` : "stara cena nije ispravna";
+      rows.push({ ...base, ...shop, status: "suspicious", newPrice, note: `${by} – proveri link` });
       continue;
     }
     const set = e.kind === "profile" ? { pricePerKg: newPrice } : { unitPrice: newPrice };

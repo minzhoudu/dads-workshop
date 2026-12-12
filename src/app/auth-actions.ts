@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth, MIN_PASSWORD_LENGTH } from "@/lib/auth";
+import { safeNext } from "@/lib/nextPath";
 
 export interface AuthState {
   error?: string;
@@ -24,17 +25,12 @@ const MESSAGES: Record<string, string> = {
 
 function message(e: unknown): string {
   if (isAPIError(e)) {
-    if (e.statusCode === 429) return "Previše pokušaja. Sačekajte malo pa probajte ponovo.";
+    if (e.statusCode === 429) return "Previše pokušaja. Sačekajte malo, pa probajte ponovo.";
     const code = (e.body as { code?: string } | undefined)?.code;
     if (code && MESSAGES[code]) return MESSAGES[code];
   }
   console.error(e);
   return "Nešto nije u redu. Probajte ponovo.";
-}
-
-/** Only paths inside the app, so a crafted link cannot send the user elsewhere after sign-in. */
-function safeNext(v: FormDataEntryValue | null): string {
-  return typeof v === "string" && v.startsWith("/") && !v.startsWith("//") ? v : "/";
 }
 
 const signInSchema = z.object({

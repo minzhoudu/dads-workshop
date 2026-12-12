@@ -432,21 +432,40 @@ export interface SheetPart {
   split: boolean;
 }
 
+/** How many sheet-sized parts a piece w × h is split into, the way round that needs fewer. */
+function splitCount(w: number, h: number, [SW, SH]: [number, number]): { nx: number; ny: number; swap: boolean } {
+  const n = (size: number, sheet: number) => Math.ceil(size / sheet - 1e-6);
+  const swap = n(w, SW) * n(h, SH) > n(h, SW) * n(w, SH);
+  return swap ? { nx: n(h, SW), ny: n(w, SH), swap } : { nx: n(w, SW), ny: n(h, SH), swap };
+}
+
+/** Most parts laid out at once (some 4000 m² of sheet metal): each is tried against every sheet begun. */
+export const MAX_SHEET_PARTS = 2000;
+
+/** How many parts the panels' sheets are cut into, all materials together. */
+export function sheetPartCount(panels: PanelDraft[]): number {
+  return panels.reduce((s, p) => {
+    const { sheet } = panelMaterial(p.material);
+    if (!sheet) return s + 1;
+    const { w, h } = panelSize(p);
+    const { nx, ny } = splitCount(w, h, sheet);
+    return s + nx * ny;
+  }, 0);
+}
+
 /**
  * How pieces w × h are laid on sheets of size `sheet` (long side first): big pieces are split into
  * sheet-sized parts, then the parts are packed in rows across the sheet's long side, tallest first,
- * each lying the way it fits flatter. One list of parts per sheet.
+ * each lying the way it fits flatter. One list of parts per sheet. Pieces past MAX_SHEET_PARTS are
+ * left out; a project with that many cannot be saved.
  */
 export function nestSheets(pieces: [number, number][], sheet: [number, number]): SheetPart[][] {
   const [SW, SH] = sheet;
   const parts: { w: number; h: number; piece: number; split: boolean; swap: boolean }[] = [];
   pieces.forEach(([w0, h0], piece) => {
-    // The way round that needs fewer parts.
-    const count = (w: number, h: number) => Math.ceil(w / SW - 1e-6) * Math.ceil(h / SH - 1e-6);
-    const swap = count(w0, h0) > count(h0, w0);
+    const { nx, ny, swap } = splitCount(w0, h0, sheet);
+    if (!(parts.length + nx * ny <= MAX_SHEET_PARTS)) return;
     const [w, h] = swap ? [h0, w0] : [w0, h0];
-    const nx = Math.ceil(w / SW - 1e-6);
-    const ny = Math.ceil(h / SH - 1e-6);
     for (let x = 0; x < nx; x++) {
       for (let y = 0; y < ny; y++) parts.push({ w: Math.min(SW, w - x * SW), h: Math.min(SH, h - y * SH), piece, split: nx * ny > 1, swap });
     }
@@ -523,8 +542,8 @@ export function panelPurchases(panels: PanelDraft[]): { catalogCode: string; qua
         mat.sheet,
       );
       const last = sheets[sheets.length - 1];
-      const used = last.reduce((s, q) => s + q.w * q.h, 0);
-      if (used < (mat.sheet[0] * mat.sheet[1]) / 2) {
+      const used = last?.reduce((s, q) => s + q.w * q.h, 0) ?? 0;
+      if (last && used < (mat.sheet[0] * mat.sheet[1]) / 2) {
         quantity = sheets.length - 1;
         pieceM2 += used / 1e6;
       } else quantity = sheets.length;

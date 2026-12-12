@@ -69,6 +69,13 @@ export const verification = pgTable(
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
 );
 
+/** Attempts counted per key (an email, an address) until `resetAt`: sign-in and registration limits. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: stamp("reset_at").notNull(),
+});
+
 /** Owner of a row; null marks the shared defaults (price list, settings) and the template projects. */
 const ownerId = () => text("user_id").references(() => user.id, { onDelete: "cascade" });
 

@@ -59,11 +59,34 @@ export function withDefaults(gen: Generator, params: Params): Params {
   return { ...defaultsOf(gen.fields), ...params };
 }
 
+/**
+ * More pieces than any real project has. Joints are worked out pair by pair, so a project many times
+ * this size would keep the server busy for minutes.
+ */
+export const MAX_PIECES = 3000;
+
+/**
+ * Refuses dimensions outside what their field allows. The form never sends them, but a forged
+ * request could, and a spacing of 0 would go on adding pieces until the memory ran out.
+ */
+function checkNumbers(gen: Generator, params: Params) {
+  for (const f of gen.fields) {
+    if (f.type !== "number") continue;
+    const v = Number(params[f.key]);
+    if (!(v >= f.min && v <= f.max)) throw new Error(`${f.label}: dozvoljeno ${f.min} – ${f.max} ${f.unit}.`);
+  }
+}
+
 export function runGenerator(key: string, params: Params, profiles: ProfileLite[]): GeneratorResult {
   const gen = getGenerator(key);
   if (!gen) throw new Error(`Nepoznat generator: ${key}`);
   const ctx = makeContext(profiles);
-  const out = gen.generate(withDefaults(gen, params), ctx);
+  const all = withDefaults(gen, params);
+  checkNumbers(gen, all);
+  const out = gen.generate(all, ctx);
+  if (out.members.length > MAX_PIECES) {
+    throw new Error(`Projekat bi imao ${out.members.length} delova, a najviše može ${MAX_PIECES}. Povećaj razmake ili podeli projekat na više manjih.`);
+  }
   return { ...out, members: withAssemblies(key, settleJoints(out.members, ctx)) };
 }
 

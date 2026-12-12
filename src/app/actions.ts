@@ -9,11 +9,18 @@ import { loadCatalog, writeProjectContents } from "@/db/queries";
 import { parts, projects, settings } from "@/db/schema";
 import { CUSTOM, getGenerator } from "@/lib/generators";
 import { materialize } from "@/lib/materialize";
+import { MAX_SHEET_PARTS, sheetPartCount } from "@/lib/panels";
 import { requireUserId } from "@/lib/session";
 import type { PartRow } from "@/lib/parts";
 import type { ItemDraft, MemberDraft } from "@/lib/types";
 
-const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+/** Coordinates within 1 km of the origin. */
+const coord = z.number().min(-1_000_000).max(1_000_000);
+const vec3 = z.tuple([coord, coord, coord]);
+
+/** Longest side of a plate, mm. */
+const MAX_PLATE = 30_000;
+const edge = vec3.refine((v) => Math.hypot(...v) <= MAX_PLATE, `Stranica ploče može imati najviše ${MAX_PLATE / 1000} m.`);
 
 const holeSchema = z.object({
   at: z.number().min(0).max(30000),
@@ -55,8 +62,8 @@ const panelSchema = z.object({
   label: z.string().max(120),
   material: z.string().min(1).max(60),
   origin: vec3,
-  u: vec3,
-  v: vec3,
+  u: edge,
+  v: edge,
   side: z.union([z.literal(1), z.literal(0), z.literal(-1)]),
   place: z.enum(["over+", "over-", "inside0", "inside+", "inside-"]).optional(),
   inset: z.number().min(-500).max(500).optional(),
@@ -72,6 +79,13 @@ const panelSchema = z.object({
     })
     .optional(),
 });
+
+/** Plates are laid out on sheets every time a project opens, so the work that takes is limited when saving. */
+const panelList = (max: number) =>
+  z
+    .array(panelSchema)
+    .max(max)
+    .refine((list) => sheetPartCount(list) <= MAX_SHEET_PARTS, `Ploče su prevelike: isecale bi se iz više od ${MAX_SHEET_PARTS} tabli.`);
 
 const itemSchema = z.object({
   catalogCode: z.string().nullable(),
@@ -91,7 +105,7 @@ const saveSchema = z.object({
   generator: z.string(),
   params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])),
   members: z.array(memberSchema).max(2000),
-  panels: z.array(panelSchema).max(500),
+  panels: panelList(500),
   manualItems: z.array(itemSchema).max(500),
   laborHours: z.number().min(0),
   laborRate: z.number().min(0).nullable(),
@@ -243,7 +257,7 @@ export async function saveBusinessInfo(input: z.infer<typeof businessSchema>): P
 // ---- "Moji delovi": saved parts ----
 
 const partName = z.string().trim().min(1, "Upiši naziv dela.").max(120, "Naziv je predugačak.");
-const partSchema = z.object({ name: partName, members: z.array(memberSchema).min(1).max(500), panels: z.array(panelSchema).max(200).optional() });
+const partSchema = z.object({ name: partName, members: z.array(memberSchema).min(1).max(500), panels: panelList(200).optional() });
 
 /** The user's saved parts, the last changed first. */
 export async function listParts(): Promise<PartRow[]> {
