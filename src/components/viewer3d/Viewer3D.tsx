@@ -501,18 +501,9 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
               "separator",
               { label: "Kopiraj", shortcut: "Ctrl+C", onClick: () => setClipboard([], [p]) },
               { label: "Dupliraj", shortcut: "Ctrl+D", title: "Ista ploča pored ove", onClick: () => duplicatePlate(plate) },
+              { label: "Iseci", shortcut: editing ? "Ctrl+X" : undefined, onClick: () => cutPlate(plate) },
               "separator",
-              {
-                label: "Ukloni ploču",
-                danger: true,
-                onClick: () => {
-                  edit.applyDrawing(
-                    members,
-                    panels.filter((_, k) => k !== plate),
-                  );
-                  setSelPlate(null);
-                },
-              },
+              { label: "Ukloni ploču", shortcut: editing ? "Del" : undefined, danger: true, onClick: () => removePlate(plate) },
             ] satisfies MenuItem[])
           : []),
       ];
@@ -611,7 +602,12 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       },
       { label: n > 1 ? `Približi izabrane (${n})` : "Približi ovaj deo", onClick: () => zoomTo(sel) },
       { label: "Kopiraj", shortcut: "Ctrl+C", title: "Sa pločama koje leže na izabranim delovima; nalepi se ovde ili na crtežu", onClick: () => copyPieces(sel) },
-      ...(edit ? ([{ label: "Dupliraj", shortcut: "Ctrl+D", title: "Kopija pored, sa pločama na njima", onClick: () => duplicatePieces(sel) }] satisfies MenuItem[]) : []),
+      ...(edit
+        ? ([
+            { label: "Dupliraj", shortcut: "Ctrl+D", title: "Kopija pored, sa pločama na njima", onClick: () => duplicatePieces(sel) },
+            { label: "Iseci", shortcut: editing ? "Ctrl+X" : undefined, title: "Sa pločama koje leže na izabranim delovima", onClick: () => cutPieces(sel) },
+          ] satisfies MenuItem[])
+        : []),
       {
         label: n > 1 ? `Sačuvaj kao moj deo (${n})…` : "Sačuvaj kao moj deo…",
         title: "Izabrani delovi postaju tvoj deo, koji ubacuješ u bilo koji projekat (i u ogledalu)",
@@ -672,6 +668,38 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       indices.map((i) => members[i]),
       platesWith(members, panels, indices).map((k) => panels[k]),
     );
+  }
+
+  /** Copies the pieces and takes them out; the plates that went to the clipboard leave with them. */
+  function cutPieces(indices: number[]) {
+    if (!edit || !indices.length) return;
+    copyPieces(indices);
+    const drop = new Set(indices);
+    const gone = new Set(platesWith(members, panels, indices));
+    const left = members.filter((_, i) => !drop.has(i));
+    if (gone.size) {
+      edit.applyDrawing(
+        left,
+        panels.filter((_, k) => !gone.has(k)),
+      );
+    } else edit.apply(left);
+    setSelPlate(null);
+    onSelect([]);
+  }
+
+  function removePlate(k: number) {
+    if (!edit || !panels[k]) return;
+    edit.applyDrawing(
+      members,
+      panels.filter((_, j) => j !== k),
+    );
+    setSelPlate(null);
+  }
+
+  function cutPlate(k: number) {
+    if (!edit || !panels[k]) return;
+    setClipboard([], [panels[k]]);
+    removePlate(k);
   }
 
   /** A copy of the pieces (and their plates) right beside them, to the right. */
@@ -961,6 +989,12 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           } else if (mod && e.key.toLowerCase() === "c" && selPlate !== null && panels[selPlate]) {
             e.preventDefault();
             setClipboard([], [panels[selPlate]]);
+          } else if (edit?.editing && mod && e.key.toLowerCase() === "x" && selected.length) {
+            e.preventDefault();
+            cutPieces(selected);
+          } else if (edit?.editing && mod && e.key.toLowerCase() === "x" && selPlate !== null && panels[selPlate]) {
+            e.preventDefault();
+            cutPlate(selPlate);
           } else if (edit?.editing && mod && e.key.toLowerCase() === "d" && !selected.length && selPlate !== null && panels[selPlate]) {
             e.preventDefault();
             duplicatePlate(selPlate);
@@ -972,12 +1006,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             duplicatePieces(selected);
           } else if (edit?.editing && (e.key === "Delete" || e.key === "Backspace") && !selected.length && selPlate !== null && panels[selPlate]) {
             e.preventDefault();
-            const k = selPlate;
-            edit.applyDrawing(
-              members,
-              panels.filter((_, j) => j !== k),
-            );
-            setSelPlate(null);
+            removePlate(selPlate);
           } else if (edit?.editing && onOpenAssembly && mod && (e.key.toLowerCase() === "j" || e.key.toLowerCase() === "g")) {
             // Ctrl+J joins the selection into an assembly, Ctrl+Shift+J splits it.
             e.preventDefault();
