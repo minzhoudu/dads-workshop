@@ -1,4 +1,4 @@
-import { endOnPlate, panelCentre } from "./panels";
+import { endOnPlate, panelArea, panelCentre, panelKey } from "./panels";
 import type { MemberDraft, PanelDraft, Vec3 } from "./types";
 
 /**
@@ -165,13 +165,13 @@ export interface AssemblyRow {
   /** Its pieces by position number, with how many of each in one assembly. */
   parts: { no: number; quantity: number }[];
   plates: number;
-  /** Steel weight of one assembly, kg (bars only). */
+  /** Weight of one assembly, kg: its bars and plates. */
   weightKg: number;
 }
 
 /**
  * The assemblies of the drawing for the cut list: two assemblies are the same when they are made of
- * the same positions in the same numbers (and the same number of plates).
+ * the same positions in the same numbers, with the same plates.
  */
 export function assemblyRows(
   members: MemberDraft[],
@@ -187,15 +187,16 @@ export function assemblyRows(
       if (no) count.set(no, (count.get(no) ?? 0) + 1);
     }
     const parts = [...count].sort((a, b) => a[0] - b[0]).map(([no, quantity]) => ({ no, quantity }));
-    const plates = panels.filter((p) => p.assembly === name).length;
+    const own = panels.filter((p) => p.assembly === name);
+    const plates = own.length;
     if (!parts.length && !plates) continue;
-    const key = `${parts.map((p) => `${p.no}x${p.quantity}`).join(",")}|${plates}`;
+    const key = `${parts.map((p) => `${p.no}x${p.quantity}`).join(",")}|${own.map(panelKey).sort().join(";")}`;
     const row = rows.get(key);
     if (row) {
       row.quantity++;
       row.names.push(name);
     } else {
-      rows.set(key, { names: [name], quantity: 1, parts, plates, weightKg: parts.reduce((s, p) => s + weightOf(p.no) * p.quantity, 0) });
+      rows.set(key, { names: [name], quantity: 1, parts, plates, weightKg: parts.reduce((s, p) => s + weightOf(p.no) * p.quantity, 0) + own.reduce((s, p) => s + panelArea(p).kg, 0) });
     }
   }
   return [...rows.values()];

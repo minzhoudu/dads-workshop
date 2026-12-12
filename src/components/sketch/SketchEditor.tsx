@@ -2648,6 +2648,7 @@ export function SketchEditor(props: SketchEditorProps) {
         <AssemblyDialog
           title="Spoji u sklop"
           count={joinFor.length}
+          plates={new Set([...plateIdxFor(joinFor), ...extraPlates]).size}
           initial={suggestAssemblyName(members, panels, joinFor)}
           taken={assemblyNames(
             members.filter((_, i) => !joinFor.includes(i)),

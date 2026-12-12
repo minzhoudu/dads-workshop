@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { platesWord } from "@/lib/parts";
 
 /**
  * Asks for an assembly's name: joining the selection into one ("Spoji u sklop"), or renaming one.
@@ -9,6 +10,7 @@ import { useId, useState } from "react";
 export function AssemblyDialog({
   title,
   count,
+  plates = 0,
   initial,
   taken,
   onClose,
@@ -17,6 +19,8 @@ export function AssemblyDialog({
   title: string;
   /** How many pieces go in; shown in the label. */
   count: number;
+  /** How many plates go in with them. */
+  plates?: number;
   initial: string;
   /** Names of the other assemblies on the drawing. */
   taken: string[];
@@ -45,7 +49,8 @@ export function AssemblyDialog({
       <div role="dialog" aria-modal="true" aria-label={title} className="card w-full max-w-md shadow-2xl">
         <h2 className="card-title">{title}</h2>
         <label className="label" htmlFor={id}>
-          Naziv sklopa ({count} {count === 1 ? "deo" : count % 10 >= 2 && count % 10 <= 4 && (count < 12 || count > 14) ? "dela" : "delova"})
+          Naziv sklopa ({count} {count === 1 ? "deo" : count % 10 >= 2 && count % 10 <= 4 && (count < 12 || count > 14) ? "dela" : "delova"}
+          {plates > 0 && ` i ${platesWord(plates)}`})
         </label>
         <input id={id} className="input" value={name} autoFocus maxLength={120} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setName(e.target.value)} />
         <p className={`mt-2 text-xs ${clash ? "text-red-300" : "text-steel-400"}`}>

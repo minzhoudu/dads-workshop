@@ -1173,7 +1173,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                     />
                   </mesh>
                   <lineSegments geometry={pl.edges} raycast={() => null}>
-                    <lineBasicMaterial color={PANEL_COLORS[pl.kind].stroke} />
+                    <lineBasicMaterial key={still ? "faded" : "solid"} color={PANEL_COLORS[pl.kind].stroke} transparent={still} opacity={still ? 0.18 : 1} />
                   </lineSegments>
                 </group>
               );
@@ -1275,18 +1275,23 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           <AssemblyDialog
             title="Spoji u sklop"
             count={joinFor.length}
+            plates={new Set([...platesWith(members, panels, joinFor), ...extraPlates]).size}
             initial={suggestAssemblyName(members, panels, joinFor)}
             taken={assemblyNames(
               members.filter((_, i) => !joinFor.includes(i)),
               panels,
             )}
-            onClose={() => setJoinFor(null)}
+            onClose={() => {
+              setJoinFor(null);
+              box.current?.focus({ preventScroll: true });
+            }}
             onSubmit={(name) => {
               const r = joinAssembly(members, panels, joinFor, [...platesWith(members, panels, joinFor), ...extraPlates], name);
               edit.applyDrawing(r.members, r.panels);
               onSelect(joinFor);
               setJoinFor(null);
               setExtra({ base: [], plates: [] });
+              box.current?.focus({ preventScroll: true });
             }}
           />
         )}
@@ -1296,11 +1301,15 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             count={assemblyIndices(members, renameFor).length}
             initial={renameFor}
             taken={assemblyNames(members, panels).filter((n) => n !== renameFor)}
-            onClose={() => setRenameFor(null)}
+            onClose={() => {
+              setRenameFor(null);
+              box.current?.focus({ preventScroll: true });
+            }}
             onSubmit={(name) => {
               const r = renameAssembly(members, panels, renameFor, name);
               edit.applyDrawing(r.members, r.panels);
               setRenameFor(null);
+              box.current?.focus({ preventScroll: true });
             }}
           />
         )}

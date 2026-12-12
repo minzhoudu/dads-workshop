@@ -17,22 +17,35 @@ export interface PartRow {
 const PLATE_REACH = 60;
 
 /**
- * The plates that go with pieces `indices`: those whose middle lies within the box of the pieces'
- * ends (give or take a little), like a sheet over a frame, and those an end of one of them lies on,
- * like an anchor plate under a post.
+ * The plates that go with pieces `indices`. A plate of an assembly goes with that assembly taken
+ * whole, wherever it lies, or with the chosen pieces of that assembly it lies on; never with pieces
+ * of another one it happens to overlap. A loose plate goes with any pieces it lies on.
  */
 export function platesWith(members: MemberDraft[], panels: PanelDraft[], indices: number[]): number[] {
   const list = indices.filter((i) => i < members.length).map((i) => members[i]);
   if (!list.length || !panels.length) return [];
-  // The plates of an assembly taken whole go with it wherever they lie.
   const whole = new Set(wholeAssemblies(members, indices));
-  const lo = [0, 1, 2].map((k) => Math.min(...list.flatMap((m) => [m.a[k], m.b[k]])) - PLATE_REACH);
-  const hi = [0, 1, 2].map((k) => Math.max(...list.flatMap((m) => [m.a[k], m.b[k]])) + PLATE_REACH);
+  const named = new Set(assemblyNames(members));
   return panels.flatMap((p, k) => {
-    const c = panelCentre(p);
-    const inside = [0, 1, 2].every((i) => c[i] >= lo[i] && c[i] <= hi[i]);
-    return inside || (p.assembly && whole.has(p.assembly)) || list.some((m) => endOnPlate(p, m.a) || endOnPlate(p, m.b)) ? [k] : [];
+    // A name no piece carries any more ties the plate to nothing.
+    const own = p.assembly && named.has(p.assembly) ? p.assembly : null;
+    if (own && whole.has(own)) return [k];
+    return liesOn(p, own ? list.filter((m) => m.assembly === own) : list) ? [k] : [];
   });
+}
+
+/**
+ * Whether plate `p` lies on the pieces: its middle is within the box of their ends (give or take a
+ * little), like a sheet over a frame, or an end of one of them is on it, like an anchor plate under a post.
+ */
+function liesOn(p: PanelDraft, pieces: MemberDraft[]): boolean {
+  if (!pieces.length) return false;
+  const c = panelCentre(p);
+  const inside = [0, 1, 2].every((k) => {
+    const xs = pieces.flatMap((m) => [m.a[k], m.b[k]]);
+    return c[k] >= Math.min(...xs) - PLATE_REACH && c[k] <= Math.max(...xs) + PLATE_REACH;
+  });
+  return inside || pieces.some((m) => endOnPlate(p, m.a) || endOnPlate(p, m.b));
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10 || 0;

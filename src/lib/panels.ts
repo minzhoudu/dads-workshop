@@ -573,13 +573,19 @@ export interface PanelRow {
   indices: number[];
 }
 
+/** The same for plates cut alike: material, size (the larger side first) and shape with its holes. */
+export function panelKey(p: PanelDraft): string {
+  const s = panelSize(p);
+  return `${p.material}|${Math.round(Math.max(s.w, s.h))}|${Math.round(Math.min(s.w, s.h))}|${p.cut ? JSON.stringify(p.cut) : ""}`;
+}
+
 /** Panels grouped into cut sizes (the larger side first), for the cut list and the shop sheet. */
 export function panelRows(panels: PanelDraft[]): PanelRow[] {
   const rows = new Map<string, PanelRow>();
   panels.forEach((p, i) => {
     const s = panelSize(p);
     const [w, h] = [Math.round(Math.max(s.w, s.h)), Math.round(Math.min(s.w, s.h))];
-    const key = `${p.material}|${w}|${h}|${p.cut ? JSON.stringify(p.cut) : ""}`;
+    const key = panelKey(p);
     const mat = panelMaterial(p.material);
     const note = p.cut ? [p.cut.shape === "circle" ? "krug" : "sečeno", holesSummary(p.cut.holes)].filter(Boolean).join(", ") : "";
     const row = rows.get(key) ?? { material: p.material, label: mat.label, names: [], w, h, note, count: 0, areaM2: 0, kg: 0, indices: [] };
