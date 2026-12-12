@@ -8,9 +8,10 @@ import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
 import { parts, projects, settings } from "@/db/schema";
 import { CUSTOM, getGenerator } from "@/lib/generators";
+import { logEvent } from "@/lib/events";
 import { materialize } from "@/lib/materialize";
 import { MAX_SHEET_PARTS, sheetPartCount } from "@/lib/panels";
-import { requireUserId } from "@/lib/session";
+import { getCurrentUser, requireUserId } from "@/lib/session";
 import type { PartRow } from "@/lib/parts";
 import type { ItemDraft, MemberDraft } from "@/lib/types";
 
@@ -123,7 +124,7 @@ export type SavePayload = z.infer<typeof saveSchema>;
  * on request, so other pages still show the saved data.
  */
 export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }): Promise<{ id: number } | { error: string }> {
-  const userId = await requireUserId();
+  const { id: userId, email } = await getCurrentUser();
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return { error: "Neispravni podaci: " + parsed.error.issues[0]?.message };
   const data = parsed.data;
@@ -198,6 +199,7 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
     return projectId;
   });
 
+  if (createCopy) await logEvent("project_created", { userId, who: email });
   if (opts?.quiet && !createCopy) return { id };
   revalidatePath("/");
   revalidatePath(`/projekti/${id}`);
@@ -213,15 +215,19 @@ export async function revalidateProject(id: number) {
 }
 
 export async function deleteProject(id: number) {
-  const userId = await requireUserId();
+  const { id: userId, email } = await getCurrentUser();
   // Templates have no owner, so the owner check also keeps them from being deleted.
-  await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, userId)));
+  const gone = await db
+    .delete(projects)
+    .where(and(eq(projects.id, id), eq(projects.userId, userId)))
+    .returning({ id: projects.id });
+  if (gone.length) await logEvent("project_deleted", { userId, who: email });
   revalidatePath("/");
   redirect("/");
 }
 
 export async function createCustomProject() {
-  const userId = await requireUserId();
+  const { id: userId, email } = await getCurrentUser();
   const [row] = await db
     .insert(projects)
     .values({
@@ -236,6 +242,7 @@ export async function createCustomProject() {
     })
     .returning({ id: projects.id });
 
+  await logEvent("project_created", { userId, who: email });
   revalidatePath("/");
   redirect(`/projekti/${row.id}`);
 }

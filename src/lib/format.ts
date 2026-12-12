@@ -18,6 +18,18 @@ export function date(value: Date | string): string {
   return new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "numeric", year: "numeric", timeZone: "Europe/Belgrade" }).format(new Date(value));
 }
 
+/** Date and time of day, e.g. "13. 12. 2026. 14:05"; same fixed time zone. */
+export function dateTime(value: Date | string): string {
+  return new Intl.DateTimeFormat(LOCALE, {
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Belgrade",
+  }).format(new Date(value));
+}
+
 export function money(value: number, currency = "RSD"): string {
   return `${new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 }).format(value)} ${currency === "RSD" ? "din" : currency}`;
 }

@@ -2,9 +2,12 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { provisionUser } from "@/db/provision";
 import { account, session, user, verification } from "@/db/schema";
+import { isAdminEmail } from "@/lib/admin";
+import { logEvent } from "@/lib/events";
 import { clearAttempts, countAttempt } from "@/lib/rateLimit";
 
 export const MIN_PASSWORD_LENGTH = 8;
@@ -42,7 +45,9 @@ async function limitAttempts(path: string, body: unknown, headers?: Headers) {
         ? [[`signup:address:${address}`, 5, 60 * MINUTE]]
         : [];
   for (const [key, max, seconds] of limits) {
-    const { allowed } = await countAttempt(key, max, seconds);
+    const { allowed, count } = await countAttempt(key, max, seconds);
+    // Noted once per limit reached, not for every attempt after it.
+    if (count === max + 1) await logEvent("limited", { who: email || address, detail: path === "/sign-in/email" ? "prijava" : "registracija" });
     if (!allowed) throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many attempts" });
   }
 }
@@ -53,17 +58,45 @@ export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL,
   trustedOrigins: vercelOrigins,
   database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification } }),
-  emailAndPassword: { enabled: true, minPasswordLength: MIN_PASSWORD_LENGTH, autoSignIn: true },
+  user: { additionalFields: { status: { type: "string", required: false, defaultValue: "pending", input: false } } },
+  // Registering does not sign in: the account first waits for approval.
+  emailAndPassword: { enabled: true, minPasswordLength: MIN_PASSWORD_LENGTH, autoSignIn: false },
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
   databaseHooks: {
-    // Runs once the new user is committed: their own price list and settings.
-    user: { create: { after: async (u) => provisionUser(u.id) } },
+    user: {
+      create: {
+        // Only the administrator, registering in an empty app, needs nobody's approval. With other
+        // accounts there already, an unproven claim to the administrator's email waits like any other.
+        before: async (u) => {
+          const [other] = await db.select({ id: user.id }).from(user).limit(1);
+          return { data: { ...u, status: !other && isAdminEmail(u.email) ? "approved" : "pending" } };
+        },
+        // Runs once the new user is committed.
+        after: async (u) => {
+          await logEvent("registered", { userId: u.id, who: u.email });
+          if (u.status === "approved") await provisionUser(u.id);
+        },
+      },
+    },
+    session: {
+      create: {
+        // Every way in makes a session, so this one check keeps unapproved accounts out.
+        before: async (s) => {
+          const [u] = await db.select({ status: user.status }).from(user).where(eq(user.id, s.userId));
+          if (u?.status === "approved") return;
+          throw new APIError("FORBIDDEN", u?.status === "blocked" ? { code: "ACCOUNT_BLOCKED", message: "Account blocked" } : { code: "ACCOUNT_PENDING", message: "Account waiting for approval" });
+        },
+      },
+    },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => limitAttempts(ctx.path, ctx.body, ctx.headers)),
     after: createAuthMiddleware(async (ctx) => {
       // The right password was typed: earlier slips no longer count.
-      if (ctx.path === "/sign-in/email" && ctx.context.newSession) await clearAttempts(pairKey(emailOf(ctx.body), addressOf(ctx.headers)));
+      const signedIn = ctx.path === "/sign-in/email" ? ctx.context.newSession : null;
+      if (!signedIn) return;
+      await clearAttempts(pairKey(emailOf(ctx.body), addressOf(ctx.headers)));
+      await logEvent("signed_in", { userId: signedIn.user.id, who: signedIn.user.email });
     }),
   },
   // Must stay last: it lets server actions set the session cookie.

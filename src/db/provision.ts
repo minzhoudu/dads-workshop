@@ -1,4 +1,4 @@
-import { isNull } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { db } from "./index";
 import { settingsSeed } from "./seed-data";
 import { catalogItems, profiles, settings, user } from "./schema";
@@ -11,13 +11,13 @@ function ownedCopy<T extends { id: number; userId: string | null }>(row: T, user
 }
 
 /**
- * Gives every existing user the shared profiles and catalog entries they do not have yet, so
+ * Gives every approved user the shared profiles and catalog entries they do not have yet, so
  * a profile or catalog item added in a later release (e.g. hardware a new template needs) reaches
  * accounts made before it. Rows a user already has, with their own prices, are left alone.
  */
 export async function shareNewDefaults() {
   const [users, baseProfiles, baseCatalog] = await Promise.all([
-    db.select({ id: user.id }).from(user),
+    db.select({ id: user.id }).from(user).where(eq(user.status, "approved")),
     db.select().from(profiles).where(isNull(profiles.userId)),
     db.select().from(catalogItems).where(isNull(catalogItems.userId)),
   ]);
@@ -32,7 +32,7 @@ export async function shareNewDefaults() {
 }
 
 /**
- * Gives a user their own copy of the shared price list and settings, the rows whose `user_id` is
+ * Runs when an account is approved. Gives a user their own copy of the shared price list and settings, the rows whose `user_id` is
  * null. Running it again adds only what is missing, so it also repairs a half-provisioned user.
  */
 export async function provisionUser(userId: string) {

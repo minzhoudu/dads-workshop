@@ -31,7 +31,7 @@ export async function loadCatalog(
     db.select().from(settings).where(ownedBy(settings.userId, owner)),
   ]);
   const s = settingsRows[0];
-  // Provisioning runs right after sign-up; should it ever have failed, it is finished here.
+  // Provisioning runs when the account is approved; should it ever have failed, it is finished here.
   if (!s && owner && retry) {
     await provisionUser(owner);
     return loadCatalog(owner, false);
