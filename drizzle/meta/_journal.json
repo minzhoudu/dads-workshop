@@ -99,6 +99,27 @@
       "when": 1796938078156,
       "tag": "0013_part_panels",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797020381419,
+      "tag": "0014_member_assembly",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797119141834,
+      "tag": "0015_rate_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797119218568,
+      "tag": "0016_account_approval",
+      "breakpoints": true
     }
   ]
 }

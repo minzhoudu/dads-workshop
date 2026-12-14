@@ -5,9 +5,12 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth, MIN_PASSWORD_LENGTH } from "@/lib/auth";
+import { safeNext } from "@/lib/nextPath";
 
 export interface AuthState {
   error?: string;
+  /** The registration went through and now waits for the administrator. */
+  sent?: boolean;
   /** What was typed, so a failed attempt does not empty the form. */
   name?: string;
   email?: string;
@@ -18,23 +21,20 @@ const MESSAGES: Record<string, string> = {
   USER_ALREADY_EXISTS: "Nalog sa ovim emailom već postoji. Prijavite se.",
   USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: "Nalog sa ovim emailom već postoji. Prijavite se.",
   INVALID_EMAIL: "Email nije ispravan.",
+  ACCOUNT_PENDING: "Nalog još čeka odobrenje administratora. Probajte kasnije.",
+  ACCOUNT_BLOCKED: "Ovaj nalog je blokiran. Obratite se administratoru.",
   PASSWORD_TOO_SHORT: `Lozinka mora imati bar ${MIN_PASSWORD_LENGTH} znakova.`,
   PASSWORD_TOO_LONG: "Lozinka je predugačka.",
 };
 
 function message(e: unknown): string {
   if (isAPIError(e)) {
-    if (e.statusCode === 429) return "Previše pokušaja. Sačekajte malo pa probajte ponovo.";
+    if (e.statusCode === 429) return "Previše pokušaja. Sačekajte malo, pa probajte ponovo.";
     const code = (e.body as { code?: string } | undefined)?.code;
     if (code && MESSAGES[code]) return MESSAGES[code];
   }
   console.error(e);
   return "Nešto nije u redu. Probajte ponovo.";
-}
-
-/** Only paths inside the app, so a crafted link cannot send the user elsewhere after sign-in. */
-function safeNext(v: FormDataEntryValue | null): string {
-  return typeof v === "string" && v.startsWith("/") && !v.startsWith("//") ? v : "/";
 }
 
 const signInSchema = z.object({
@@ -73,7 +73,8 @@ export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
   } catch (e) {
     return { error: message(e), name, email };
   }
-  redirect("/");
+  // The same answer for an email that already has an account, so the form does not reveal who has one.
+  return { sent: true };
 }
 
 export async function signOut() {

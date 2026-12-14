@@ -37,4 +37,6 @@ estimates meant to be adjusted.
 
 ## Before hosting
 
-There is no authentication yet. Server Actions are public endpoints, so add auth before deploying.
+Set `ADMIN_EMAIL` to the email of the administrator's account. New accounts cannot sign in until the
+administrator approves them on `/admin`, which nobody else can open. In an empty database the administrator's
+account needs no approval; once there are other accounts it waits like the rest, so register it first.

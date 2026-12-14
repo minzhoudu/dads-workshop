@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { assemblyRows } from "@/lib/assembly";
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { date, money, number, plural } from "@/lib/format";
@@ -184,6 +185,8 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
         Dužina je mera na dužoj (spoljnoj) ivici. Rez: ugao testere od pravog reza na svakom kraju; „unutra“ je dužina na unutrašnjoj ivici
         dela sečenog u gerung ili koso.
       </p>
+
+      <SheetAssemblies data={data} />
 
       {data.panels.length > 0 && (
         <>
@@ -505,5 +508,47 @@ export function QuoteSheet({ data, options, image }: { data: SheetData; options:
         <div className="border-t border-gray-500 pt-1">Kupac</div>
       </footer>
     </article>
+  );
+}
+
+/** The assemblies to weld, each with what one of them is made of, for the shop sheet. */
+function SheetAssemblies({ data }: { data: SheetData }) {
+  const byNo = new Map(data.positions.map((p) => [p.no, p]));
+  const rows = assemblyRows(data.members, data.panels, data.memberPos, (no) => {
+    const p = byNo.get(no);
+    return p ? p.weightKg / p.quantity : 0;
+  });
+  if (!rows.length) return null;
+  return (
+    <>
+      <SheetTitle>Sklopovi (vare se kao celina)</SheetTitle>
+      <table className="w-full border-collapse">
+        <thead>
+          <tr>
+            <th className={th}>Sklop</th>
+            <th className={`${th} text-right`}>Kom</th>
+            <th className={th}>Jedan sklop: pozicija × komada</th>
+            <th className={`${th} text-right`}>Masa (1 kom)</th>
+            <th className={`${th} w-8 text-center`}>✓</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.names.join("|")} className="break-inside-avoid">
+              <td className={`${td} font-bold`}>{r.names.join(", ")}</td>
+              <td className={`${td} text-right font-bold`}>{r.quantity}</td>
+              <td className={td}>
+                {r.parts.map((p) => `poz. ${p.no} × ${p.quantity}`).join(" · ")}
+                {r.plates > 0 && ` · ploča × ${r.plates}`}
+              </td>
+              <td className={`${td} text-right whitespace-nowrap`}>{number(r.weightKg, 1)} kg</td>
+              <td className={`${td} text-center`}>
+                <span className="inline-block h-3.5 w-3.5 border border-gray-500" />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }

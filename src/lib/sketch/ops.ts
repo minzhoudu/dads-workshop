@@ -2,8 +2,8 @@ import { number } from "@/lib/format";
 import { distance, faceSize } from "@/lib/geometry";
 import { isSlanted, sectionFrame, sectionReach, type MemberCut } from "@/lib/joints";
 import { fittingsOnLength } from "@/lib/fittings";
-import { mirrorMember } from "@/lib/mirror";
-import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { mirrorMember, mirrorPanel } from "@/lib/mirror";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { angleOf, project, roundVec, unproject, worldDelta, type P2, type ViewDef } from "./views";
 
 export type End = "a" | "b";
@@ -120,17 +120,18 @@ export function boundsOf(view: ViewDef, members: MemberDraft[], byCode: Map<stri
   return { minX, minY, maxX, maxY };
 }
 
-/** Mirror copies, placed so that they touch the originals at their outer face. */
+/** Mirror copies of the pieces and the plates on them, placed so that they touch the originals at their outer face. */
 export function mirrorCopies(
   view: ViewDef,
   members: MemberDraft[],
   byCode: Map<string, ProfileLite>,
   axis: "h" | "v",
-): MemberDraft[] {
+  plates: PanelDraft[] = [],
+): { members: MemberDraft[]; panels: PanelDraft[] } {
   const b = boundsOf(view, members, byCode);
   // The view's x is the model's u axis; its y is the v axis, upside down when the view flips it.
-  if (axis === "h") return members.map((m) => mirrorMember(m, view.u, b.maxX));
-  return members.map((m) => mirrorMember(m, view.v, view.flipV ? -b.minY : b.minY));
+  const [along, at] = axis === "h" ? [view.u, b.maxX] : [view.v, view.flipV ? -b.minY : b.minY];
+  return { members: members.map((m) => mirrorMember(m, along, at)), panels: plates.map((p) => mirrorPanel(p, along, at)) };
 }
 
 /**
@@ -229,13 +230,8 @@ export function screenVector(dir: ScreenDir): P2 {
   return dir === "right" ? [1, 0] : dir === "left" ? [-1, 0] : dir === "up" ? [0, -1] : [0, 1];
 }
 
-/** `count` more copies of the pieces, each `spacing` mm further in `dir`. */
-export function arrayCopies(view: ViewDef, members: MemberDraft[], count: number, spacing: number, dir: ScreenDir): MemberDraft[] {
+/** How far each of `count` more copies is moved, every one `spacing` mm further in `dir`. */
+export function arraySteps(view: ViewDef, count: number, spacing: number, dir: ScreenDir): Vec3[] {
   const v = screenVector(dir);
-  const out: MemberDraft[] = [];
-  for (let k = 1; k <= count; k++) {
-    const d = worldDelta(view, [v[0] * spacing * k, v[1] * spacing * k]);
-    for (const m of members) out.push(translate(m, d));
-  }
-  return out;
+  return Array.from({ length: count }, (_, k) => worldDelta(view, [v[0] * spacing * (k + 1), v[1] * spacing * (k + 1)]));
 }

@@ -8,12 +8,20 @@ import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
 import { parts, projects, settings } from "@/db/schema";
 import { CUSTOM, getGenerator } from "@/lib/generators";
+import { logEvent } from "@/lib/events";
 import { materialize } from "@/lib/materialize";
-import { requireUserId } from "@/lib/session";
+import { MAX_SHEET_PARTS, sheetPartCount } from "@/lib/panels";
+import { getCurrentUser, requireUserId } from "@/lib/session";
 import type { PartRow } from "@/lib/parts";
 import type { ItemDraft, MemberDraft } from "@/lib/types";
 
-const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+/** Coordinates within 1 km of the origin. */
+const coord = z.number().min(-1_000_000).max(1_000_000);
+const vec3 = z.tuple([coord, coord, coord]);
+
+/** Longest side of a plate, mm. */
+const MAX_PLATE = 30_000;
+const edge = vec3.refine((v) => Math.hypot(...v) <= MAX_PLATE, `Stranica ploče može imati najviše ${MAX_PLATE / 1000} m.`);
 
 const holeSchema = z.object({
   at: z.number().min(0).max(30000),
@@ -34,6 +42,7 @@ const fittingSchema = z.object({
 
 const memberSchema = z.object({
   group: z.string().max(120),
+  assembly: z.string().max(120).optional(),
   label: z.string().max(120),
   profileCode: z.string().min(1),
   a: vec3,
@@ -50,11 +59,12 @@ const memberSchema = z.object({
 
 const panelSchema = z.object({
   group: z.string().max(120),
+  assembly: z.string().max(120).optional(),
   label: z.string().max(120),
   material: z.string().min(1).max(60),
   origin: vec3,
-  u: vec3,
-  v: vec3,
+  u: edge,
+  v: edge,
   side: z.union([z.literal(1), z.literal(0), z.literal(-1)]),
   place: z.enum(["over+", "over-", "inside0", "inside+", "inside-"]).optional(),
   inset: z.number().min(-500).max(500).optional(),
@@ -70,6 +80,13 @@ const panelSchema = z.object({
     })
     .optional(),
 });
+
+/** Plates are laid out on sheets every time a project opens, so the work that takes is limited when saving. */
+const panelList = (max: number) =>
+  z
+    .array(panelSchema)
+    .max(max)
+    .refine((list) => sheetPartCount(list) <= MAX_SHEET_PARTS, `Ploče su prevelike: isecale bi se iz više od ${MAX_SHEET_PARTS} tabli.`);
 
 const itemSchema = z.object({
   catalogCode: z.string().nullable(),
@@ -89,7 +106,7 @@ const saveSchema = z.object({
   generator: z.string(),
   params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])),
   members: z.array(memberSchema).max(2000),
-  panels: z.array(panelSchema).max(500),
+  panels: panelList(500),
   manualItems: z.array(itemSchema).max(500),
   laborHours: z.number().min(0),
   laborRate: z.number().min(0).nullable(),
@@ -107,7 +124,7 @@ export type SavePayload = z.infer<typeof saveSchema>;
  * on request, so other pages still show the saved data.
  */
 export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }): Promise<{ id: number } | { error: string }> {
-  const userId = await requireUserId();
+  const { id: userId, email } = await getCurrentUser();
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return { error: "Neispravni podaci: " + parsed.error.issues[0]?.message };
   const data = parsed.data;
@@ -182,6 +199,7 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
     return projectId;
   });
 
+  if (createCopy) await logEvent("project_created", { userId, who: email });
   if (opts?.quiet && !createCopy) return { id };
   revalidatePath("/");
   revalidatePath(`/projekti/${id}`);
@@ -197,15 +215,19 @@ export async function revalidateProject(id: number) {
 }
 
 export async function deleteProject(id: number) {
-  const userId = await requireUserId();
+  const { id: userId, email } = await getCurrentUser();
   // Templates have no owner, so the owner check also keeps them from being deleted.
-  await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, userId)));
+  const gone = await db
+    .delete(projects)
+    .where(and(eq(projects.id, id), eq(projects.userId, userId)))
+    .returning({ id: projects.id });
+  if (gone.length) await logEvent("project_deleted", { userId, who: email });
   revalidatePath("/");
   redirect("/");
 }
 
 export async function createCustomProject() {
-  const userId = await requireUserId();
+  const { id: userId, email } = await getCurrentUser();
   const [row] = await db
     .insert(projects)
     .values({
@@ -220,6 +242,7 @@ export async function createCustomProject() {
     })
     .returning({ id: projects.id });
 
+  await logEvent("project_created", { userId, who: email });
   revalidatePath("/");
   redirect(`/projekti/${row.id}`);
 }
@@ -241,7 +264,7 @@ export async function saveBusinessInfo(input: z.infer<typeof businessSchema>): P
 // ---- "Moji delovi": saved parts ----
 
 const partName = z.string().trim().min(1, "Upiši naziv dela.").max(120, "Naziv je predugačak.");
-const partSchema = z.object({ name: partName, members: z.array(memberSchema).min(1).max(500), panels: z.array(panelSchema).max(200).optional() });
+const partSchema = z.object({ name: partName, members: z.array(memberSchema).min(1).max(500), panels: panelList(200).optional() });
 
 /** The user's saved parts, the last changed first. */
 export async function listParts(): Promise<PartRow[]> {

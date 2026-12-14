@@ -11,6 +11,21 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next?: str
   const signup = mode === "signup";
   const [state, action, pending] = useActionState<AuthState, FormData>(signup ? signUp : signIn, {});
 
+  if (state.sent) {
+    return (
+      <div className="card space-y-3" role="status">
+        <h2 className="text-lg font-semibold">Zahtev je poslat</h2>
+        <p className="text-sm text-steel-300">
+          Administrator treba da odobri nalog. Posle toga se prijavljujete emailom i lozinkom koje ste upravo uneli. Ako već imate nalog sa ovim
+          emailom, samo se prijavite.
+        </p>
+        <Link href="/prijava" className="btn btn-ghost w-full">
+          Na prijavu
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <form action={action} className="card space-y-4">
       {next && <input type="hidden" name="next" value={next} />}
@@ -45,8 +60,8 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next?: str
       )}
 
       <button className="btn btn-primary w-full" disabled={pending}>
-        <BusyLabel busy={pending} label={signup ? "Pravim nalog…" : "Prijavljujem…"}>
-          {signup ? "Napravi nalog" : "Prijavi se"}
+        <BusyLabel busy={pending} label={signup ? "Šaljem zahtev…" : "Prijavljujem…"}>
+          {signup ? "Pošalji zahtev za nalog" : "Prijavi se"}
         </BusyLabel>
       </button>
 

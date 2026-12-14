@@ -15,7 +15,7 @@ import { windowGrilleGenerator } from "./window-grille";
 import { wineRackGenerator } from "./wine-rack";
 import { barStoolGenerator, workbenchGenerator } from "./workbench";
 import type { Generator, GeneratorContext, GeneratorResult } from "./types";
-import type { Params, ProfileLite } from "../types";
+import type { MemberDraft, Params, ProfileLite } from "../types";
 
 export const CUSTOM = "custom";
 
@@ -59,12 +59,60 @@ export function withDefaults(gen: Generator, params: Params): Params {
   return { ...defaultsOf(gen.fields), ...params };
 }
 
+/**
+ * More pieces than any real project has. Joints are worked out pair by pair, so a project many times
+ * this size would keep the server busy for minutes.
+ */
+export const MAX_PIECES = 3000;
+
+/**
+ * Refuses dimensions outside what their field allows. The form never sends them, but a forged
+ * request could, and a spacing of 0 would go on adding pieces until the memory ran out.
+ */
+function checkNumbers(gen: Generator, params: Params) {
+  for (const f of gen.fields) {
+    if (f.type !== "number") continue;
+    const v = Number(params[f.key]);
+    if (!(v >= f.min && v <= f.max)) throw new Error(`${f.label}: dozvoljeno ${f.min} – ${f.max} ${f.unit}.`);
+  }
+}
+
 export function runGenerator(key: string, params: Params, profiles: ProfileLite[]): GeneratorResult {
   const gen = getGenerator(key);
   if (!gen) throw new Error(`Nepoznat generator: ${key}`);
   const ctx = makeContext(profiles);
-  const out = gen.generate(withDefaults(gen, params), ctx);
-  return { ...out, members: settleJoints(out.members, ctx) };
+  const all = withDefaults(gen, params);
+  checkNumbers(gen, all);
+  const out = gen.generate(all, ctx);
+  if (out.members.length > MAX_PIECES) {
+    throw new Error(`Projekat bi imao ${out.members.length} delova, a najviše može ${MAX_PIECES}. Povećaj razmake ili podeli projekat na više manjih.`);
+  }
+  return { ...out, members: withAssemblies(key, settleJoints(out.members, ctx)) };
+}
+
+/** The part of a template group before " – ": "Levo krilo – ispuna" → "Levo krilo". */
+const head = (group: string) => group.split(" – ")[0].trim();
+
+/**
+ * Which assembly ("sklop") a template piece is welded into, from its group: a gate leaf, a fence
+ * field, a window grille, a stair tread. Posts and other loose pieces stand alone.
+ */
+const ASSEMBLY_OF: Record<string, (group: string) => string | undefined> = {
+  gate: head,
+  window_grille: head,
+  sliding_gate: (g) => (g === "Stubovi" ? undefined : "Krilo"),
+  gate_set: (g) => (g === "Stubovi" ? undefined : head(g)),
+  fence: (g) => (/^Polje \d+ – /.test(g) ? head(g) : undefined),
+  stairs: (g) => (/^Gazište \d+$/.test(g) ? g : undefined),
+};
+
+function withAssemblies(key: string, members: MemberDraft[]): MemberDraft[] {
+  const of = ASSEMBLY_OF[key];
+  if (!of) return members;
+  return members.map((m) => {
+    const name = of(m.group);
+    return name ? { ...m, assembly: name } : m;
+  });
 }
 
 export { defaultsOf };

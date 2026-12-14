@@ -1,4 +1,7 @@
+import { count, eq } from "drizzle-orm";
 import Link from "next/link";
+import { db } from "@/db";
+import { user as users } from "@/db/schema";
 import { signOut } from "@/app/auth-actions";
 import { getSession } from "@/lib/session";
 import { SubmitButton } from "@/components/ui/Spinner";
@@ -30,6 +33,7 @@ export async function HeaderNav() {
         <Link href="/cenovnik" className="hover:text-spark-400">
           Cenovnik
         </Link>
+        {user.admin && <AdminLink />}
       </nav>
       <form action={signOut} className="ml-auto flex shrink-0 items-center gap-3 text-sm">
         <span className="hidden max-w-48 truncate text-steel-400 md:inline" title={user.email}>
@@ -40,6 +44,21 @@ export async function HeaderNav() {
         </SubmitButton>
       </form>
     </>
+  );
+}
+
+/** The way to the administrator's page, with the number of accounts waiting for approval. */
+async function AdminLink() {
+  const [{ waiting }] = await db.select({ waiting: count() }).from(users).where(eq(users.status, "pending"));
+  return (
+    <Link href="/admin" className="hover:text-spark-400">
+      Admin
+      {waiting > 0 && (
+        <span className="ml-1.5 rounded-full bg-spark-500 px-1.5 py-0.5 text-xs font-semibold text-steel-950" title="Čeka odobrenje">
+          {waiting}
+        </span>
+      )}
+    </Link>
   );
 }
 

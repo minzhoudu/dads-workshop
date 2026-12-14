@@ -1,12 +1,14 @@
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
+import { isAdminEmail } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 
-/** The signed-in user, or null. Read once per request however many components ask. */
+/** The signed-in user, or null; an account no longer approved counts as signed out. Read once per request however many components ask. */
 export const getSession = cache(async () => {
   const s = await auth.api.getSession({ headers: await headers() });
-  return s ? { id: s.user.id, name: s.user.name, email: s.user.email } : null;
+  if (!s || s.user.status !== "approved") return null;
+  return { id: s.user.id, name: s.user.name, email: s.user.email, admin: isAdminEmail(s.user.email) };
 });
 
 export type SessionUser = NonNullable<Awaited<ReturnType<typeof getSession>>>;
@@ -24,4 +26,11 @@ export async function getCurrentUser(): Promise<SessionUser> {
  */
 export async function requireUserId(): Promise<string> {
   return (await getCurrentUser()).id;
+}
+
+/** For the administrator's page and its actions; to everyone else they do not exist. */
+export async function requireAdmin(): Promise<SessionUser> {
+  const u = await getCurrentUser();
+  if (!u.admin) notFound();
+  return u;
 }

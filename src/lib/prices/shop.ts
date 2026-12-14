@@ -1,3 +1,5 @@
+import { fetchPublicHtml } from "./fetchPublic";
+
 /**
  * Reads current retail prices from online steel shops. Server-only: it fetches other sites.
  *
@@ -28,6 +30,12 @@ const CELIK_SOKO_LISTINGS = [
 /** celiksoko.rs asks crawlers for 10 s between requests. */
 const CRAWL_DELAY_MS = 10_000;
 const TIMEOUT_MS = 20_000;
+const USER_AGENT = "Mozilla/5.0 (compatible; BravarskaRadionica/1.0; price list update)";
+
+const MAX_BAR_M = 24;
+/** The most the price list accepts for one entry; anything above it is a misread page. */
+const MAX_PRICE = 10_000_000;
+const realPrice = (v: number) => (v > 0 && v <= MAX_PRICE ? v : null);
 
 const decode = (s: string) =>
   s
@@ -43,13 +51,15 @@ export function parseDinars(text: string): number | null {
   const m = text.replace(/\s/g, "").match(/(\d[\d,]*(?:\.\d+)?)/);
   if (!m) return null;
   const v = Number(m[1].replace(/,/g, ""));
-  return Number.isFinite(v) && v > 0 ? v : null;
+  return realPrice(v);
 }
 
 /** "Kvadratni profil 40 x 40 mm - 1,8 mm - 6 m" → 6; "Flah … - 3m" → 3 */
 export function barLength(name: string): number | null {
   const m = name.match(/-\s*(\d+(?:[.,]\d+)?)\s*m\s*$/i);
-  return m ? Number(m[1].replace(",", ".")) : null;
+  const v = m ? Number(m[1].replace(",", ".")) : 0;
+  // Nothing is sold in bars longer than this; a longer "length" is a misread name.
+  return v > 0 && v <= MAX_BAR_M ? v : null;
 }
 
 /** Canonical key for a product link: host without "www." plus path. */
@@ -91,21 +101,10 @@ export function parseProductPage(html: string): ShopPrice | null {
     const meta = html.match(/itemprop="price"[^>]*content="([\d.,]+)"/) ?? html.match(/content="([\d.,]+)"[^>]*itemprop="price"/);
     const ld = html.match(/"price"\s*:\s*"?([\d.]+)"?/);
     const raw = meta?.[1] ?? ld?.[1];
-    price = raw ? Number(raw.replace(/,(?=\d{3}\b)/g, "").replace(",", ".")) : null;
-    if (price !== null && !(price > 0)) price = null;
+    price = raw ? realPrice(Number(raw.replace(/,(?=\d{3}\b)/g, "").replace(",", "."))) : null;
   }
   if (price === null) return null;
   return { name, price, barLengthM: barLength(name) };
-}
-
-async function fetchHtml(url: string): Promise<string> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; BravarskaRadionica/1.0; price list update)" },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -134,7 +133,7 @@ export async function lookupPrices(urls: string[]): Promise<Map<string, LookupRe
     const wait = (lastHit.get(host) ?? 0) + CRAWL_DELAY_MS - Date.now();
     if (wait > 0) await sleep(wait);
     try {
-      return await fetchHtml(url);
+      return await fetchPublicHtml(url, USER_AGENT, TIMEOUT_MS);
     } finally {
       lastHit.set(host, Date.now());
     }

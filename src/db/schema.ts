@@ -13,6 +13,8 @@ export const user = pgTable("users", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  /** A new account waits for the administrator; only an approved one can sign in. */
+  status: text("status", { enum: ["pending", "approved", "blocked"] }).notNull().default("pending"),
   createdAt: stamp("created_at").notNull().defaultNow(),
   updatedAt: stamp("updated_at").notNull().defaultNow(),
 });
@@ -68,6 +70,28 @@ export const verification = pgTable(
   },
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
 );
+
+/** What happened in the app, for the administrator's page; kept for 90 days (see lib/events). */
+export const events = pgTable(
+  "events",
+  {
+    id: serial("id").primaryKey(),
+    at: stamp("at").notNull().defaultNow(),
+    kind: text("kind").notNull(),
+    /** Whose doing it was; the name stays readable after the account is gone. */
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    who: text("who").notNull(),
+    detail: text("detail").notNull().default(""),
+  },
+  (t) => [index("events_at_idx").on(t.at)],
+);
+
+/** Attempts counted per key (an email, an address) until `resetAt`: sign-in and registration limits. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: stamp("reset_at").notNull(),
+});
 
 /** Owner of a row; null marks the shared defaults (price list, settings) and the template projects. */
 const ownerId = () => text("user_id").references(() => user.id, { onDelete: "cascade" });
@@ -183,6 +207,8 @@ export const projectMembers = pgTable("project_members", {
     .notNull()
     .references(() => profiles.id),
   groupName: text("group_name").notNull(),
+  /** The assembly ("sklop") the piece is welded into, by name; null when it stands alone. */
+  assembly: text("assembly"),
   label: text("label").notNull(),
   x1: num("x1").notNull(),
   y1: num("y1").notNull(),

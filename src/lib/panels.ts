@@ -279,9 +279,9 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
    * that lie on the plate (an anchor plate on its post, a cover sheet on its frame). A plate merely
    * lying near a bar stays where it is.
    */
-  const carry = (p: PanelDraft): Vec3 => {
+  const carry = (p: PanelDraft, pool: typeof allEnds): Vec3 => {
     const c = panelCentre(p);
-    ends = allEnds.filter((e) => endOnPlate(p, e.p));
+    ends = pool.filter((e) => endOnPlate(p, e.p));
     let bestD = Infinity;
     let move: Vec3 = [0, 0, 0];
     for (const e of ends) {
@@ -293,17 +293,35 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
     }
     return move;
   };
+  // A plate of an assembly goes with that assembly's bars only, never with a bar of another one
+  // passing over it; when the whole assembly moves as one, its plates move with it wherever they lie.
+  const owners = new Map<string, number[]>();
+  before.forEach((m, i) => {
+    if (m.assembly) owners.set(m.assembly, [...(owners.get(m.assembly) ?? []), i]);
+  });
   let changed = false;
   const out = panels.map((p) => {
+    const mine = p.assembly ? owners.get(p.assembly) : undefined;
+    let pool = allEnds;
+    if (mine) {
+      const set = new Set(mine);
+      pool = allEnds.filter((e) => set.has(e.i));
+      const d0 = pool[0].d;
+      if (pool.every((e) => len(sub(e.d, d0)) < 0.01)) {
+        if (len(d0) < 0.01) return p;
+        changed = true;
+        return { ...p, origin: roundV(add(p.origin, d0)) };
+      }
+    }
     if (p.cut) {
-      const d = carry(p);
+      const d = carry(p, pool);
       if (len(d) < 0.01) return p;
       changed = true;
       return { ...p, origin: roundV(add(p.origin, d)) };
     }
     // A plate in a frame stretches with the bars of that frame only, not with any bar near a corner.
     const own = new Set(frameBars(before, p));
-    ends = allEnds.filter((e) => own.has(e.i));
+    ends = pool.filter((e) => own.has(e.i));
     if (!ends.length) return p;
     const c0 = shift(p.origin);
     const c1 = shift(add(p.origin, p.u));
@@ -414,21 +432,40 @@ export interface SheetPart {
   split: boolean;
 }
 
+/** How many sheet-sized parts a piece w × h is split into, the way round that needs fewer. */
+function splitCount(w: number, h: number, [SW, SH]: [number, number]): { nx: number; ny: number; swap: boolean } {
+  const n = (size: number, sheet: number) => Math.ceil(size / sheet - 1e-6);
+  const swap = n(w, SW) * n(h, SH) > n(h, SW) * n(w, SH);
+  return swap ? { nx: n(h, SW), ny: n(w, SH), swap } : { nx: n(w, SW), ny: n(h, SH), swap };
+}
+
+/** Most parts laid out at once (some 4000 m² of sheet metal): each is tried against every sheet begun. */
+export const MAX_SHEET_PARTS = 2000;
+
+/** How many parts the panels' sheets are cut into, all materials together. */
+export function sheetPartCount(panels: PanelDraft[]): number {
+  return panels.reduce((s, p) => {
+    const { sheet } = panelMaterial(p.material);
+    if (!sheet) return s + 1;
+    const { w, h } = panelSize(p);
+    const { nx, ny } = splitCount(w, h, sheet);
+    return s + nx * ny;
+  }, 0);
+}
+
 /**
  * How pieces w × h are laid on sheets of size `sheet` (long side first): big pieces are split into
  * sheet-sized parts, then the parts are packed in rows across the sheet's long side, tallest first,
- * each lying the way it fits flatter. One list of parts per sheet.
+ * each lying the way it fits flatter. One list of parts per sheet. Pieces past MAX_SHEET_PARTS are
+ * left out; a project with that many cannot be saved.
  */
 export function nestSheets(pieces: [number, number][], sheet: [number, number]): SheetPart[][] {
   const [SW, SH] = sheet;
   const parts: { w: number; h: number; piece: number; split: boolean; swap: boolean }[] = [];
   pieces.forEach(([w0, h0], piece) => {
-    // The way round that needs fewer parts.
-    const count = (w: number, h: number) => Math.ceil(w / SW - 1e-6) * Math.ceil(h / SH - 1e-6);
-    const swap = count(w0, h0) > count(h0, w0);
+    const { nx, ny, swap } = splitCount(w0, h0, sheet);
+    if (!(parts.length + nx * ny <= MAX_SHEET_PARTS)) return;
     const [w, h] = swap ? [h0, w0] : [w0, h0];
-    const nx = Math.ceil(w / SW - 1e-6);
-    const ny = Math.ceil(h / SH - 1e-6);
     for (let x = 0; x < nx; x++) {
       for (let y = 0; y < ny; y++) parts.push({ w: Math.min(SW, w - x * SW), h: Math.min(SH, h - y * SH), piece, split: nx * ny > 1, swap });
     }
@@ -505,8 +542,8 @@ export function panelPurchases(panels: PanelDraft[]): { catalogCode: string; qua
         mat.sheet,
       );
       const last = sheets[sheets.length - 1];
-      const used = last.reduce((s, q) => s + q.w * q.h, 0);
-      if (used < (mat.sheet[0] * mat.sheet[1]) / 2) {
+      const used = last?.reduce((s, q) => s + q.w * q.h, 0) ?? 0;
+      if (last && used < (mat.sheet[0] * mat.sheet[1]) / 2) {
         quantity = sheets.length - 1;
         pieceM2 += used / 1e6;
       } else quantity = sheets.length;
@@ -555,13 +592,19 @@ export interface PanelRow {
   indices: number[];
 }
 
+/** The same for plates cut alike: material, size (the larger side first) and shape with its holes. */
+export function panelKey(p: PanelDraft): string {
+  const s = panelSize(p);
+  return `${p.material}|${Math.round(Math.max(s.w, s.h))}|${Math.round(Math.min(s.w, s.h))}|${p.cut ? JSON.stringify(p.cut) : ""}`;
+}
+
 /** Panels grouped into cut sizes (the larger side first), for the cut list and the shop sheet. */
 export function panelRows(panels: PanelDraft[]): PanelRow[] {
   const rows = new Map<string, PanelRow>();
   panels.forEach((p, i) => {
     const s = panelSize(p);
     const [w, h] = [Math.round(Math.max(s.w, s.h)), Math.round(Math.min(s.w, s.h))];
-    const key = `${p.material}|${w}|${h}|${p.cut ? JSON.stringify(p.cut) : ""}`;
+    const key = panelKey(p);
     const mat = panelMaterial(p.material);
     const note = p.cut ? [p.cut.shape === "circle" ? "krug" : "sečeno", holesSummary(p.cut.holes)].filter(Boolean).join(", ") : "";
     const row = rows.get(key) ?? { material: p.material, label: mat.label, names: [], w, h, note, count: 0, areaM2: 0, kg: 0, indices: [] };

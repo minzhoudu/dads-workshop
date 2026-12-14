@@ -17,6 +17,7 @@ import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generato
 import { generatedItems } from "@/lib/materialize";
 import { computePrice, costSections, type PricingInput, type SteelPricing } from "@/lib/pricing";
 import { fittingItems } from "@/lib/fittings";
+import { withoutPieces } from "@/lib/assembly";
 import { followPanels, panelItems } from "@/lib/panels";
 import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
 import { useHistory } from "@/lib/useHistory";
@@ -96,6 +97,8 @@ export function ProjectWorkspace({
   const customPanels = history.value.panels;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
+  /** The assembly opened in the drawing or 3D to work on its single pieces ("Uđi u sklop"). */
+  const [openAssembly, setOpenAssembly] = useState<string | null>(null);
   const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">(() => (recallTab(String(project.id)) as "editor" | "drawing" | "3d" | null) ?? "editor");
   useEffect(() => rememberTab(String(project.id), sketchTab), [project.id, sketchTab]);
   /** Cut list, parts table and hardware share one tabbed area under the drawing, so none of them needs long scrolling. */
@@ -317,9 +320,27 @@ export function ProjectWorkspace({
     setDirty(true);
     setSaved(false);
   };
+  /**
+   * A run of changes under one merge key (a drag, repeated nudges) and the drawing before it: plates
+   * follow the bars from where they were when the run began, so bars passing over another plate on
+   * the way never pick it up.
+   */
+  const followRun = useRef<{ key: string; before: Drawing; made: WeakSet<object> } | null>(null);
   /** New bars; plates on them move along with the bar ends they sit at (see followPanels). */
   const setMembers = (members: MemberDraft[], mergeKey?: string) => {
-    history.set({ members, panels: followPanels(customMembers, members, customPanels) }, mergeKey);
+    const run = followRun.current;
+    // Still the same run while the drawing is one this run made (a render may lag behind a fast drag).
+    const goingOn =
+      !!mergeKey && !!run && run.key === mergeKey && run.made.has(customMembers) && run.made.has(customPanels) && run.before.members.length === members.length;
+    const before = goingOn ? run!.before : { members: customMembers, panels: customPanels };
+    const next = { members, panels: followPanels(before.members, members, before.panels) };
+    if (mergeKey) {
+      const made = goingOn ? run!.made : new WeakSet<object>([before.members, before.panels]);
+      made.add(next.members);
+      made.add(next.panels);
+      followRun.current = { key: mergeKey, before, made };
+    } else followRun.current = null;
+    history.set(next, mergeKey);
     markDirty();
   };
   const setPanels = (next: PanelDraft[], mergeKey?: string) => {
@@ -355,11 +376,12 @@ export function ProjectWorkspace({
     setMembers(next, mergeKey);
   }
 
-  /** Pieces and plates changed together in the 3D view (copies with their plates, a changed plate). */
-  async function drawingFrom3D(members: MemberDraft[], panels: PanelDraft[], mergeKey?: string) {
+  /** Pieces and plates changed together in the 3D view (copies with their plates, a changed plate). `onDone` runs only if the user agreed. */
+  async function drawingFrom3D(members: MemberDraft[], panels: PanelDraft[], mergeKey?: string, onDone?: () => void) {
     if (!editing && !(await startEditing({ stay: true }))) return;
     history.set({ members, panels }, mergeKey);
     markDirty();
+    onDone?.();
   }
 
   function cancelEditing() {
@@ -404,8 +426,8 @@ export function ProjectWorkspace({
   /** Backspace/Delete in the cut list or the parts table: only while the drawing is being edited. */
   function deleteSelectedPieces() {
     if (!editing || generator !== CUSTOM || !selected.length) return;
-    const remove = new Set(selected);
-    setMembers(customMembers.filter((_, i) => !remove.has(i)));
+    history.set(withoutPieces(customMembers, customPanels, selected));
+    markDirty();
     setSelected([]);
   }
 
@@ -641,6 +663,8 @@ export function ProjectWorkspace({
                   saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo"}
                   saveStatus={saveStatus}
                   editHint={generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined}
+                  openAssembly={openAssembly}
+                  onOpenAssembly={setOpenAssembly}
                 />
               ) : sketchTab === "3d" ? (
                 <Viewer3D
@@ -653,6 +677,8 @@ export function ProjectWorkspace({
                   onHighlight={setHighlight}
                   selected={selected}
                   onSelect={setSelected}
+                  openAssembly={openAssembly}
+                  onOpenAssembly={setOpenAssembly}
                   scene={String(project.id)}
                   edit={{
                     editing: !!editing,
@@ -738,6 +764,7 @@ export function ProjectWorkspace({
                 onSelect={setSelected}
                 canDelete={!!editing && generator === CUSTOM}
                 onDelete={deleteSelectedPieces}
+                members={generated.members}
               />
             )}
 

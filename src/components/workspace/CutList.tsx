@@ -4,7 +4,8 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { pickPosition, type Position, type StockPlan } from "@/lib/cutlist";
 import { money, number, plural } from "@/lib/format";
 import { panelMaterial, panelPurchases, panelRows, panelSize } from "@/lib/panels";
-import type { PanelDraft } from "@/lib/types";
+import type { MemberDraft, PanelDraft } from "@/lib/types";
+import { assemblyRows, type AssemblyRow } from "@/lib/assembly";
 import { PlateDrawing } from "@/components/sketch/PlateDrawing";
 import { SheetLayouts } from "./SheetLayouts";
 
@@ -31,6 +32,7 @@ export function CutList({
   onSelect,
   canDelete,
   onDelete,
+  members = [],
 }: {
   positions: Position[];
   /** Plates on the frame, listed after the bars with the sheets to buy. */
@@ -45,6 +47,8 @@ export function CutList({
   onSelect: (sel: number[]) => void;
   canDelete: boolean;
   onDelete: () => void;
+  /** The pieces on the drawing, for the list of assemblies. */
+  members?: MemberDraft[];
 }) {
   if (!positions.length && !panels.length) return null;
   const totalPieces = positions.reduce((s, p) => s + p.quantity, 0);
@@ -151,6 +155,8 @@ export function CutList({
           </tbody>
         </table>
       </div>
+
+      <AssemblyList members={members} panels={panels} positions={positions} memberPos={memberPos} selected={selected} onSelect={onSelect} />
 
       {panels.length > 0 && <PanelCutList panels={panels} />}
 
@@ -294,4 +300,74 @@ function PanelThumb({ panel }: { panel: PanelDraft }) {
   if (!panel.cut) return null;
   const { w, h } = panelSize(panel);
   return <PlateDrawing cut={panel.cut} w={w} h={h} mode="thumb" className="h-10 w-10 shrink-0" />;
+}
+
+/**
+ * The assemblies ("sklopovi") welded from the positions above: identical ones counted together, with
+ * what one of them is made of. A click selects them on the drawing.
+ */
+function AssemblyList({
+  members,
+  panels,
+  positions,
+  memberPos,
+  selected,
+  onSelect,
+}: {
+  members: MemberDraft[];
+  panels: PanelDraft[];
+  positions: Position[];
+  memberPos: number[];
+  selected: number[];
+  onSelect: (sel: number[]) => void;
+}) {
+  const byNo = new Map(positions.map((p) => [p.no, p]));
+  const rows = assemblyRows(members, panels, memberPos, (no) => {
+    const p = byNo.get(no);
+    return p ? p.weightKg / p.quantity : 0;
+  });
+  if (!rows.length) return null;
+  const selSet = new Set(selected);
+  const piecesOf = (r: AssemblyRow) => members.flatMap((m, i) => (m.assembly && r.names.includes(m.assembly) ? [i] : []));
+  return (
+    <>
+      <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Sklopovi (vare se kao celina)</h3>
+      <div className="overflow-x-auto">
+        <table className="table-base">
+          <thead>
+            <tr>
+              <th>Sklop</th>
+              <th className="text-right">Kom</th>
+              <th>Jedan sklop se sastoji od</th>
+              <th className="text-right max-sm:hidden">Masa (1 kom)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const idx = piecesOf(r);
+              const on = idx.length > 0 && idx.every((i) => selSet.has(i));
+              return (
+                <tr key={r.names.join("|")} onClick={() => onSelect(idx)} className={`cursor-pointer select-none ${on ? "bg-spark-500/25" : "hover:bg-steel-850"}`}>
+                  <td className="font-semibold text-steel-100">{r.names.join(", ")}</td>
+                  <td className="text-right tabular-nums">{r.quantity}</td>
+                  <td className="text-steel-300">
+                    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      {r.parts.map((p) => (
+                        <span key={p.no} className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-sky-300/50 bg-[#0c3a66] text-[11px] font-semibold text-sky-50">{p.no}</span>
+                          <span className="tabular-nums">× {p.quantity}</span>
+                        </span>
+                      ))}
+                      {r.plates > 0 && <span className="whitespace-nowrap text-steel-400">+ {r.plates} {plural(r.plates, "ploča", "ploče", "ploča")}</span>}
+                    </span>
+                  </td>
+                  <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(r.weightKg, 1)} kg</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
 }

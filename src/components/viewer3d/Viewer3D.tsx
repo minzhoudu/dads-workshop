@@ -3,7 +3,7 @@
 import { Html, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EdgesGeometry, type BufferGeometry, type Matrix4, type Mesh, MOUSE, TOUCH, Vector3 } from "three";
+import { EdgesGeometry, type BufferGeometry, type Matrix4, Mesh, MOUSE, TOUCH, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { number } from "@/lib/format";
 import { PANEL_COLORS, panelCorners, panelMaterial } from "@/lib/panels";
@@ -16,8 +16,25 @@ import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { FittingsDialog } from "@/components/sketch/FittingsDialog";
 import type { Finish, SolidShape } from "@/lib/fittings";
 import { addCopies, platesWith } from "@/lib/parts";
+import {
+  assemblyIndices,
+  assemblyNames,
+  expandPick,
+  joinAssembly,
+  plateAssembly,
+  plateLocked,
+  plateOwner,
+  renameAssembly,
+  setPlatesAssembly,
+  splitAssemblies,
+  suggestAssemblyName,
+  wholeAssemblies,
+  withoutPieces,
+} from "@/lib/assembly";
+import { AssemblyDialog } from "@/components/sketch/AssemblyDialog";
+import { useExtraPlates } from "@/components/sketch/useExtraPlates";
 import { PlateEditor } from "@/components/sketch/PlateEditor";
-import { getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
+import { countPaste, getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { HolesDialog } from "@/components/sketch/HolesDialog";
 import { SavePartDialog } from "@/components/sketch/SavePartDialog";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
@@ -29,8 +46,11 @@ export interface Edit3D {
   editing: boolean;
   /** Puts changed pieces in the drawing, starting edit mode first when needed (it may ask, and refuse). */
   apply: (members: MemberDraft[], mergeKey?: string) => void;
-  /** Puts changed pieces and plates in the drawing as one step (copies with their plates, a changed plate). */
-  applyDrawing: (members: MemberDraft[], panels: PanelDraft[], mergeKey?: string) => void;
+  /**
+   * Puts changed pieces and plates in the drawing as one step (copies with their plates, a changed
+   * plate). What should follow only if the user agreed (the new selection, the clipboard) goes in `onDone`.
+   */
+  applyDrawing: (members: MemberDraft[], panels: PanelDraft[], mergeKey?: string, onDone?: () => void) => void;
   onStartEdit: () => void;
   onSave: () => void;
   onCancel: () => void;
@@ -65,6 +85,9 @@ export interface Viewer3DProps {
   /** Key for remembering the view (camera, colours, hidden parts) while the tab is closed: the project id. */
   scene: string;
   edit?: Edit3D;
+  /** The assembly opened to work on its single pieces, shared with the drawing. */
+  openAssembly?: string | null;
+  onOpenAssembly?: (name: string | null) => void;
 }
 
 type Preset = "iso" | "front" | "top" | "side";
@@ -112,7 +135,7 @@ interface Piece {
  * drawing and the tables. Groups can be hidden, the model coloured by group or profile, pulled
  * apart (exploded) and measured.
  */
-export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalog = NO_ITEMS, memberPos, highlight, onHighlight, selected, onSelect, scene, edit }: Viewer3DProps) {
+export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalog = NO_ITEMS, memberPos, highlight, onHighlight, selected, onSelect, scene, edit, openAssembly = null, onOpenAssembly }: Viewer3DProps) {
   // What the user had set up the last time this project's 3D view was open.
   const [recalled] = useState(() => recall3D(scene));
   const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
@@ -236,6 +259,13 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   const [fit, setFit] = useState<{ key: number; preset: Preset | null; bounds: [Vec3, Vec3] | null }>(() => ({ key: 0, preset: (recalled?.preset as Preset) ?? "iso", bounds: null }));
   const fitPreset = (p: Preset) => setFit((f) => ({ key: f.key + 1, preset: p, bounds: null }));
   const selSet = useMemo(() => new Set(selected), [selected]);
+  /** The open assembly: its pieces are picked one by one, the others are faded and can't be picked. */
+  const open = openAssembly && onOpenAssembly && members.some((m) => m.assembly === openAssembly) ? openAssembly : null;
+  const whole = (indices: number[]) => expandPick(members, indices, open);
+  const isLocked = (i: number) => open !== null && members[i]?.assembly !== open;
+  const everything = () => (open ? assemblyIndices(members, open) : members.map((_, i) => i));
+  const [joinFor, setJoinFor] = useState<number[] | null>(null);
+  const [renameFor, setRenameFor] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   /** The hole under the pointer, as "piece:hole". */
   const [hoverHole, setHoverHole] = useState<string | null>(null);
@@ -256,6 +286,9 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   /** The plate clicked (with no piece under the pointer), and the one under the pointer. */
   const [selPlate, setSelPlate] = useState<number | null>(null);
   const [hoverPlate, setHoverPlate] = useState<number | null>(null);
+  const { extraPlates, toggleExtra, clearExtra } = useExtraPlates(selSet, panels);
+  /** Assemblies selected whole: their plates light up too. */
+  const wholeSel = new Set(wholeAssemblies(members, selected));
   /** The sheet-metal part editor, for plate `edit`. */
   const [plateFor, setPlateFor] = useState<number | null>(null);
   /** Where the camera is, to turn the arrow keys into the axes on screen. */
@@ -299,7 +332,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     return COLORS.steel;
   };
 
+  /** While choosing, the pointer goes through the faded pieces outside the open assembly, to what is behind them. */
+  const seeThrough = (index: number) => tool === "select" && isLocked(index);
+
   function pick(e: ThreeEvent<MouseEvent>, index: number) {
+    if (seeThrough(index)) return;
     e.stopPropagation();
     // A drag that orbits the model ends in a click too; only a real click selects.
     if (e.delta > 4) return;
@@ -311,8 +348,133 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     }
     const additive = e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey;
     setSelPlate(null);
-    if (!additive) onSelect([index]);
-    else onSelect(selSet.has(index) ? selected.filter((i) => i !== index) : [...selected, index]);
+    const all = whole([index]);
+    if (!additive) onSelect(all);
+    else onSelect(selSet.has(index) ? selected.filter((i) => !all.includes(i)) : [...selected, ...all.filter((i) => !selSet.has(i))]);
+  }
+
+  /**
+   * A click on plate `k`: a plate of an assembly picks the whole assembly; with Ctrl, it joins the
+   * selection, or a loose plate is added to the selected pieces to join them with it (Ctrl+J).
+   */
+  function clickPlate(k: number, additive: boolean) {
+    const owner = plateOwner(members, panels[k], open);
+    if (owner) {
+      const all = assemblyIndices(members, owner);
+      setSelPlate(null);
+      if (!additive) onSelect(all);
+      else onSelect(all.every((i) => selSet.has(i)) ? selected.filter((i) => !all.includes(i)) : [...selected, ...all.filter((i) => !selSet.has(i))]);
+      return;
+    }
+    if (additive && selected.length) {
+      if (edit?.editing) toggleExtra(k);
+      return;
+    }
+    onSelect([]);
+    setSelPlate(k);
+  }
+
+  /** Joins the selection (and the plates added to it) into an assembly; plates added to one whole assembly just go in. */
+  function startJoin() {
+    if (!edit?.editing || open || !selected.length) return;
+    const names = wholeAssemblies(members, selected);
+    if (names.length === 1 && assemblyIndices(members, names[0]).length === selected.length) {
+      if (!extraPlates.length) return;
+      edit.applyDrawing(members, setPlatesAssembly(panels, extraPlates, names[0]));
+      clearExtra();
+      return;
+    }
+    if (selected.length + extraPlates.length > 1) setJoinFor(selected);
+  }
+
+  /** The menu entries for plate `k` and assemblies: pick or open its assembly, take it out, or put it in one. */
+  function plateAssemblyItems(k: number): MenuItem[] {
+    if (!edit?.editing || !onOpenAssembly) return [];
+    const p = panels[k];
+    const own = p.assembly && members.some((m) => m.assembly === p.assembly) ? p.assembly : null;
+    const put = (name: string | null) => {
+      edit.applyDrawing(members, setPlatesAssembly(panels, [k], name));
+      if (name && name !== open) {
+        setSelPlate(null);
+        onSelect(assemblyIndices(members, name));
+      } else if (open && !name) setSelPlate(null);
+    };
+    if (own) {
+      return [
+        {
+          label: `Sklop „${own}“`,
+          items: [
+            ...(own !== open
+              ? ([
+                  { label: "Izaberi ceo sklop", onClick: () => (setSelPlate(null), onSelect(assemblyIndices(members, own))) },
+                  { label: "Uđi u sklop", shortcut: "dupli klik", onClick: () => (onOpenAssembly(own), onSelect([]), setSelPlate(k)) },
+                ] satisfies MenuItem[])
+              : []),
+            { label: "Izdvoji ploču iz sklopa", title: "Ploča se opet bira i pomera sama", onClick: () => put(null) },
+          ],
+        },
+      ];
+    }
+    if (open) return [];
+    const near = plateAssembly(members, p, null);
+    const names = assemblyNames(members).sort((a, b) => Number(b === near) - Number(a === near));
+    if (!names.length) return [];
+    return [{ label: "Dodaj u sklop", items: names.map((n) => ({ label: `„${n}“`, title: "Ploča se bira, pomera, kopira i briše zajedno sa sklopom", onClick: () => put(n) })) }];
+  }
+
+  /** A double click on an assembly opens it, to pick its pieces one by one. */
+  function enterFrom(e: ThreeEvent<MouseEvent>, index: number) {
+    // A faded piece opens its own assembly only when no piece of the open one is behind it.
+    if (seeThrough(index) && e.intersections.some((i) => i.object.userData.piece !== undefined && !isLocked(i.object.userData.piece))) return;
+    e.stopPropagation();
+    const name = members[index]?.assembly;
+    if (!onOpenAssembly || !name || name === open || tool !== "select") return;
+    onOpenAssembly(name);
+    onSelect([index]);
+  }
+
+  function exitAssembly() {
+    if (!open || !onOpenAssembly) return;
+    onOpenAssembly(null);
+    onSelect(assemblyIndices(members, open));
+  }
+
+  /** The assembly entries of the menu for selection `sel`. */
+  function assemblyItems(sel: number[]): MenuItem[] {
+    if (!onOpenAssembly) return [];
+    if (open) return [{ label: `Izađi iz sklopa „${open}“`, shortcut: "Esc", onClick: exitAssembly }];
+    const names = wholeAssemblies(members, sel);
+    const editing = !!edit?.editing;
+    const items: MenuItem[] = [];
+    if (names.length === 1) {
+      items.push({
+        label: `Sklop „${names[0]}“`,
+        items: [
+          { label: "Uđi u sklop", shortcut: "dupli klik", onClick: () => (onOpenAssembly(names[0]), onSelect([])) },
+          ...(editing
+            ? ([
+                { label: "Preimenuj…", onClick: () => setRenameFor(names[0]) },
+                { label: "Razdvoji sklop", shortcut: "Ctrl+Shift+J", onClick: () => splitSel(sel) },
+              ] satisfies MenuItem[])
+            : []),
+        ],
+      });
+    } else if (names.length > 1 && editing) items.push({ label: `Razdvoji sklopove (${names.length})`, onClick: () => splitSel(sel) });
+    const justOne = names.length === 1 && assemblyIndices(members, names[0]).length === sel.length;
+    const added = sel === selected ? extraPlates.length : 0;
+    if (editing && justOne && added) {
+      items.push({ label: `Dodaj ${added > 1 ? `ploče (${added})` : "ploču"} u sklop „${names[0]}“`, shortcut: "Ctrl+J", onClick: startJoin });
+    } else if (editing && sel.length + added > 1 && !justOne) {
+      items.push({ label: "Spoji u sklop…", shortcut: "Ctrl+J", onClick: () => (onSelect(sel), setJoinFor(sel)) });
+    }
+    return items;
+  }
+
+  function splitSel(sel: number[]) {
+    const names = wholeAssemblies(members, sel);
+    if (!edit?.editing || !names.length) return;
+    const r = splitAssemblies(members, panels, names);
+    edit.applyDrawing(r.members, r.panels);
   }
 
   /** Bounds of the given pieces as drawn now (pulled apart or not), for "Približi izabrano". */
@@ -343,27 +505,23 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           ? ([
               { label: p.cut ? "Izmeni oblik i rupe…" : "Oblik i rupe…", title: "Mere, materijal, zaobljeni uglovi i rupe", onClick: () => setPlateFor(plate) },
               { label: "Otvori na crtežu", title: "Ploča u otvoru rama se menja u crtežu (Izmeni…)", onClick: edit.onOpenDrawing },
+              ...plateAssemblyItems(plate),
               "separator",
-              {
-                label: "Ukloni ploču",
-                danger: true,
-                onClick: () => {
-                  edit.applyDrawing(
-                    members,
-                    panels.filter((_, k) => k !== plate),
-                  );
-                  setSelPlate(null);
-                },
-              },
+              { label: "Kopiraj", shortcut: "Ctrl+C", onClick: () => setClipboard([], [p]) },
+              { label: "Dupliraj", shortcut: "Ctrl+D", title: "Ista ploča pored ove", onClick: () => duplicatePlate(plate) },
+              { label: "Iseci", shortcut: editing ? "Ctrl+X" : undefined, onClick: () => cutPlate(plate) },
+              "separator",
+              { label: "Ukloni ploču", shortcut: editing ? "Del" : undefined, danger: true, onClick: () => removePlate(plate) },
             ] satisfies MenuItem[])
           : []),
       ];
     }
     if (index === null) {
       return [
-        ...(edit && getClipboard().length ? ([{ label: "Nalepi", shortcut: "Ctrl+V", onClick: pasteCopies }, "separator"] satisfies MenuItem[]) : []),
-        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => onSelect(members.map((_, i) => i)) },
+        ...(edit && (getClipboard().length || getClipboardPlates().length) ? ([{ label: "Nalepi", shortcut: "Ctrl+V", onClick: pasteCopies }, "separator"] satisfies MenuItem[]) : []),
+        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => onSelect(everything()) },
         ...(selected.length ? [{ label: "Poništi izbor", shortcut: "Esc", onClick: () => onSelect([]) }] : []),
+        ...(open ? assemblyItems([]) : []),
         showAll,
         "separator",
         { label: "Uklopi prikaz", onClick: () => fitPreset(preset) },
@@ -436,7 +594,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             else edit.apply(r);
           })
         : []),
-      { label: `Izaberi celu grupu „${groupName}“`, onClick: () => onSelect(members.flatMap((m, i) => (m.group === group ? [i] : []))) },
+      ...assemblyItems(sel),
+      { label: `Izaberi celu grupu „${groupName}“`, onClick: () => onSelect(members.flatMap((m, i) => (m.group === group && !isLocked(i) ? [i] : []))) },
       {
         label: "Prikaz",
         items: [
@@ -451,7 +610,12 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       },
       { label: n > 1 ? `Približi izabrane (${n})` : "Približi ovaj deo", onClick: () => zoomTo(sel) },
       { label: "Kopiraj", shortcut: "Ctrl+C", title: "Sa pločama koje leže na izabranim delovima; nalepi se ovde ili na crtežu", onClick: () => copyPieces(sel) },
-      ...(edit ? ([{ label: "Dupliraj", shortcut: "Ctrl+D", title: "Kopija pored, sa pločama na njima", onClick: () => duplicatePieces(sel) }] satisfies MenuItem[]) : []),
+      ...(edit
+        ? ([
+            { label: "Dupliraj", shortcut: "Ctrl+D", title: "Kopija pored, sa pločama na njima", onClick: () => duplicatePieces(sel) },
+            { label: "Iseci", shortcut: editing ? "Ctrl+X" : undefined, title: "Sa pločama koje leže na izabranim delovima", onClick: () => cutPieces(sel) },
+          ] satisfies MenuItem[])
+        : []),
       {
         label: n > 1 ? `Sačuvaj kao moj deo (${n})…` : "Sačuvaj kao moj deo…",
         title: "Izabrani delovi postaju tvoj deo, koji ubacuješ u bilo koji projekat (i u ogledalu)",
@@ -495,9 +659,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
 
   function removePieces(indices: number[]) {
     if (!edit || !indices.length) return;
-    const drop = new Set(indices);
-    edit.apply(members.filter((_, i) => !drop.has(i)));
-    onSelect([]);
+    const r = withoutPieces(members, panels, indices);
+    edit.applyDrawing(r.members, r.panels, undefined, () => onSelect([]));
   }
 
   function copyPieces(indices: number[]) {
@@ -506,6 +669,41 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       indices.map((i) => members[i]),
       platesWith(members, panels, indices).map((k) => panels[k]),
     );
+  }
+
+  /** Copies the pieces and takes them out; the plates that went to the clipboard leave with them. */
+  function cutPieces(indices: number[]) {
+    if (!edit || !indices.length) return;
+    const drop = new Set(indices);
+    const gone = new Set(platesWith(members, panels, indices));
+    edit.applyDrawing(
+      members.filter((_, i) => !drop.has(i)),
+      panels.filter((_, k) => !gone.has(k)),
+      undefined,
+      () => {
+        copyPieces(indices);
+        setSelPlate(null);
+        onSelect([]);
+      },
+    );
+  }
+
+  function removePlate(k: number, onDone?: () => void) {
+    if (!edit || !panels[k]) return;
+    edit.applyDrawing(
+      members,
+      panels.filter((_, j) => j !== k),
+      undefined,
+      () => {
+        setSelPlate(null);
+        onDone?.();
+      },
+    );
+  }
+
+  function cutPlate(k: number) {
+    if (!edit || !panels[k]) return;
+    removePlate(k, () => setClipboard([], [panels[k]]));
   }
 
   /** A copy of the pieces (and their plates) right beside them, to the right. */
@@ -519,19 +717,47 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       indices.map((i) => members[i]),
       platesWith(members, panels, indices).map((k) => panels[k]),
       [step, 0, 0],
+      open,
     );
-    edit.applyDrawing(r.members, r.panels);
-    onSelect(r.added);
+    edit.applyDrawing(r.members, r.panels, undefined, () => onSelect(r.added));
   }
 
   /** The copied pieces again, a little further each time (the way the drawing pastes without a point). */
   function pasteCopies() {
     const items = getClipboard();
-    if (!edit || !items.length) return;
+    const plates = getClipboardPlates();
+    if (!edit || (!items.length && !plates.length)) return;
     const k = nextPasteNumber() * 100;
-    const r = addCopies(members, panels, items, getClipboardPlates(), [k, 0, k]);
-    edit.applyDrawing(r.members, r.panels);
-    onSelect(r.added);
+    const r = addCopies(members, panels, items, items.length ? plates : plates.map((p) => loosePlate(p)), [k, 0, k], open);
+    edit.applyDrawing(r.members, r.panels, undefined, () => {
+      countPaste();
+      onSelect(r.added);
+      // A plate pasted on its own is picked.
+      setSelPlate(items.length ? null : r.panels.length - 1);
+    });
+  }
+
+  /** A plate copied on its own leaves its assembly, unless it goes into the open one. */
+  function loosePlate(p: PanelDraft): PanelDraft {
+    const { assembly: _a, ...rest } = p;
+    void _a;
+    return open ? { ...rest, assembly: open } : rest;
+  }
+
+  /** The same plate again beside it, along its longer side. */
+  function duplicatePlate(k: number) {
+    const p = panels[k];
+    if (!edit || !p) return;
+    const corners = panelCorners(p);
+    const span = [0, 1, 2].map((i) => Math.max(...corners.map((c) => c[i])) - Math.min(...corners.map((c) => c[i])));
+    const along = span[0] >= span[2] ? 0 : 2;
+    const d: Vec3 = [0, 0, 0];
+    d[along] = Math.round((span[along] + 50) / 10) * 10;
+    const r = addCopies(members, panels, [], [loosePlate(p)], d, open);
+    edit.applyDrawing(r.members, r.panels, undefined, () => {
+      onSelect([]);
+      setSelPlate(r.panels.length - 1);
+    });
   }
 
   /**
@@ -737,7 +963,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             setPoints([]);
             return;
           }
-          if (r.index !== null && !selSet.has(r.index)) onSelect([r.index]);
+          if (r.index !== null && isLocked(r.index)) r.index = null;
+          if (r.index !== null && !selSet.has(r.index)) onSelect(whole([r.index]));
           if (r.index !== null) setSelPlate(null);
           if (r.index === null && r.plate !== undefined) {
             onSelect([]);
@@ -750,6 +977,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           if (e.key === "Escape") {
             if (points.length) setPoints([]);
             else if (selected.length) onSelect([]);
+            else if (open) exitAssembly();
             setSelPlate(null);
             return;
           }
@@ -764,6 +992,18 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           } else if (mod && e.key.toLowerCase() === "c" && selected.length) {
             e.preventDefault();
             copyPieces(selected);
+          } else if (mod && e.key.toLowerCase() === "c" && selPlate !== null && panels[selPlate]) {
+            e.preventDefault();
+            setClipboard([], [panels[selPlate]]);
+          } else if (edit?.editing && mod && e.key.toLowerCase() === "x" && selected.length) {
+            e.preventDefault();
+            cutPieces(selected);
+          } else if (edit?.editing && mod && e.key.toLowerCase() === "x" && selPlate !== null && panels[selPlate]) {
+            e.preventDefault();
+            cutPlate(selPlate);
+          } else if (edit?.editing && mod && e.key.toLowerCase() === "d" && !selected.length && selPlate !== null && panels[selPlate]) {
+            e.preventDefault();
+            duplicatePlate(selPlate);
           } else if (edit?.editing && mod && e.key.toLowerCase() === "v") {
             e.preventDefault();
             pasteCopies();
@@ -772,15 +1012,15 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             duplicatePieces(selected);
           } else if (edit?.editing && (e.key === "Delete" || e.key === "Backspace") && !selected.length && selPlate !== null && panels[selPlate]) {
             e.preventDefault();
-            const k = selPlate;
-            edit.applyDrawing(
-              members,
-              panels.filter((_, j) => j !== k),
-            );
-            setSelPlate(null);
+            removePlate(selPlate);
+          } else if (edit?.editing && onOpenAssembly && mod && (e.key.toLowerCase() === "j" || e.key.toLowerCase() === "g")) {
+            // Ctrl+J joins the selection into an assembly, Ctrl+Shift+J splits it.
+            e.preventDefault();
+            if (e.shiftKey) splitSel(selected);
+            else startJoin();
           } else if (mod && e.key.toLowerCase() === "a") {
             e.preventDefault();
-            onSelect(members.map((_, i) => i));
+            onSelect(everything());
           } else if (edit?.editing && (e.key === "Delete" || e.key === "Backspace") && selected.length) {
             e.preventDefault();
             removePieces(selected);
@@ -818,7 +1058,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
 
           {visible.map((p) => {
             const isSel = selSet.has(p.index);
-            const lit = !isSel && (hover === p.index || (highlight != null && highlight === p.pos));
+            const faded = isLocked(p.index);
+            const lit = !isSel && !faded && (hover === p.index || (highlight != null && highlight === p.pos));
             const base = colorOf(p);
             const color = isSel ? COLORS.selected : lit && colorMode === "steel" ? COLORS.highlight : base;
             return (
@@ -828,13 +1069,15 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                     geometry={p.geometry}
                     userData={{ piece: p.index }}
                     onClick={(e) => pick(e, p.index)}
+                    onDoubleClick={(e) => enterFrom(e, p.index)}
                     onPointerDown={(e) => {
-                      if (e.button !== 2) return;
+                      if (e.button !== 2 || seeThrough(p.index)) return;
                       // The nearest piece under the pointer is the one the menu is for.
                       e.stopPropagation();
                       if (rightDown.current) rightDown.current.index = p.index;
                     }}
                     onPointerOver={(e) => {
+                      if (seeThrough(p.index)) return;
                       e.stopPropagation();
                       setHover(p.index);
                       onHighlight?.(p.pos);
@@ -845,11 +1088,16 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                     }}
                   >
                     <meshStandardMaterial
+                      // A new material when fading in or out: three.js builds transparency into the shader.
+                      key={faded ? "faded" : "solid"}
                       color={color}
                       metalness={colorMode === "steel" ? 0.55 : 0.2}
                       roughness={0.45}
                       emissive={isSel ? COLORS.selected : lit ? "#ffffff" : "#000000"}
                       emissiveIntensity={isSel ? 0.25 : lit && colorMode !== "steel" ? 0.25 : 0}
+                      transparent={faded}
+                      opacity={faded ? 0.18 : 1}
+                      depthWrite={!faded}
                     />
                   </mesh>
                   <lineSegments geometry={p.edges}>
@@ -866,12 +1114,13 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                       matrixAutoUpdate={false}
                       onClick={(e) => pick(e, p.index)}
                       onPointerDown={(e) => {
-                        if (e.button !== 2) return;
+                        if (e.button !== 2 || seeThrough(p.index)) return;
                         // A right click on a hole opens the menu for that hole (and its piece).
                         e.stopPropagation();
                         if (rightDown.current) Object.assign(rightDown.current, { index: p.index, hole: h.hole });
                       }}
                       onPointerOver={(e) => {
+                        if (seeThrough(p.index)) return;
                         e.stopPropagation();
                         setHoverHole(key);
                         setHover(p.index);
@@ -893,12 +1142,13 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                       matrixAutoUpdate={false}
                       onClick={(e) => pick(e, p.index)}
                       onPointerDown={(e) => {
-                        if (e.button !== 2) return;
+                        if (e.button !== 2 || seeThrough(p.index)) return;
                         // A right click on a fitting opens the menu for that fitting (and its piece).
                         e.stopPropagation();
                         if (rightDown.current) Object.assign(rightDown.current, { index: p.index, fitting: h.fit });
                       }}
                       onPointerOver={(e) => {
+                        if (seeThrough(p.index)) return;
                         e.stopPropagation();
                         setHoverFit(key);
                         setHover(p.index);
@@ -916,9 +1166,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           {plates.map((pl, k) => {
               if (hidden.has(pl.p.group)) return null;
               const [min0, max0] = bounds;
-              const plateLit = selPlate === k || hoverPlate === k;
+              const still = plateLocked(pl.p, open);
+              const plateOn = selPlate === k || extraPlates.includes(k) || (!!pl.p.assembly && wholeSel.has(pl.p.assembly));
+              const plateLit = !still && (plateOn || hoverPlate === k);
               // A piece under the pointer wins over the plate: bars behind a sheet stay easy to pick.
-              const overPiece = (e: ThreeEvent<PointerEvent | MouseEvent>) => e.intersections.some((i) => i.object.userData?.piece !== undefined);
+              const overPiece = (e: ThreeEvent<PointerEvent | MouseEvent>) => e.intersections.some((i) => i.object.userData.piece !== undefined && !seeThrough(i.object.userData.piece));
               const centre = new Vector3((min0[0] + max0[0]) / 2, (min0[1] + max0[1]) / 2, (min0[2] + max0[2]) / 2);
               const d = pl.mid.clone().sub(centre).multiplyScalar(0.5 * explode);
               return (
@@ -926,9 +1178,18 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                   <mesh
                     geometry={pl.geometry}
                     renderOrder={1}
+                    // Set either way: react-three-fiber skips `undefined`, and the plate would stay out of reach after leaving the assembly.
+                    raycast={still ? () => null : Mesh.prototype.raycast}
                     onClick={(e) => {
                       if (e.delta > 4 || tool !== "select" || overPiece(e)) return;
                       e.stopPropagation();
+                      clickPlate(k, e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey);
+                    }}
+                    onDoubleClick={(e) => {
+                      const owner = plateOwner(members, panels[k], open);
+                      if (!owner || !onOpenAssembly || tool !== "select" || overPiece(e)) return;
+                      e.stopPropagation();
+                      onOpenAssembly(owner);
                       onSelect([]);
                       setSelPlate(k);
                     }}
@@ -942,16 +1203,16 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                     onPointerOut={() => setHoverPlate((x) => (x === k ? null : x))}
                   >
                     <meshStandardMaterial
-                      color={plateLit ? (selPlate === k ? COLORS.selected : COLORS.highlight) : PANEL_COLORS[pl.kind].fill}
+                      color={plateLit ? (plateOn ? COLORS.selected : COLORS.highlight) : PANEL_COLORS[pl.kind].fill}
                       metalness={pl.kind === "drvo" ? 0 : 0.25}
                       roughness={0.7}
                       transparent
-                      opacity={pl.kind === "polikarbonat" ? 0.3 : 0.6}
+                      opacity={still ? 0.12 : pl.kind === "polikarbonat" ? 0.3 : 0.6}
                       depthWrite={false}
                     />
                   </mesh>
                   <lineSegments geometry={pl.edges} raycast={() => null}>
-                    <lineBasicMaterial color={PANEL_COLORS[pl.kind].stroke} />
+                    <lineBasicMaterial key={still ? "faded" : "solid"} color={PANEL_COLORS[pl.kind].stroke} transparent={still} opacity={still ? 0.18 : 1} />
                   </lineSegments>
                 </group>
               );
@@ -1039,6 +1300,58 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
         )}
 
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.index, menu.hole, menu.fitting, menu.plate)} onClose={() => setMenu(null)} />}
+        {open && (
+          <div className="absolute top-2 right-2 z-10 flex items-center gap-2 rounded-md bg-amber-950/90 px-3 py-1.5 text-xs text-amber-100 shadow-lg ring-1 ring-amber-700">
+            <span>
+              Unutar sklopa <b>„{open}“</b>
+            </span>
+            <button className="rounded border border-amber-600 bg-amber-900 px-2 py-0.5 font-semibold hover:bg-amber-800" onClick={exitAssembly}>
+              Izađi (Esc)
+            </button>
+          </div>
+        )}
+        {joinFor && edit && (
+          <AssemblyDialog
+            title="Spoji u sklop"
+            count={joinFor.length}
+            plates={new Set([...platesWith(members, panels, joinFor), ...extraPlates]).size}
+            initial={suggestAssemblyName(members, panels, joinFor)}
+            taken={assemblyNames(
+              members.filter((_, i) => !joinFor.includes(i)),
+              panels,
+            )}
+            onClose={() => {
+              setJoinFor(null);
+              box.current?.focus({ preventScroll: true });
+            }}
+            onSubmit={(name) => {
+              const r = joinAssembly(members, panels, joinFor, [...platesWith(members, panels, joinFor), ...extraPlates], name);
+              edit.applyDrawing(r.members, r.panels);
+              onSelect(joinFor);
+              setJoinFor(null);
+              clearExtra();
+              box.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
+        {renameFor && edit && (
+          <AssemblyDialog
+            title="Preimenuj sklop"
+            count={assemblyIndices(members, renameFor).length}
+            initial={renameFor}
+            taken={assemblyNames(members, panels).filter((n) => n !== renameFor)}
+            onClose={() => {
+              setRenameFor(null);
+              box.current?.focus({ preventScroll: true });
+            }}
+            onSubmit={(name) => {
+              const r = renameAssembly(members, panels, renameFor, name);
+              edit.applyDrawing(r.members, r.panels);
+              setRenameFor(null);
+              box.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
         {plateFor !== null && edit && panels[plateFor] && (
           <PlateEditor
             initial={panels[plateFor]}
