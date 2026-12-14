@@ -31,6 +31,11 @@ import {
   wholeAssemblies,
   withoutPieces,
 } from "@/lib/assembly";
+import { ModelTools, type ModelToolsHandle } from "@/components/viewer3d/ModelTools";
+import { MeasureBox, ToolHint, ToolPalette, type Tool } from "@/components/viewer3d/ToolOverlay";
+import { createToolStatus } from "@/lib/viewer3d/toolStatus";
+import type { Grab } from "@/lib/viewer3d/infer";
+import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { AssemblyDialog } from "@/components/sketch/AssemblyDialog";
 import { useExtraPlates } from "@/components/sketch/useExtraPlates";
 import { PlateEditor } from "@/components/sketch/PlateEditor";
@@ -51,7 +56,8 @@ export interface Edit3D {
    * plate). What should follow only if the user agreed (the new selection, the clipboard) goes in `onDone`.
    */
   applyDrawing: (members: MemberDraft[], panels: PanelDraft[], mergeKey?: string, onDone?: () => void) => void;
-  onStartEdit: () => void;
+  /** Starts edit mode; false when the user declined. */
+  onStartEdit: () => Promise<boolean>;
   onSave: () => void;
   onCancel: () => void;
   onUndo: () => void;
@@ -107,10 +113,12 @@ const COLORS = { steel: "#9aa6b2", edge: "#1b232b", selected: "#ff8a3d", highlig
 const PALETTE = ["#5fb3f9", "#ffb86b", "#7ddc7d", "#f78fb3", "#c9a0ff", "#ffe066", "#4fd8c8", "#ff8f70", "#a3b8ff", "#d4e157", "#e0a96d", "#9ee6ff"];
 
 type ColorMode = "steel" | "profile" | "group";
-type Tool = "select" | "measure" | "angle";
 
 /** How far a measuring click looks for a corner to snap to, in screen pixels. */
 const SNAP_PX = 14;
+
+/** SketchUp's keys for the tools. */
+const TOOL_KEYS: Record<string, Tool | undefined> = { " ": "select", l: "draw", m: "move", t: "measure" };
 
 const EMPTY: ReadonlySet<number> = new Set();
 
@@ -135,9 +143,11 @@ interface Piece {
  * drawing and the tables. Groups can be hidden, the model coloured by group or profile, pulled
  * apart (exploded) and measured.
  */
-export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalog = NO_ITEMS, memberPos, highlight, onHighlight, selected, onSelect, scene, edit, openAssembly = null, onOpenAssembly }: Viewer3DProps) {
+export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalog = NO_ITEMS, memberPos, highlight, onHighlight, selected: chosenPieces, onSelect, scene, edit, openAssembly = null, onOpenAssembly }: Viewer3DProps) {
   // What the user had set up the last time this project's 3D view was open.
   const [recalled] = useState(() => recall3D(scene));
+  // An undo may take away a piece that is still selected.
+  const selected = useMemo(() => (chosenPieces.every((i) => i < members.length) ? chosenPieces : chosenPieces.filter((i) => i < members.length)), [chosenPieces, members]);
   const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
   const itemByCode = useMemo(() => new Map(catalog.map((c) => [c.code, c])), [catalog]);
 
@@ -321,7 +331,17 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       pad,
     );
   }, [bounds, explode, pieces, members, pad]);
-  const [tool, setTool] = useState<Tool>("select");
+  const [chosen, setTool] = useState<Tool>("select");
+  // Drawing and moving go with edit mode, and end with it.
+  const modelling = !!edit?.editing && (chosen === "draw" || chosen === "move") ? chosen : null;
+  const tool: Tool = modelling ?? (chosen === "draw" || chosen === "move" ? "select" : chosen);
+  const tools = useRef<ModelToolsHandle>(null);
+  const [toolStatus] = useState(createToolStatus);
+  /** What new bars are drawn with. */
+  const [drawProfile, setDrawProfile] = useState(
+    () => members[members.length - 1]?.profileCode ?? profiles.find((p) => p.code === "KV-40x40x1.8")?.code ?? profiles[0]?.code ?? "",
+  );
+  const [drawTurned, setDrawTurned] = useState(false);
   const [points, setPoints] = useState<Vector3[]>([]);
   const down = useRef<{ x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -334,12 +354,14 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
 
   /** While choosing, the pointer goes through the faded pieces outside the open assembly, to what is behind them. */
   const seeThrough = (index: number) => tool === "select" && isLocked(index);
+  /** Drawing a bar or moving pieces, what the pointer passes over does not light up. */
+  const aiming = () => tool === "draw" || !!tools.current?.busy();
 
   function pick(e: ThreeEvent<MouseEvent>, index: number) {
     if (seeThrough(index)) return;
     e.stopPropagation();
     // A drag that orbits the model ends in a click too; only a real click selects.
-    if (e.delta > 4) return;
+    if (e.delta > 4 || modelling) return;
     if (tool === "measure" || tool === "angle") {
       const p = snapToCorner(e, box.current);
       const full = tool === "measure" ? 2 : 3;
@@ -526,7 +548,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
         "separator",
         { label: "Uklopi prikaz", onClick: () => fitPreset(preset) },
         ...(selected.length ? [{ label: "Približi izabrano", onClick: () => zoomTo(selected) }] : []),
-        ...(edit && !editing ? (["separator", { label: "✎ Uredi crtež", title: edit.editHint, onClick: edit.onStartEdit }] satisfies MenuItem[]) : []),
+        ...(edit && !editing ? (["separator", { label: "✎ Uredi crtež", title: edit.editHint, onClick: () => void edit.onStartEdit() }] satisfies MenuItem[]) : []),
       ];
     }
     const n = sel.length;
@@ -796,11 +818,30 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     return v ? [v[0] || 0, 0, v[1] || 0] : null;
   }
 
-  function chooseTool(t: Tool) {
+  async function chooseTool(t: Tool) {
+    const edits = t === "draw" || t === "move";
+    if (edits && !edit?.editing && !(await edit?.onStartEdit())) return;
+    tools.current?.cancel();
     setTool(t);
     setPoints([]);
+    setHover(null);
+    if (t === "draw") onSelect([]);
     // Distances only mean something on the assembled model.
     if (t !== "select") setExplode(0);
+    box.current?.focus({ preventScroll: true });
+  }
+
+  /** What the move tool takes along with the piece or plate it grabbed. */
+  function targetOf(g: Grab): { members: number[]; plate: number | null } | { error: string } {
+    if (g.bar !== undefined) {
+      if (isLocked(g.bar)) return { error: `Ovaj deo nije u sklopu „${open}“. Esc izlazi iz sklopa` };
+      return { members: selSet.has(g.bar) ? selected : whole([g.bar]), plate: null };
+    }
+    const k = g.plate!;
+    const owner = plateOwner(members, panels[k], open);
+    if (owner) return { members: assemblyIndices(members, owner), plate: null };
+    if (plateLocked(panels[k], open)) return { error: `Ova ploča nije u sklopu „${open}“. Esc izlazi iz sklopa` };
+    return panels[k].cut ? { members: [], plate: k } : { error: "Ploča u ramu se pomera zajedno sa svojim šipkama" };
   }
 
   const toggleGroup = (g: string) =>
@@ -817,7 +858,9 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   const floorY = min[1];
   const span = Math.max(max[0] - min[0], max[2] - min[2], 1000);
   const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 500);
-  const visible = pieces.filter((p) => !hidden.has(p.group) && !hiddenSet.has(p.index));
+  const visible = useMemo(() => pieces.filter((p) => !hidden.has(p.group) && !hiddenSet.has(p.index)), [pieces, hidden, hiddenSet]);
+  const visibleBars = useMemo(() => visible.map((p) => p.index), [visible]);
+  const visiblePlates = useMemo(() => panels.flatMap((p, k) => (hidden.has(p.group) ? [] : [k])), [panels, hidden]);
   const hiddenCount = groups.filter(([g]) => hidden.has(g)).length;
   const measured = tool === "measure" && points.length === 2 ? points[1].clone().sub(points[0]) : null;
   // The protractor: the vertex first, then a point on each arm; the angle is the true one in space.
@@ -855,23 +898,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
         <button className="btn btn-ghost px-2.5 py-1.5 text-xs" onClick={() => fitPreset(preset)} title="Vrati ceo model u kadar">
           ⤢ Uklopi
         </button>
-        <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
-          {(
-            [
-              ["select", "↖ Izbor"],
-              ["measure", "📏 Meri"],
-              ["angle", "📐 Ugao"],
-            ] as const
-          ).map(([t, label]) => (
-            <button
-              key={t}
-              className={`px-3 py-1.5 text-xs font-semibold ${tool === t ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
-              onClick={() => chooseTool(t)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
         <button
           className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${groupsOpen ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 text-steel-300 hover:border-steel-400"}`}
           onClick={() => setGroupsOpen(!groupsOpen)}
@@ -896,7 +922,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             value={Math.round(explode * 100)}
             onChange={(e) => {
               setExplode(Number(e.target.value) / 100);
-              if (tool !== "select") chooseTool("select");
+              if (tool !== "select") void chooseTool("select");
             }}
             className="w-28 accent-spark-500"
           />
@@ -932,7 +958,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                 </button>
               </>
             ) : (
-              <button className="btn btn-ghost" onClick={edit.onStartEdit} title={edit.editHint}>
+              <button className="btn btn-ghost" onClick={() => void edit.onStartEdit()} title={edit.editHint}>
                 ✎ Uredi
               </button>
             )}
@@ -958,6 +984,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           const r = rightDown.current;
           rightDown.current = null;
           if (e.button !== 2 || !r || Math.hypot(e.clientX - r.x, e.clientY - r.y) > 4) return;
+          // Drawing or moving, a right click gives up the piece begun.
+          if (tools.current?.cancel()) return;
           if (tool === "angle") {
             // Measuring an angle, a right click gives up the angle begun or clears the one shown.
             setPoints([]);
@@ -973,7 +1001,23 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           setMenu({ x: e.clientX, y: e.clientY, index: r.index, hole: r.hole, fitting: r.fitting, plate: r.index === null ? r.plate : undefined });
         }}
         onContextMenu={(e) => e.preventDefault()}
+        onMouseDown={(e) => {
+          // The middle button turns the model; the browser would start its own scrolling.
+          if (e.button === 1) e.preventDefault();
+        }}
         onKeyDown={(e) => {
+          // Keys for the tools count in the view itself and in the measure box, not in a dialog or on a button over it.
+          const inView = e.target === e.currentTarget;
+          const inMeasure = (e.target as HTMLElement).dataset.measure !== undefined;
+          if (modelling && (inView || inMeasure) && tools.current?.key(e)) {
+            if (inMeasure) box.current?.focus({ preventScroll: true });
+            e.preventDefault();
+            return;
+          }
+          if (modelling && e.key === "Escape") {
+            void chooseTool("select");
+            return;
+          }
           if (e.key === "Escape") {
             if (points.length) setPoints([]);
             else if (selected.length) onSelect([]);
@@ -983,7 +1027,13 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           }
           const mod = e.ctrlKey || e.metaKey;
           const typingHere = ["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement).tagName);
-          const axis = !typingHere && edit?.editing && (selected.length || (selPlate !== null && panels[selPlate]?.cut)) ? arrowAxis(e.key) : null;
+          const shortcut = mod || e.altKey || !inView ? undefined : TOOL_KEYS[e.key.toLowerCase()];
+          if (shortcut && (edit || (shortcut !== "draw" && shortcut !== "move"))) {
+            e.preventDefault();
+            void chooseTool(shortcut);
+            return;
+          }
+          const axis = !typingHere && tool !== "draw" && edit?.editing && (selected.length || (selPlate !== null && panels[selPlate]?.cut)) ? arrowAxis(e.key) : null;
           if (axis) {
             // With pieces chosen, the arrows move them instead of the camera: 10 mm, Shift 1 mm, Ctrl 100 mm.
             e.preventDefault();
@@ -1063,7 +1113,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             const base = colorOf(p);
             const color = isSel ? COLORS.selected : lit && colorMode === "steel" ? COLORS.highlight : base;
             return (
-              <group key={p.index} position={[p.spread.x * explode, p.spread.y * explode, p.spread.z * explode]}>
+              <group key={p.index} userData={{ pieceGroup: p.index }} position={[p.spread.x * explode, p.spread.y * explode, p.spread.z * explode]}>
                 <group matrix={p.matrix} matrixAutoUpdate={false}>
                   <mesh
                     geometry={p.geometry}
@@ -1079,6 +1129,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                     onPointerOver={(e) => {
                       if (seeThrough(p.index)) return;
                       e.stopPropagation();
+                      if (aiming()) return;
                       setHover(p.index);
                       onHighlight?.(p.pos);
                     }}
@@ -1122,6 +1173,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                       onPointerOver={(e) => {
                         if (seeThrough(p.index)) return;
                         e.stopPropagation();
+                        if (aiming()) return;
                         setHoverHole(key);
                         setHover(p.index);
                       }}
@@ -1150,6 +1202,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                       onPointerOver={(e) => {
                         if (seeThrough(p.index)) return;
                         e.stopPropagation();
+                        if (aiming()) return;
                         setHoverFit(key);
                         setHover(p.index);
                       }}
@@ -1174,7 +1227,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
               const centre = new Vector3((min0[0] + max0[0]) / 2, (min0[1] + max0[1]) / 2, (min0[2] + max0[2]) / 2);
               const d = pl.mid.clone().sub(centre).multiplyScalar(0.5 * explode);
               return (
-                <group key={`plate${k}`} position={[d.x, d.y, d.z]}>
+                <group key={`plate${k}`} userData={{ plateGroup: k }} position={[d.x, d.y, d.z]}>
                   <mesh
                     geometry={pl.geometry}
                     renderOrder={1}
@@ -1198,7 +1251,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                       rightDown.current.plate = k;
                     }}
                     onPointerOver={(e) => {
-                      if (!overPiece(e)) setHoverPlate(k);
+                      if (!overPiece(e) && !aiming()) setHoverPlate(k);
                     }}
                     onPointerOut={() => setHoverPlate((x) => (x === k ? null : x))}
                   >
@@ -1251,8 +1304,49 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             </>
           )}
 
+          {modelling && edit && (
+            <ModelTools
+              key={modelling}
+              ref={tools}
+              tool={modelling}
+              members={members}
+              panels={panels}
+              byCode={byCode}
+              cuts={cuts}
+              bars={visibleBars}
+              plates={visiblePlates}
+              profileCode={drawProfile}
+              turned={drawTurned}
+              open={open}
+              targetOf={targetOf}
+              onSelect={(t) => {
+                setSelPlate(t.plate);
+                onSelect(t.members);
+              }}
+              onDraw={(next, key) => edit.applyDrawing(next, panels, key)}
+              onMove={(next, nextPanels, t, key) => (t.plate === null ? edit.apply(next, key) : edit.applyDrawing(next, nextPanels, key))}
+              status={toolStatus}
+            />
+          )}
+
           <CameraRig fitBounds={viewBounds} fit={fit} initial={recalled?.camera ?? null} onCamera={rememberCamera} keyScope={box} />
         </Canvas>
+
+        <ToolPalette tool={tool} canEdit={!!edit} onTool={(t) => void chooseTool(t)} />
+        {tool === "draw" && (
+          <div className="absolute top-2 left-[4.5rem] z-10 flex items-center gap-2 rounded-md bg-steel-950/90 px-2 py-1.5 text-xs text-steel-300 ring-1 ring-steel-700">
+            <ProfileSelect profiles={profiles} value={drawProfile} onChange={(code) => (setDrawProfile(code), box.current?.focus({ preventScroll: true }))} className="input w-44 py-1 text-xs" />
+            <button
+              className={`rounded border px-2 py-1 font-semibold ${drawTurned ? "border-spark-500 bg-spark-500/15 text-spark-200" : "border-steel-600 text-steel-300 hover:border-steel-400"}`}
+              aria-pressed={drawTurned}
+              title="Profil okrenut za četvrtinu oko svoje ose (pravougaona cev na nož ili na pljoštimice)"
+              onClick={() => (setDrawTurned(!drawTurned), box.current?.focus({ preventScroll: true }))}
+            >
+              ⟳ 90°
+            </button>
+          </div>
+        )}
+        {modelling && <MeasureBox store={toolStatus} onEnter={() => tools.current?.enter()} />}
 
         {groupsOpen && (
           <div className="absolute top-2 right-2 flex max-h-[calc(100%-3.5rem)] w-64 flex-col rounded-md bg-steel-950/90 text-xs ring-1 ring-steel-700">
@@ -1289,7 +1383,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
         )}
 
         {colorMode === "profile" && (
-          <div className="pointer-events-none absolute top-2 left-2 space-y-0.5 rounded bg-steel-950/80 px-2 py-1.5 text-[11px] text-steel-200">
+          <div className={`pointer-events-none absolute left-[4.5rem] space-y-0.5 rounded bg-steel-950/80 px-2 py-1.5 text-[11px] text-steel-200 ${tool === "draw" ? "top-14" : "top-2"}`}>
             {profileOrder.map((code, i) => (
               <div key={code} className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />
@@ -1410,8 +1504,10 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           />
         )}
 
-        <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-steel-950/80 px-2 py-1 text-[11px] text-steel-300">
-          {tool === "angle" ? (
+        <div className={`pointer-events-none absolute left-2 rounded bg-steel-950/80 px-2 py-1 text-[11px] text-steel-300 max-md:right-2 ${modelling ? "bottom-2 max-md:bottom-14 md:max-w-[calc(100%-15rem)]" : "bottom-2"}`}>
+          {modelling ? (
+            <ToolHint store={toolStatus} />
+          ) : tool === "angle" ? (
             points.length === 0 ? (
               "Klikni teme ugla (gde se šipke sastaju) – lepi se za uglove delova"
             ) : points.length === 1 ? (
@@ -1442,7 +1538,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           ) : selected.length > 1 ? (
             `Izabrano ${selected.length}`
           ) : (
-            "Okreći levim tasterom, pomeraj desnim ili strelicama / WASD (Q/E dole/gore, Shift brže), zumiraj točkićem · desni klik za meni · na telefonu sa dva prsta"
+            "Okreći levim tasterom ili točkićem, pomeraj desnim ili strelicama / WASD (Q/E dole/gore, Shift brže), zumiraj okretanjem točkića · desni klik za meni · na telefonu sa dva prsta"
           )}
         </div>
       </div>
@@ -1719,8 +1815,10 @@ function CameraRig({
       ref={controls}
       makeDefault
       enableDamping={false}
+      // The wheel zooms to what is under the pointer, as in SketchUp.
+      zoomToCursor
       onEnd={report}
-      mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }}
+      mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN }}
       // One finger is left to the page; -1 matches no touch action.
       touches={{ ONE: -1 as TOUCH, TWO: TOUCH.DOLLY_ROTATE }}
     />

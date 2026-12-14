@@ -38,6 +38,12 @@ export function number(value: number, digits = 0): string {
   return new Intl.NumberFormat(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
 }
 
+/** A measure in mm as short as it can be: "960", "812,5". */
+export function measure(value: number): string {
+  const v = Math.round(value * 10) / 10;
+  return number(v, Number.isInteger(v) ? 0 : 1);
+}
+
 export function mm(value: number): string {
   return `${number(Math.round(value))} mm`;
 }
