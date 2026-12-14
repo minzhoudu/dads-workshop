@@ -3,14 +3,16 @@
 import { useEffect, useId, useState } from "react";
 import { listParts, savePart } from "@/app/actions";
 import { BusyLabel } from "@/components/ui/Spinner";
+import { levels, titleOf, within } from "@/lib/assembly";
 import { partFromPieces, piecesWord, platesWord } from "@/lib/parts";
 import type { MemberDraft, PanelDraft } from "@/lib/types";
 
 /** The name a part is first offered: the pieces' group when they share one, else the first one's name. */
 function suggestedName(pieces: MemberDraft[]): string {
   // One assembly saved whole is named after it.
-  const assemblies = new Set(pieces.map((m) => m.assembly));
-  if (assemblies.size === 1 && pieces[0].assembly) return pieces[0].assembly;
+  const first = pieces[0]?.assembly;
+  const around = first && levels(first).findLast((path) => pieces.every((m) => within(m.assembly, path)));
+  if (around) return titleOf(around);
   const groups = new Set(pieces.map((m) => m.group));
   if (groups.size === 1 && pieces[0].group) return pieces[0].group;
   return pieces[0]?.label || "Moj deo";

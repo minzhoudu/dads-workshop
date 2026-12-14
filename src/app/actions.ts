@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
 import { parts, projects, settings } from "@/db/schema";
+import { MAX_ASSEMBLY_PATH } from "@/lib/assembly";
 import { CUSTOM, getGenerator } from "@/lib/generators";
 import { logEvent } from "@/lib/events";
 import { materialize } from "@/lib/materialize";
@@ -42,7 +43,7 @@ const fittingSchema = z.object({
 
 const memberSchema = z.object({
   group: z.string().max(120),
-  assembly: z.string().max(120).optional(),
+  assembly: z.string().max(MAX_ASSEMBLY_PATH).optional(),
   label: z.string().max(120),
   profileCode: z.string().min(1),
   a: vec3,
@@ -59,7 +60,7 @@ const memberSchema = z.object({
 
 const panelSchema = z.object({
   group: z.string().max(120),
-  assembly: z.string().max(120).optional(),
+  assembly: z.string().max(MAX_ASSEMBLY_PATH).optional(),
   label: z.string().max(120),
   material: z.string().min(1).max(60),
   origin: vec3,

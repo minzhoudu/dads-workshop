@@ -1,5 +1,6 @@
 "use client";
 
+import { within } from "@/lib/assembly";
 import { useState } from "react";
 import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
@@ -334,7 +335,7 @@ function CopyTools({ members, selected, view, onCopy, onMirror, onSelect, onDele
           ⇅ Ogledalo gore-dole
         </button>
         {group && (
-          <button className={btn} onClick={() => onSelect(members.flatMap((m, i) => (m.group === group && (!openAssembly || m.assembly === openAssembly) ? [i] : [])))}>
+          <button className={btn} onClick={() => onSelect(members.flatMap((m, i) => (m.group === group && (!openAssembly || within(m.assembly, openAssembly)) ? [i] : [])))}>
             Izaberi celu grupu „{group}“
           </button>
         )}

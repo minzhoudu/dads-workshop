@@ -1,3 +1,4 @@
+import { mirroredPath } from "@/lib/assembly";
 import { sectionFrame } from "@/lib/joints";
 import { panelCorners } from "@/lib/panels";
 import type { MemberDraft, PanelDraft, PanelPlace, Vec3 } from "@/lib/types";
@@ -85,10 +86,13 @@ export function mirrorPanel(p: PanelDraft, axis: Axis, at: number): PanelDraft {
   return out;
 }
 
+/** `list` after it was mirrored: the linked assemblies whole in it are copies of the other hand now. `open` is the one it is in. */
+export const otherHand = <T extends { assembly?: string }>(list: T[], open: string | null = null): T[] => list.map((x) => (x.assembly ? { ...x, assembly: mirroredPath(x.assembly, open) } : x));
+
 /** A part (pieces and plates) reflected in the middle of its own extent along `axis`. */
 export function mirrorPart(pieces: MemberDraft[], panels: PanelDraft[], axis: Axis): { pieces: MemberDraft[]; panels: PanelDraft[] } {
   const vs = [...pieces.flatMap((m) => [m.a[axis], m.b[axis]]), ...panels.flatMap((p) => panelCorners(p).map((c) => c[axis]))];
   if (!vs.length) return { pieces, panels };
   const mid = (Math.min(...vs) + Math.max(...vs)) / 2;
-  return { pieces: pieces.map((m) => mirrorMember(m, axis, mid)), panels: panels.map((q) => mirrorPanel(q, axis, mid)) };
+  return { pieces: otherHand(pieces.map((m) => mirrorMember(m, axis, mid))), panels: otherHand(panels.map((q) => mirrorPanel(q, axis, mid))) };
 }

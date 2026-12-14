@@ -18,9 +18,11 @@ import { generatedItems } from "@/lib/materialize";
 import { computePrice, costSections, type PricingInput, type SteelPricing } from "@/lib/pricing";
 import { fittingItems } from "@/lib/fittings";
 import { withoutPieces } from "@/lib/assembly";
+import { syncLinked } from "@/lib/linked";
 import { followPanels, panelItems } from "@/lib/panels";
 import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
 import { useHistory } from "@/lib/useHistory";
+import { MAX_PIECES } from "@/lib/viewer3d/change";
 import { CutList } from "./CutList";
 import { ItemsEditor } from "./ItemsEditor";
 import { MembersEditor } from "./MembersEditor";
@@ -159,6 +161,7 @@ export function ProjectWorkspace({
     }
   }, [generator, params, profiles, catalog, customMembers]);
 
+  const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
   const { positions, memberPos } = useMemo(() => buildPositions(generated.members, profiles), [generated.members, profiles]);
   const stock = useMemo(() => planStock(positions, settings.kerfMm), [positions, settings.kerfMm]);
   const panels = generator === CUSTOM ? customPanels : NO_PANELS;
@@ -321,6 +324,21 @@ export function ProjectWorkspace({
     setSaved(false);
   };
   /**
+   * Puts a changed drawing in place: every change goes through here, so one made to a linked assembly
+   * is made to all its copies. False (and a message) when the project would get too big to save.
+   */
+  const commit = (next: Drawing, mergeKey?: string): Drawing | null => {
+    const synced = syncLinked({ members: generated.members, panels }, next, byCode, openAssembly);
+    if (synced.members.length > MAX_PIECES && synced.members.length > generated.members.length) {
+      setError(`Projekat može imati najviše ${MAX_PIECES} delova, a ovom izmenom bi ih bilo ${synced.members.length}. Izmena nije urađena.`);
+      return null;
+    }
+    setError(null);
+    history.set(synced, mergeKey);
+    markDirty();
+    return synced;
+  };
+  /**
    * A run of changes under one merge key (a drag, repeated nudges) and the drawing before it: plates
    * follow the bars from where they were when the run began, so bars passing over another plate on
    * the way never pick it up.
@@ -333,20 +351,16 @@ export function ProjectWorkspace({
     const goingOn =
       !!mergeKey && !!run && run.key === mergeKey && run.made.has(customMembers) && run.made.has(customPanels) && run.before.members.length === members.length;
     const before = goingOn ? run!.before : { members: customMembers, panels: customPanels };
-    const next = { members, panels: followPanels(before.members, members, before.panels) };
+    const next = commit({ members, panels: followPanels(before.members, members, before.panels) }, mergeKey);
+    if (!next) return;
     if (mergeKey) {
       const made = goingOn ? run!.made : new WeakSet<object>([before.members, before.panels]);
       made.add(next.members);
       made.add(next.panels);
       followRun.current = { key: mergeKey, before, made };
     } else followRun.current = null;
-    history.set(next, mergeKey);
-    markDirty();
   };
-  const setPanels = (next: PanelDraft[], mergeKey?: string) => {
-    history.set({ members: customMembers, panels: next }, mergeKey);
-    markDirty();
-  };
+  const setPanels = (next: PanelDraft[], mergeKey?: string) => void commit({ members: customMembers, panels: next }, mergeKey);
 
   /** Starts edit mode; it opens the interactive drawing unless `stay` (the 3D view edits too). False when the user declined. */
   async function startEditing(opts: { stay?: boolean } = {}): Promise<boolean> {
@@ -379,9 +393,7 @@ export function ProjectWorkspace({
   /** Pieces and plates changed together in the 3D view (copies with their plates, a changed plate). `onDone` runs only if the user agreed. */
   async function drawingFrom3D(members: MemberDraft[], panels: PanelDraft[], mergeKey?: string, onDone?: () => void) {
     if (!editing && !(await startEditing({ stay: true }))) return;
-    history.set({ members, panels }, mergeKey);
-    markDirty();
-    onDone?.();
+    if (commit({ members, panels }, mergeKey)) onDone?.();
   }
 
   function cancelEditing() {
@@ -426,8 +438,7 @@ export function ProjectWorkspace({
   /** Backspace/Delete in the cut list or the parts table: only while the drawing is being edited. */
   function deleteSelectedPieces() {
     if (!editing || generator !== CUSTOM || !selected.length) return;
-    history.set(withoutPieces(customMembers, customPanels, selected));
-    markDirty();
+    commit(withoutPieces(customMembers, customPanels, selected));
     setSelected([]);
   }
 
@@ -642,10 +653,7 @@ export function ProjectWorkspace({
                   onChange={setMembers}
                   panels={panels}
                   onPanelsChange={setPanels}
-                  onDrawingChange={(members, panels) => {
-                    history.set({ members, panels });
-                    markDirty();
-                  }}
+                  onDrawingChange={(members, panels) => void commit({ members, panels })}
                   onUndo={() => {
                     history.undo();
                     markDirty();

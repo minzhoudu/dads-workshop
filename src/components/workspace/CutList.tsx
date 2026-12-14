@@ -5,7 +5,7 @@ import { pickPosition, type Position, type StockPlan } from "@/lib/cutlist";
 import { money, number, plural } from "@/lib/format";
 import { panelMaterial, panelPurchases, panelRows, panelSize } from "@/lib/panels";
 import type { MemberDraft, PanelDraft } from "@/lib/types";
-import { assemblyRows, type AssemblyRow } from "@/lib/assembly";
+import { assemblyRows, within, type AssemblyRow } from "@/lib/assembly";
 import { PlateDrawing } from "@/components/sketch/PlateDrawing";
 import { SheetLayouts } from "./SheetLayouts";
 
@@ -328,7 +328,7 @@ function AssemblyList({
   });
   if (!rows.length) return null;
   const selSet = new Set(selected);
-  const piecesOf = (r: AssemblyRow) => members.flatMap((m, i) => (m.assembly && r.names.includes(m.assembly) ? [i] : []));
+  const piecesOf = (r: AssemblyRow) => members.flatMap((m, i) => (r.paths.some((path) => within(m.assembly, path)) ? [i] : []));
   return (
     <>
       <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Sklopovi (vare se kao celina)</h3>
@@ -347,7 +347,7 @@ function AssemblyList({
               const idx = piecesOf(r);
               const on = idx.length > 0 && idx.every((i) => selSet.has(i));
               return (
-                <tr key={r.names.join("|")} onClick={() => onSelect(idx)} className={`cursor-pointer select-none ${on ? "bg-spark-500/25" : "hover:bg-steel-850"}`}>
+                <tr key={r.paths[0]} onClick={() => onSelect(idx)} className={`cursor-pointer select-none ${on ? "bg-spark-500/25" : "hover:bg-steel-850"}`}>
                   <td className="font-semibold text-steel-100">{r.names.join(", ")}</td>
                   <td className="text-right tabular-nums">{r.quantity}</td>
                   <td className="text-steel-300">
@@ -356,6 +356,11 @@ function AssemblyList({
                         <span key={p.no} className="inline-flex items-center gap-1 whitespace-nowrap">
                           <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-sky-300/50 bg-[#0c3a66] text-[11px] font-semibold text-sky-50">{p.no}</span>
                           <span className="tabular-nums">× {p.quantity}</span>
+                        </span>
+                      ))}
+                      {r.subs.map((x) => (
+                        <span key={x.name} className="whitespace-nowrap">
+                          „{x.name}“ × {x.quantity}
                         </span>
                       ))}
                       {r.plates > 0 && <span className="whitespace-nowrap text-steel-400">+ {r.plates} {plural(r.plates, "ploča", "ploče", "ploča")}</span>}

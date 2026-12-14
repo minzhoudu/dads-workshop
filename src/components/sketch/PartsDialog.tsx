@@ -29,8 +29,8 @@ export function PartsDialog({
   view: ViewDef;
   byCode: Map<string, ProfileLite>;
   onClose: () => void;
-  /** The pieces and plates to add, mirrored as chosen and in a group named after the part. */
-  onInsert: (pieces: MemberDraft[], plates: PanelDraft[]) => void;
+  /** The pieces and plates to add, mirrored as chosen and in a group named after the part, and the part's name. */
+  onInsert: (pieces: MemberDraft[], plates: PanelDraft[], name: string) => void;
 }) {
   const [rows, setRows] = useState<PartRow[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -66,8 +66,8 @@ export function PartsDialog({
   const missing = [...new Set(pieces.map((m) => m.profileCode).filter((c) => !byCode.has(c)))];
 
   function insert() {
-    if (!pieces.length || missing.length) return;
-    onInsert(pieces, plates);
+    if (!part || !pieces.length || missing.length) return;
+    onInsert(pieces, plates, part.name);
   }
 
   async function remove(r: PartRow) {

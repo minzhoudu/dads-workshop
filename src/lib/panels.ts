@@ -1,3 +1,4 @@
+import { within } from "@/lib/assembly";
 import { resolveCuts, sectionFrame, sectionPoints } from "./joints";
 import { cutArea, holesSummary, outlinePoints, type Pt } from "./plates";
 import { project, type P2, type ViewDef } from "./sketch/views";
@@ -295,17 +296,18 @@ export function followPanels(before: MemberDraft[], after: MemberDraft[], panels
   };
   // A plate of an assembly goes with that assembly's bars only, never with a bar of another one
   // passing over it; when the whole assembly moves as one, its plates move with it wherever they lie.
-  const owners = new Map<string, number[]>();
-  before.forEach((m, i) => {
-    if (m.assembly) owners.set(m.assembly, [...(owners.get(m.assembly) ?? []), i]);
-  });
+  const owners = new Map<string, Set<number>>();
+  for (const p of panels) {
+    if (!p.assembly || owners.has(p.assembly)) continue;
+    const own = p.assembly;
+    owners.set(own, new Set(before.flatMap((m, i) => (within(m.assembly, own) ? [i] : []))));
+  }
   let changed = false;
   const out = panels.map((p) => {
     const mine = p.assembly ? owners.get(p.assembly) : undefined;
     let pool = allEnds;
-    if (mine) {
-      const set = new Set(mine);
-      pool = allEnds.filter((e) => set.has(e.i));
+    if (mine?.size) {
+      pool = allEnds.filter((e) => mine.has(e.i));
       const d0 = pool[0].d;
       if (pool.every((e) => len(sub(e.d, d0)) < 0.01)) {
         if (len(d0) < 0.01) return p;

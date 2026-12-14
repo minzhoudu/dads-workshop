@@ -1,3 +1,4 @@
+import { putIn } from "@/lib/assembly";
 import { sectionFrame, type SectionLie } from "@/lib/joints";
 import { FLIP_PLACE } from "@/lib/mirror";
 import { followPanels, panelNormal, panelSize } from "@/lib/panels";
@@ -32,10 +33,10 @@ export type Change = { kind: "shift"; d: Vec3 } | { kind: "turn"; c: Vec3; axis:
 const times = (ch: Change, k: number): Change => (ch.kind === "shift" ? { ...ch, d: mul(ch.d, k) } : { ...ch, deg: ch.deg * k });
 
 /** Most pieces a project can be saved with (the save refuses more). */
-const MAX_PIECES = 2000;
+export const MAX_PIECES = 2000;
 
 /** Turns that leave the section looking the same: a tube is the same upside down, a square one on every side. */
-const SAME_AFTER: Partial<Record<ProfileKind, number>> = { rect_tube: 180, flat_bar: 180, square_tube: 90, square_bar: 90 };
+export const SAME_AFTER: Partial<Record<ProfileKind, number>> = { rect_tube: 180, flat_bar: 180, square_tube: 90, square_bar: 90 };
 
 /**
  * The `turned` and `roll` that point the larger side of the section of the piece from `a` to `b`
@@ -56,9 +57,14 @@ export function lieToward(a: Vec3, b: Vec3, want: Vec3, kind?: ProfileKind): Sec
   return { roll: deg };
 }
 
-/** The piece turned about the line through `c` along `axis`, its section with it. */
-export function turnMember(m: MemberDraft, c: Vec3, axis: Vec3, deg: number, kind?: ProfileKind): MemberDraft {
-  const at = (p: Vec3) => roundPoint(add(c, turnVector(sub(p, c), axis, deg)));
+/** A rigid motion: where points go (`at`) and how directions turn (`turn`). */
+export interface Motion {
+  at: (p: Vec3) => Vec3;
+  turn: (v: Vec3) => Vec3;
+}
+
+/** The piece moved by a rigid motion, its section with it. */
+export function carryMember(m: MemberDraft, { at, turn }: Motion, kind?: ProfileKind): MemberDraft {
   const out: MemberDraft = { ...m, a: at(m.a), b: at(m.b) };
   const f = sectionFrame(m.a, m.b, m);
   if (!f) return out;
@@ -66,8 +72,14 @@ export function turnMember(m: MemberDraft, c: Vec3, axis: Vec3, deg: number, kin
   delete out.roll;
   // Holes and hardware sit on a side of the section, so there only the very same turn will do.
   const plain = m.holes?.length || m.fittings?.length ? undefined : kind;
-  return { ...out, ...lieToward(out.a, out.b, turnVector(f.ex, axis, deg), plain) };
+  return { ...out, ...lieToward(out.a, out.b, turn(f.ex), plain) };
 }
+
+/** The motion that turns about the line through `c` along `axis`. */
+const turning = (c: Vec3, axis: Vec3, deg: number): Motion => ({ at: (p) => roundPoint(add(c, turnVector(sub(p, c), axis, deg))), turn: (v) => turnVector(v, axis, deg) });
+
+/** The piece turned about the line through `c` along `axis`, its section with it. */
+export const turnMember = (m: MemberDraft, c: Vec3, axis: Vec3, deg: number, kind?: ProfileKind): MemberDraft => carryMember(m, turning(c, axis, deg), kind);
 
 /** The way of a plate's normal that counts as its "+" side: up, or along the axis it faces (see planFill). */
 function plusSide(n: Vec3): Vec3 {
@@ -75,11 +87,14 @@ function plusSide(n: Vec3): Vec3 {
   return n[k] < 0 ? mul(n, -1) : n;
 }
 
-export function turnPanel(p: PanelDraft, c: Vec3, axis: Vec3, deg: number): PanelDraft {
-  const out: PanelDraft = { ...p, origin: roundPoint(add(c, turnVector(sub(p.origin, c), axis, deg))), u: roundPoint(turnVector(p.u, axis, deg)), v: roundPoint(turnVector(p.v, axis, deg)) };
-  if (p.place && dot(turnVector(plusSide(panelNormal(p)), axis, deg), plusSide(panelNormal(out))) < 0) out.place = FLIP_PLACE[p.place];
+/** The plate moved by a rigid motion. */
+export function carryPanel(p: PanelDraft, { at, turn }: Motion): PanelDraft {
+  const out: PanelDraft = { ...p, origin: at(p.origin), u: roundPoint(turn(p.u)), v: roundPoint(turn(p.v)) };
+  if (p.place && dot(turn(plusSide(panelNormal(p))), plusSide(panelNormal(out))) < 0) out.place = FLIP_PLACE[p.place];
   return out;
 }
+
+export const turnPanel = (p: PanelDraft, c: Vec3, axis: Vec3, deg: number): PanelDraft => carryPanel(p, turning(c, axis, deg));
 
 const kindOf = (byCode: Map<string, ProfileLite>, m: MemberDraft) => byCode.get(m.profileCode)?.kind;
 
@@ -120,9 +135,7 @@ export function copied(
     const p = drawing.panels[k];
     if (target.plate === null) return p;
     // A plate copied on its own leaves its assembly, unless it goes into the open one.
-    const { assembly: _a, ...rest } = p;
-    void _a;
-    return open ? { ...rest, assembly: open } : rest;
+    return putIn(p, open ?? undefined);
   });
   let { members, panels } = drawing;
   const added: number[] = [];

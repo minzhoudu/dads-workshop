@@ -1,5 +1,5 @@
 import { endOnPlate, nextPanelLabel, panelCentre, panelCorners } from "@/lib/panels";
-import { assemblyNames, freshAssemblies, wholeAssemblies } from "./assembly";
+import { assemblyNames, cleanName, freshAssemblies, levels, pathIn, putIn, rebase, wholeAssemblies, within } from "./assembly";
 import { numberCopies } from "@/lib/sketch/labels";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
 
@@ -24,12 +24,12 @@ const PLATE_REACH = 60;
 export function platesWith(members: MemberDraft[], panels: PanelDraft[], indices: number[]): number[] {
   const list = indices.filter((i) => i < members.length).map((i) => members[i]);
   if (!list.length || !panels.length) return [];
-  const whole = new Set(wholeAssemblies(members, indices));
+  const whole = wholeAssemblies(members, indices);
   const named = new Set(assemblyNames(members));
   return panels.flatMap((p, k) => {
     // A name no piece carries any more ties the plate to nothing.
     const own = p.assembly && named.has(p.assembly) ? p.assembly : null;
-    if (own && whole.has(own)) return [k];
+    if (own && whole.some((name) => within(own, name))) return [k];
     return liesOn(p, own ? list.filter((m) => m.assembly === own) : list) ? [k] : [];
   });
 }
@@ -51,15 +51,16 @@ function liesOn(p: PanelDraft, pieces: MemberDraft[]): boolean {
 const r1 = (n: number) => Math.round(n * 10) / 10 || 0;
 
 /**
- * The pieces ready to keep as a part: moved so the lowest corner of their ends is at the origin, and
- * all in one group named after the part, so an inserted part shows up as one group.
+ * The pieces ready to keep as a part: moved so the lowest corner of their ends is at the origin, in
+ * one group and one assembly named after the part, so an inserted part is picked with one click.
+ * Assemblies inside it stay, with their links.
  */
 export function partFromPieces(pieces: MemberDraft[], name: string, panels: PanelDraft[] = []): { members: MemberDraft[]; panels: PanelDraft[] } {
-  // Pieces in one assembly or none become one assembly named after the part, so the inserted part
-  // is picked with one click; several assemblies (two gate leaves) keep theirs.
-  const own = assemblyNames(pieces, panels);
-  const asOne = pieces.length + panels.length > 1 && own.length <= 1;
-  const named = <T extends { assembly?: string }>(x: T): T => (asOne ? { ...x, assembly: name } : x);
+  // The innermost assembly they are all in gives way to the part's own; a single piece needs none.
+  const all = [...pieces, ...panels];
+  const around = all[0]?.assembly ? (levels(all[0].assembly).findLast((path) => all.every((x) => within(x.assembly, path))) ?? null) : null;
+  const top = all.length > 1 ? pathIn(null, cleanName(name) || "Deo") : null;
+  const named = <T extends { assembly?: string }>(x: T): T => putIn(x, x.assembly && x.assembly !== around ? rebase(x.assembly, around, top) : (top ?? undefined));
   const min = [0, 1, 2].map((k) => Math.min(...pieces.flatMap((m) => [m.a[k], m.b[k]]), ...panels.flatMap((p) => panelCorners(p).map((c) => c[k]))));
   const shift = (p: Vec3): Vec3 => [r1(p[0] - min[0]), r1(p[1] - min[1]), r1(p[2] - min[2])];
   return {

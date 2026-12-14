@@ -534,12 +534,15 @@ function SheetAssemblies({ data }: { data: SheetData }) {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.names.join("|")} className="break-inside-avoid">
+            <tr key={r.paths[0]} className="break-inside-avoid">
               <td className={`${td} font-bold`}>{r.names.join(", ")}</td>
               <td className={`${td} text-right font-bold`}>{r.quantity}</td>
               <td className={td}>
-                {r.parts.map((p) => `poz. ${p.no} × ${p.quantity}`).join(" · ")}
-                {r.plates > 0 && ` · ploča × ${r.plates}`}
+                {[
+                  ...r.parts.map((p) => `poz. ${p.no} × ${p.quantity}`),
+                  ...r.subs.map((x) => `„${x.name}“ × ${x.quantity}`),
+                  ...(r.plates ? [`ploča × ${r.plates}`] : []),
+                ].join(" · ")}
               </td>
               <td className={`${td} text-right whitespace-nowrap`}>{number(r.weightKg, 1)} kg</td>
               <td className={`${td} text-center`}>
