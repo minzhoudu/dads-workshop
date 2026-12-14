@@ -118,7 +118,7 @@ export function PartsDialog({
           </p>
         ) : rows.length === 0 ? (
           <p className="py-4 text-sm leading-relaxed text-steel-300">
-            Još nemaš sačuvanih delova. Izaberi na crtežu delove koje želiš da sačuvaš (npr. nosač sa rupama), pa desni klik →{" "}
+            Još nemaš sačuvanih delova. Izaberi delove koje želiš da sačuvaš (npr. nosač sa rupama), pa desni klik →{" "}
             <b>Sačuvaj kao moj deo…</b>
           </p>
         ) : (

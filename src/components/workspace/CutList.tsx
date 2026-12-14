@@ -83,12 +83,12 @@ export function CutList({
         </span>
       </h2>
       <p className="mb-3 text-xs text-steel-400">
-        Klik na poziciju označava njene delove na crtežu, Ctrl + klik dodaje još pozicija.{" "}
+        Klik na poziciju označava njene delove u 3D i na crtežu, Ctrl + klik dodaje još pozicija.{" "}
         {selected.length > 0 &&
           (canDelete ? (
             <span className="text-steel-300">Backspace ili Delete briše izabrane delove ({selected.length}).</span>
           ) : (
-            <span>Za brisanje uključi ✎ Uredi crtež.</span>
+            <span>Za brisanje uključi ✎ Uredi.</span>
           ))}
       </p>
       <div className="overflow-x-auto">
@@ -141,7 +141,7 @@ export function CutList({
                 </td>
                 <td className="text-right tabular-nums">
                   {selCount.has(p.no) && selCount.get(p.no)! < p.quantity ? (
-                    <span title="Izabrano na crtežu / ukupno">
+                    <span title="Izabrano / ukupno">
                       <span className="text-spark-300">{selCount.get(p.no)}</span>/{p.quantity}
                     </span>
                   ) : (

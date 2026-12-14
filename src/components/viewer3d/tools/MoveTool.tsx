@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { measure } from "@/lib/format";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
-import { changed, platesOf, type Change, type Target } from "@/lib/viewer3d/change";
+import { movingParts, platesOf, type Change, type Target } from "@/lib/viewer3d/change";
 import { AXES, grabAt, moveTo, snapScene, type Grab, type MoveResult } from "@/lib/viewer3d/infer";
 import { parseMeasure } from "@/lib/viewer3d/typed";
 import { mul, unitVector } from "@/lib/viewer3d/vec";
@@ -20,13 +20,6 @@ interface Op {
   moves: Parts;
   copies: Parts;
 }
-
-/** A trial move, to see which plates the pieces carry. */
-const TRIAL: Vec3 = [137, 0, 0];
-
-/** Whether the trial move took plate `p` along whole (as `q`), not stretched with its frame. */
-const carried = (p: PanelDraft, q: PanelDraft) =>
-  Math.abs(q.origin[0] - p.origin[0] - TRIAL[0]) < 0.2 && q.u.every((c, i) => Math.abs(c - p.u[i]) < 0.2) && q.v.every((c, i) => Math.abs(c - p.v[i]) < 0.2);
 
 /** Pieces moved, or copied, from point to point. */
 export function MoveTool({
@@ -93,14 +86,13 @@ export function MoveTool({
       return;
     }
     onSelect(target);
-    const trial = target.members.length ? changed({ members, panels }, byCode, target, { kind: "shift", d: TRIAL }).panels : panels;
     tool.clear();
     setBegun({
       members,
       panels,
       from: g.p,
       target,
-      moves: { members: target.members, plates: target.plate !== null ? [target.plate] : trial.flatMap((q, k) => (q !== panels[k] && carried(panels[k], q) ? [k] : [])) },
+      moves: movingParts({ members, panels }, byCode, target),
       copies: { members: target.members, plates: platesOf({ members, panels }, target) },
     });
   }

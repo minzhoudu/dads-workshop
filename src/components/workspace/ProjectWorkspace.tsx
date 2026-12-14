@@ -5,9 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { deleteProject, revalidateProject, saveProject, type SavePayload } from "@/app/actions";
 import { BusyLabel, BusyOverlay } from "@/components/ui/Spinner";
-import { Blueprint } from "@/components/blueprint/Blueprint";
+import { DrawingTab } from "@/components/blueprint/DrawingTab";
 import { PrintDialog, type PrintKind } from "@/components/print/PrintDialog";
-import { SketchEditor } from "@/components/sketch/SketchEditor";
 import { askConfirm } from "@/components/ui/dialogs";
 
 import { moveViewState, recallTab, rememberTab } from "@/lib/sketch/viewState";
@@ -17,7 +16,8 @@ import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generato
 import { generatedItems } from "@/lib/materialize";
 import { computePrice, costSections, type PricingInput, type SteelPricing } from "@/lib/pricing";
 import { fittingItems } from "@/lib/fittings";
-import { withoutPieces } from "@/lib/assembly";
+import { assemblyRows, withoutPieces } from "@/lib/assembly";
+import { WHOLE, scopeOf, type DrawingScope } from "@/lib/sketch/drawingScope";
 import { syncLinked } from "@/lib/linked";
 import { followPanels, panelItems } from "@/lib/panels";
 import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
@@ -70,7 +70,7 @@ const AUTOSAVE_DELAY_MS = 1000;
 
 type AutosaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; at: Date } | { kind: "error"; message: string };
 
-/** State before "Uredi crtež", restored by "Otkaži". */
+/** State before "Uredi", restored by "Otkaži". */
 interface EditSnapshot {
   generator: string;
   drawing: Drawing;
@@ -99,9 +99,11 @@ export function ProjectWorkspace({
   const customPanels = history.value.panels;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  /** The assembly opened in the drawing or 3D to work on its single pieces ("Uđi u sklop"). */
+  /** The assembly opened in 3D to work on its single pieces ("Uđi u sklop"). */
   const [openAssembly, setOpenAssembly] = useState<string | null>(null);
-  const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">(() => (recallTab(String(project.id)) as "editor" | "drawing" | "3d" | null) ?? "editor");
+  const [sketchTab, setSketchTab] = useState<"3d" | "drawing">(() => (recallTab(String(project.id)) === "drawing" ? "drawing" : "3d"));
+  /** What the dimensioned drawing shows: everything, one assembly, or one piece of the cut list. */
+  const [drawingScope, setDrawingScope] = useState<DrawingScope>(WHOLE);
   useEffect(() => rememberTab(String(project.id), sketchTab), [project.id, sketchTab]);
   /** Cut list, parts table and hardware share one tabbed area under the drawing, so none of them needs long scrolling. */
   const [detailTab, setDetailTab] = useState<"cut" | "members" | "items">("cut");
@@ -163,8 +165,12 @@ export function ProjectWorkspace({
 
   const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
   const { positions, memberPos } = useMemo(() => buildPositions(generated.members, profiles), [generated.members, profiles]);
-  const stock = useMemo(() => planStock(positions, settings.kerfMm), [positions, settings.kerfMm]);
   const panels = generator === CUSTOM ? customPanels : NO_PANELS;
+  const assemblies = useMemo(() => {
+    const kg = new Map(positions.map((p) => [p.no, p.weightKg / p.quantity]));
+    return assemblyRows(generated.members, panels, memberPos, (no) => kg.get(no) ?? 0);
+  }, [generated.members, panels, memberPos, positions]);
+  const stock = useMemo(() => planStock(positions, settings.kerfMm), [positions, settings.kerfMm]);
   const plateItems = useMemo(() => panelItems(panels, catalog), [panels, catalog]);
   const fitItems = useMemo(() => fittingItems(generated.members, catalog), [generated.members, catalog]);
   const allItems = useMemo(() => [...generated.items, ...plateItems, ...fitItems, ...manualItems], [generated.items, plateItems, fitItems, manualItems]);
@@ -360,16 +366,15 @@ export function ProjectWorkspace({
       followRun.current = { key: mergeKey, before, made };
     } else followRun.current = null;
   };
-  const setPanels = (next: PanelDraft[], mergeKey?: string) => void commit({ members: customMembers, panels: next }, mergeKey);
 
-  /** Starts edit mode; it opens the interactive drawing unless `stay` (the 3D view edits too). False when the user declined. */
-  async function startEditing(opts: { stay?: boolean } = {}): Promise<boolean> {
+  /** Starts edit mode; false when the user declined. */
+  async function startEditing(): Promise<boolean> {
     const snapshot: EditSnapshot = { generator, drawing: history.value, manualItems, dirty };
     if (generator !== CUSTOM) {
       const ok = await askConfirm({
         title: "Pretvoriti u ručni projekat?",
         message:
-          "Za slobodno uređivanje crteža svaki deo postaje nezavisan, a mere iz „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži u editoru, sve se vraća kako je bilo.",
+          "Za slobodno uređivanje svaki deo postaje nezavisan, a mere iz „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži, sve se vraća kako je bilo.",
         confirmLabel: "Nastavi",
       });
       if (!ok) return false;
@@ -380,19 +385,18 @@ export function ProjectWorkspace({
       history.reset(history.value);
     }
     setEditing(snapshot);
-    if (!opts.stay) setSketchTab("editor");
     return true;
   }
 
   /** A change made in the 3D view (a joint, removing pieces): edit mode starts first when needed. */
   async function applyFrom3D(next: MemberDraft[], mergeKey?: string) {
-    if (!editing && !(await startEditing({ stay: true }))) return;
+    if (!editing && !(await startEditing())) return;
     setMembers(next, mergeKey);
   }
 
   /** Pieces and plates changed together in the 3D view (copies with their plates, a changed plate). `onDone` runs only if the user agreed. */
   async function drawingFrom3D(members: MemberDraft[], panels: PanelDraft[], mergeKey?: string, onDone?: () => void) {
-    if (!editing && !(await startEditing({ stay: true }))) return;
+    if (!editing && !(await startEditing())) return;
     if (commit({ members, panels }, mergeKey)) onDone?.();
   }
 
@@ -489,7 +493,7 @@ export function ProjectWorkspace({
           {isTemplate ? (
             <>
               {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
-              {editing && <span className="text-xs text-spark-300">Završi uređivanje crteža (Sačuvaj ili Otkaži)</span>}
+              {editing && <span className="text-xs text-spark-300">Završi uređivanje (Sačuvaj ili Otkaži)</span>}
               <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
                 <BusyLabel busy={pending} label="Čuvam…">
                   Sačuvaj kao moj projekat
@@ -619,13 +623,12 @@ export function ProjectWorkspace({
           ) : (
             <section>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">Skica (blueprint)</h2>
+                <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">Model i crtež</h2>
                 <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
                   {(
                     [
-                      ["editor", "Interaktivni crtež"],
-                      ["drawing", "Crtež sa merama"],
                       ["3d", "3D"],
+                      ["drawing", "Crtež sa merama"],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -638,43 +641,7 @@ export function ProjectWorkspace({
                   ))}
                 </div>
               </div>
-              {sketchTab === "editor" ? (
-                <SketchEditor
-                  scene={String(project.id)}
-                  members={generated.members}
-                  profiles={profiles}
-                  catalog={catalog}
-                  memberPos={memberPos}
-                  highlight={highlight}
-                  onHighlight={setHighlight}
-                  selected={selected}
-                  onSelect={setSelected}
-                  editing={!!editing}
-                  onChange={setMembers}
-                  panels={panels}
-                  onPanelsChange={setPanels}
-                  onDrawingChange={(members, panels) => void commit({ members, panels })}
-                  onUndo={() => {
-                    history.undo();
-                    markDirty();
-                  }}
-                  onRedo={() => {
-                    history.redo();
-                    markDirty();
-                  }}
-                  canUndo={history.canUndo}
-                  canRedo={history.canRedo}
-                  onStartEdit={() => startEditing()}
-                  onSave={finishEditing}
-                  onCancel={cancelEditing}
-                  saving={pending}
-                  saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo"}
-                  saveStatus={saveStatus}
-                  editHint={generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined}
-                  openAssembly={openAssembly}
-                  onOpenAssembly={setOpenAssembly}
-                />
-              ) : sketchTab === "3d" ? (
+              {sketchTab === "3d" ? (
                 <Viewer3D
                   members={generated.members}
                   panels={panels}
@@ -692,7 +659,7 @@ export function ProjectWorkspace({
                     editing: !!editing,
                     apply: applyFrom3D,
                     applyDrawing: drawingFrom3D,
-                    onStartEdit: () => startEditing({ stay: true }),
+                    onStartEdit: () => startEditing(),
                     onSave: finishEditing,
                     onCancel: cancelEditing,
                     onUndo: () => {
@@ -709,15 +676,23 @@ export function ProjectWorkspace({
                     saveLabel: isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo",
                     saveStatus,
                     editHint: generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined,
-                    onOpenDrawing: () => setSketchTab("editor"),
+                    onOpenDrawing: (indices) => {
+                      setDrawingScope(scopeOf(generated.members, memberPos, indices));
+                      setSketchTab("drawing");
+                    },
                   }}
                 />
               ) : (
-                <Blueprint
+                <DrawingTab
                   members={generated.members}
                   panels={panels}
                   profiles={profiles}
+                  catalog={catalog}
                   memberPos={memberPos}
+                  positions={positions}
+                  rows={assemblies}
+                  scope={drawingScope}
+                  onScope={setDrawingScope}
                   highlight={highlight}
                   onHighlight={setHighlight}
                   selected={selected}

@@ -1,10 +1,11 @@
 "use client";
 
+import type { ComponentProps } from "react";
 import { HolesPanel } from "./HolesPanel";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
 
 /**
- * "Rupe…" from the right-click menu: the holes panel in a window over the drawing or the 3D view.
+ * "Rupe…" from the right-click menu: the holes panel in a window over the 3D view.
  * Every change goes into the drawing at once, so "Gotovo" only closes it (Ctrl+Z undoes as usual).
  */
 export function HolesDialog({
@@ -14,6 +15,8 @@ export function HolesDialog({
   onChange,
   onClose,
   editHole,
+  side,
+  beyond,
 }: {
   members: MemberDraft[];
   indices: number[];
@@ -22,6 +25,10 @@ export function HolesDialog({
   onClose: () => void;
   /** One hole of a single piece to open for changing (right click on a hole in 3D). */
   editHole?: number;
+  /** The side of the piece picked in the 3D view, offered first. */
+  side?: string;
+  /** See HolesPanel: lets the holes go on through what lies behind the piece. */
+  beyond?: ComponentProps<typeof HolesPanel>["beyond"];
 }) {
   const list = indices.filter((i) => i < members.length);
   const name = list.length === 1 ? members[list[0]].label || "izabrani deo" : `${list.length} izabranih delova`;
@@ -37,7 +44,7 @@ export function HolesDialog({
       <div role="dialog" aria-modal="true" aria-label="Rupe" className="card w-full max-w-2xl shadow-2xl">
         <h2 className="card-title">Rupe · {name}</h2>
         {list.length ? (
-          <HolesPanel members={members} indices={list} byCode={byCode} editing onChange={onChange} bare initialEdit={editHole} />
+          <HolesPanel members={members} indices={list} byCode={byCode} editing onChange={onChange} bare initialEdit={editHole} initialSide={side} beyond={beyond} />
         ) : (
           <p className="text-sm text-steel-400">Izabrani delovi više ne postoje.</p>
         )}

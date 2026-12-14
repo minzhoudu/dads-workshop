@@ -5,7 +5,8 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { distance } from "@/lib/geometry";
 import { number, plural } from "@/lib/format";
 import { DEFAULT_HOLE_D, drillSides, holeSpans, rowPositions as positions, sideFacing, SIDE_ORDER, wallsOnLine } from "@/lib/holes";
-import type { Hole, MemberDraft, ProfileLite } from "@/lib/types";
+import type { Hole, MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
+import { drill } from "@/lib/viewer3d/drill";
 
 /** The side a hole is drilled from, as said in the panel: "odozgo" for a hole drilled from above. */
 const FROM: Record<string, string> = {
@@ -31,18 +32,23 @@ interface Props {
   bare?: boolean;
   /** A hole of the (single) piece to open for changing at once, by its index. */
   initialEdit?: number;
+  /** The side offered first, "gore"…; the one picked in the 3D view. */
+  initialSide?: string;
+  /** The plates, and how to change them along with the pieces: lets holes go on through what lies behind a piece. */
+  beyond?: { panels: PanelDraft[]; apply: (members: MemberDraft[], panels: PanelDraft[]) => void };
 }
 
 /**
  * Holes in the selected piece: the list of them, and while editing a form that drills a row of holes
  * in every selected piece at once, from the side facing the chosen direction.
  */
-export function HolesPanel({ members, indices, byCode, editing, onChange, bare, initialEdit }: Props) {
+export function HolesPanel({ members, indices, byCode, editing, onChange, bare, initialEdit, initialSide, beyond }: Props) {
   const list = indices.map((i) => members[i]);
   const first = list[0];
   const single = indices.length === 1;
   const sides = SIDE_ORDER.filter((w) => list.some((m) => sideFacing(m, w)));
-  const [word, setWord] = useState(sides[0] ?? "gore");
+  const [word, setWord] = useState(initialSide ?? sides[0] ?? "gore");
+  const [further, setFurther] = useState(false);
   const [d, setD] = useState(DEFAULT_HOLE_D);
   const [count, setCount] = useState(2);
   const [from, setFrom] = useState(50);
@@ -77,6 +83,22 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
 
   function add() {
     if (!chosen) return;
+    if (further && beyond) {
+      // One hole after another, each on through whatever lies against the piece there.
+      let drawing = { members, panels: beyond.panels };
+      for (const i of indices) {
+        const m = members[i];
+        const s = sideFacing(m, chosen);
+        if (!s) continue;
+        const len = distance(m.a, m.b);
+        for (const at of positions(len, count, from, step, even).filter((x) => x >= 0 && x <= len)) {
+          const r = drill(drawing, byCode, { kind: "bar", index: i, at, axis: s.axis, side: s.side, off }, d, "all");
+          if (!("error" in r)) drawing = { members: r.members, panels: r.panels };
+        }
+      }
+      beyond.apply(drawing.members, drawing.panels);
+      return;
+    }
     setHoles((m) => {
       const s = sideFacing(m, chosen);
       if (!s) return null;
@@ -215,10 +237,15 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
             </label>
             <NumberField value={off} min={-500} max={500} unit="mm" onChange={setOff} />
           </div>
-          {twoWalls && (
+          {twoWalls && !further && (
             <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Burgija prolazi kroz oba zida cevi">
               <input type="checkbox" checked={through} onChange={(e) => setThrough(e.target.checked)} />
               Prolazna (kroz oba zida)
+            </label>
+          )}
+          {beyond && (
+            <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Rupa ide kroz celu šipku i dalje kroz šipke i ploče koje leže uz nju, u istoj liniji (za zavrtanj kroz dva dela)">
+              <input type="checkbox" checked={further} onChange={(e) => setFurther(e.target.checked)} />I kroz deo ispod
             </label>
           )}
           <button className={btn} disabled={!chosen || misses} onClick={add}>

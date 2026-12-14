@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { sectionMarks, type SectionMarks } from "@/lib/sketch/section2d";
 import { faceSize } from "@/lib/geometry";
 import { number } from "@/lib/format";
@@ -8,10 +8,11 @@ import { placeBalloons } from "@/lib/sketch/balloons";
 import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks, type HoleMarks } from "@/lib/sketch/holes2d";
 import { outline } from "@/lib/sketch/ops";
-import { VIEWS, type Axis, type P2, type ViewDef } from "@/lib/sketch/views";
+import { VIEWS, type Axis, type P2, type ViewDef, type ViewKey } from "@/lib/sketch/views";
 import { panelDepth, panelPath, panelPolygon } from "@/lib/panels";
 import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { DimH, DimV, PAPER_DIMS, SCREEN_DIMS, type DimColors } from "./dims";
+import { useZoomBox } from "./useZoomBox";
 
 const MIN_VIEW_EXTENT = 150;
 const MAX_CHAIN = 14;
@@ -30,6 +31,10 @@ interface Props {
   onSelect?: (sel: number[]) => void;
   /** Black on white for printing, instead of the blue blueprint look. */
   paper?: boolean;
+  /** The end cuts, when they are known from more than the pieces drawn (one assembly out of a project). */
+  cuts?: MemberCut[];
+  /** Each view can be enlarged to the whole width, then zoomed with the wheel and dragged. */
+  zoomable?: boolean;
 }
 
 interface Palette {
@@ -45,6 +50,8 @@ interface Palette {
   balloonText: string;
   dims: DimColors;
   maxHeight: number;
+  /** Height of the letters, as a part of the size of the piece. */
+  text: number;
 }
 
 const SCREEN: Palette = {
@@ -60,6 +67,7 @@ const SCREEN: Palette = {
   balloonText: "#f0f9ff",
   dims: SCREEN_DIMS,
   maxHeight: 560,
+  text: 0.022,
 };
 
 const PAPER: Palette = {
@@ -75,11 +83,14 @@ const PAPER: Palette = {
   balloonText: "#111827",
   dims: PAPER_DIMS,
   maxHeight: 330,
+  // A printed view is small, and the letters still have to be read at the bench.
+  text: 0.03,
 };
 
-export function Blueprint({ members, panels = [], profiles, memberPos, highlight, onHighlight, selected = [], onSelect, paper }: Props) {
+export function Blueprint({ members, panels = [], profiles, memberPos, highlight, onHighlight, selected = [], onSelect, paper, cuts: known, zoomable }: Props) {
+  const [big, setBig] = useState<ViewKey | null>(null);
   const byCode = new Map(profiles.map((p) => [p.code, p]));
-  const cuts = resolveCuts(members, byCode);
+  const cuts = known ?? resolveCuts(members, byCode);
   const selSet = new Set(selected);
   const drawable = members
     .map((m, i) => ({ m, pos: memberPos[i], profile: byCode.get(m.profileCode), cut: cuts[i], picked: selSet.has(i) }))
@@ -104,6 +115,8 @@ export function Blueprint({ members, panels = [], profiles, memberPos, highlight
   };
   let views = VIEWS.filter((v) => extent(v.u) > MIN_VIEW_EXTENT && extent(v.v) > MIN_VIEW_EXTENT);
   if (!views.length) views = [VIEWS[0]];
+  const alone = zoomable ? views.find((v) => v.key === big) : undefined;
+  if (alone) views = [alone];
 
   return (
     <div className={`grid gap-4 ${views.length > 1 ? (paper ? "grid-cols-2" : "lg:grid-cols-2") : ""}`}>
@@ -119,12 +132,16 @@ export function Blueprint({ members, panels = [], profiles, memberPos, highlight
             onPick={onPick}
             onClear={onClear}
             palette={paper ? PAPER : SCREEN}
+            big={view === alone}
+            onBig={zoomable ? (on) => setBig(on ? view.key : null) : undefined}
           />
         </div>
       ))}
     </div>
   );
 }
+
+const TOOL = "rounded border border-sky-200/25 px-1.5 py-0.5 tracking-normal text-sky-100/80 hover:border-sky-200/60";
 
 interface Drawable {
   m: MemberDraft;
@@ -164,6 +181,8 @@ function BlueprintView({
   onPick,
   onClear,
   palette: pal,
+  big,
+  onBig,
 }: {
   view: ViewDef;
   drawable: Drawable[];
@@ -176,6 +195,9 @@ function BlueprintView({
   /** A click on empty paper drops the pick. */
   onClear?: () => void;
   palette: Palette;
+  /** Shown alone and enlarged: it can be zoomed and dragged. */
+  big: boolean;
+  onBig?: (on: boolean) => void;
 }) {
   const interactive = !!(onHighlight || onPick);
   const pickProps = (pos: number) => ({
@@ -243,7 +265,7 @@ function BlueprintView({
   const w = maxX - minX;
   const h = maxY - minY;
   const size = Math.max(w, h);
-  const fs = size * 0.022;
+  const fs = size * pal.text;
   const gap = fs * 2.2;
 
   const chainU = uniqueSorted(shapes.filter((s) => s.dir === "v").map((s) => s.center[0]));
@@ -252,7 +274,9 @@ function BlueprintView({
   const showChainV = chainV.length >= 2 && chainV.length <= MAX_CHAIN;
 
   const pad = gap * 2.6;
-  const vb = [minX - pad, minY - (showChainU ? pad : gap), w + pad * 2, h + pad + (showChainU ? pad : gap)];
+  const vb: [number, number, number, number] = [minX - pad, minY - (showChainU ? pad : gap), w + pad * 2, h + pad + (showChainU ? pad : gap)];
+
+  const { svg, viewBox, zoom, handlers } = useZoomBox(vb, big);
 
   const balloonR = fs * 0.85;
   const balloons = placeBalloons(shapes, balloonR);
@@ -261,9 +285,33 @@ function BlueprintView({
     <figure className={pal.figure}>
       <figcaption className={`flex items-center justify-between border-b px-3 py-1.5 text-xs uppercase tracking-widest ${pal.caption}`}>
         <span>{view.title}</span>
-        <span className={pal.captionNote}>mere u mm</span>
+        <span className={`flex items-center gap-2 ${pal.captionNote}`}>
+          {big && "točkić zumira, prevlačenje pomera ·"} mere u mm
+          {big && (
+            <>
+              <button className={TOOL} onClick={() => zoom(1 / 1.5)} aria-label="Približi">
+                +
+              </button>
+              <button className={TOOL} onClick={() => zoom(1.5)} aria-label="Udalji">
+                −
+              </button>
+            </>
+          )}
+          {onBig && (
+            <button className={`${TOOL} normal-case`} onClick={() => onBig(!big)} title={big ? "Opet svi izgledi" : "Samo ovaj izgled, preko cele širine"}>
+              {big ? "✕ svi izgledi" : "⤢ uvećaj"}
+            </button>
+          )}
+        </span>
       </figcaption>
-      <svg viewBox={vb.join(" ")} className="block h-auto w-full" style={{ maxHeight: pal.maxHeight }} onClick={onClear}>
+      <svg
+        ref={svg}
+        viewBox={viewBox}
+        className={`block w-full ${big ? "cursor-grab touch-none" : "h-auto"}`}
+        style={big ? { height: "min(75vh, 900px)" } : { maxHeight: pal.maxHeight }}
+        onClick={onClear}
+        {...handlers}
+      >
         <g>
           {plates.map((p, i) => (
             <path

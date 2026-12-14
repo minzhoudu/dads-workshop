@@ -486,7 +486,7 @@ export function PlateEditor({
             Otkaži
           </button>
           <button className="btn btn-primary" onClick={submit}>
-            {places ? "Postavi na crtež" : "Gotovo"}
+            {places ? "Postavi" : "Gotovo"}
           </button>
         </div>
       </div>

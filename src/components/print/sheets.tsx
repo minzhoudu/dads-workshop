@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { assemblyRows } from "@/lib/assembly";
+import { assemblyRows, type AssemblyRow } from "@/lib/assembly";
+import { resolveCuts } from "@/lib/joints";
+import { assemblyCaption, assemblyDrawing } from "@/lib/sketch/drawingScope";
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import type { Position, StockPlan } from "@/lib/cutlist";
 import { date, money, number, plural } from "@/lib/format";
@@ -34,6 +36,8 @@ export interface SheetData {
 
 export interface ShopOptions {
   drawing: boolean;
+  /** A drawing of every assembly on its own. */
+  assemblies: boolean;
   plan: boolean;
   /** A 3D picture of the piece. */
   model: boolean;
@@ -186,7 +190,7 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
         dela sečenog u gerung ili koso.
       </p>
 
-      <SheetAssemblies data={data} />
+      <SheetAssemblies data={data} drawings={options.assemblies} />
 
       {data.panels.length > 0 && (
         <>
@@ -512,12 +516,46 @@ export function QuoteSheet({ data, options, image }: { data: SheetData; options:
 }
 
 /** The assemblies to weld, each with what one of them is made of, for the shop sheet. */
-function SheetAssemblies({ data }: { data: SheetData }) {
+/** The assemblies of the project, equal ones once. */
+function sheetAssemblies(data: SheetData): AssemblyRow[] {
   const byNo = new Map(data.positions.map((p) => [p.no, p]));
-  const rows = assemblyRows(data.members, data.panels, data.memberPos, (no) => {
+  return assemblyRows(data.members, data.panels, data.memberPos, (no) => {
     const p = byNo.get(no);
     return p ? p.weightKg / p.quantity : 0;
   });
+}
+
+/** Every assembly drawn on its own, square to the paper, with the numbers of the cut list. */
+function AssemblyDrawings({ data, rows }: { data: SheetData; rows: AssemblyRow[] }) {
+  const byCode = new Map(data.profiles.map((p) => [p.code, p]));
+  const cuts = resolveCuts(data.members, byCode);
+  return (
+    <>
+      <SheetTitle>Crteži sklopova</SheetTitle>
+      <div className="space-y-4">
+        {rows.map((r) => {
+          const d = assemblyDrawing(data.members, data.panels, byCode, cuts, r.paths[0]);
+          if (!d.members.length) return null;
+          return (
+            <section key={r.paths[0]} className="break-inside-avoid">
+              <h3 className="mb-1.5 text-sm font-bold">
+                {assemblyCaption(r)} · {r.quantity} kom
+                <span className="font-normal text-gray-600">
+                  {" "}
+                  · {number(r.weightKg, 1)} kg komad{d.turned && " · u projektu stoji pod uglom, ovde je ispravljen"}
+                </span>
+              </h3>
+              <Blueprint members={d.members} panels={d.panels} cuts={d.cuts} profiles={data.profiles} memberPos={d.indices.map((i) => data.memberPos[i])} paper />
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function SheetAssemblies({ data, drawings }: { data: SheetData; drawings: boolean }) {
+  const rows = sheetAssemblies(data);
   if (!rows.length) return null;
   return (
     <>
@@ -552,6 +590,7 @@ function SheetAssemblies({ data }: { data: SheetData }) {
           ))}
         </tbody>
       </table>
+      {drawings && <AssemblyDrawings data={data} rows={rows} />}
     </>
   );
 }

@@ -174,8 +174,8 @@ export function MembersEditor({
         <p className="min-w-0 flex-1">
           Svaka šipka u predmetu, sa dužinom za sečenje.
           {readOnly
-            ? " Klik na red je označava na crtežu (Ctrl + klik dodaje još). Za izmene klikni „Uredi crtež“ iznad."
-            : " Klik na broj reda bira šipku (Ctrl + klik dodaje još), Backspace ili Delete briše izabrane. Izmene se odmah vide na crtežu."}
+            ? " Klik na red je označava u 3D (Ctrl + klik dodaje još). Za izmene klikni „✎ Uredi“ iznad."
+            : " Klik na broj reda bira šipku (Ctrl + klik dodaje još), Backspace ili Delete briše izabrane. Izmene se odmah vide u 3D."}
         </p>
         <span className="inline-flex items-center gap-2">
           {readOnly && (

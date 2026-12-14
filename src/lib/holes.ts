@@ -182,15 +182,20 @@ export function holesOn(m: MemberDraft, length: number): Hole[] {
 /** The cut list's note for a piece's holes: "2 × Ø9 (60 · 210 mm), prolazne". */
 export function holesNote(holes: Hole[] | undefined, length: number): string {
   if (!holes?.length) return "";
-  const byD = new Map<number, Hole[]>();
-  for (const h of holes) byD.set(h.d, [...(byD.get(h.d) ?? []), h]);
-  return [...byD.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([d, hs]) => {
+  // Holes through the piece and holes in one wall are told apart even at the same diameter.
+  const groups = new Map<string, Hole[]>();
+  for (const h of holes) {
+    const key = `${h.d}|${!!h.through}`;
+    groups.set(key, [...(groups.get(key) ?? []), h]);
+  }
+  return [...groups.values()]
+    .sort(([a], [b]) => a.d - b.d || Number(!!a.through) - Number(!!b.through))
+    .map((hs) => {
+      const d = hs[0].d;
       // Measured from the end nearer the first hole, as one would mark them.
       const near = Math.min(...hs.map((h) => h.at)) <= length - Math.max(...hs.map((h) => h.at));
       const at = [...new Set(hs.map((h) => Math.round(near ? h.at : length - h.at)))].sort((x, y) => x - y);
-      const through = hs.every((h) => h.through) ? ", prolazne" : "";
+      const through = hs[0].through ? ", prolazne" : "";
       return `${hs.length} × Ø${d} (${at.join(" · ")} mm)${through}`;
     })
     .join("; ");

@@ -5,7 +5,7 @@ import type { CatalogItemLite, MemberDraft } from "@/lib/types";
 import { FittingsPanel } from "./FittingsPanel";
 
 /**
- * "Okov…" from the right-click menu: the hardware panel in a window over the drawing or the 3D view.
+ * "Okov…" from the right-click menu: the hardware panel in a window over the 3D view.
  * Every change goes into the drawing at once, so "Gotovo" only closes it (Ctrl+Z undoes as usual).
  */
 export function FittingsDialog({
@@ -15,6 +15,8 @@ export function FittingsDialog({
   onChange,
   onClose,
   editFitting,
+  side,
+  end,
 }: {
   members: MemberDraft[];
   indices: number[];
@@ -23,6 +25,9 @@ export function FittingsDialog({
   onClose: () => void;
   /** One fitting of a single piece to open for changing (right click on it in 3D). */
   editFitting?: number;
+  /** The side or the end picked in the 3D view, offered first. */
+  side?: string;
+  end?: "a" | "b";
 }) {
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => card.current?.focus({ preventScroll: true }), []);
@@ -40,7 +45,7 @@ export function FittingsDialog({
       <div ref={card} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Okov" className="card w-full max-w-3xl shadow-2xl outline-none">
         <h2 className="card-title">Okov · {name}</h2>
         {list.length ? (
-          <FittingsPanel members={members} indices={list} catalog={catalog} editing onChange={onChange} bare initialEdit={editFitting} />
+          <FittingsPanel members={members} indices={list} catalog={catalog} editing onChange={onChange} bare initialEdit={editFitting} initialSide={side} initialEnd={end} />
         ) : (
           <p className="text-sm text-steel-400">Izabrani delovi više ne postoje.</p>
         )}

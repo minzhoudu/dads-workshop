@@ -5,7 +5,7 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
-import { AXIS_ARROWS, formatPoint, pointAt, round1, roundVec, type P2, type ViewDef } from "@/lib/sketch/views";
+import { AXIS_ARROWS, formatPoint, pointAt, round1, roundVec, VIEWS, type P2 } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 
 const ANGLES: [number, string][] = [
@@ -19,9 +19,7 @@ const ANGLES: [number, string][] = [
 
 /** Dialog for adding one piece by typing its values: start point plus length and angle, or both end points. */
 export function AddPieceDialog({
-  view,
   start,
-  depth,
   profiles,
   defaultProfile,
   defaultGroup,
@@ -29,9 +27,8 @@ export function AddPieceDialog({
   onAdd,
   onClose,
 }: {
-  view: ViewDef;
-  start: P2;
-  depth: number;
+  /** Where end A starts, to be changed in the dialog. */
+  start: Vec3;
   profiles: ProfileLite[];
   defaultProfile: string;
   defaultGroup: string;
@@ -39,7 +36,8 @@ export function AddPieceDialog({
   onAdd: (m: MemberDraft) => void;
   onClose: () => void;
 }) {
-  const startA = roundVec(pointAt(view, start, depth));
+  const startA = roundVec(start);
+  const [view, setView] = useState(VIEWS[0]);
   const [label, setLabel] = useState(nextLabel);
   const [group, setGroup] = useState(defaultGroup);
   const [profileCode, setProfileCode] = useState(defaultProfile);
@@ -49,7 +47,7 @@ export function AddPieceDialog({
   const [angle, setAngle] = useState(0);
   const [b, setB] = useState<Vec3>(() => endFrom(startA, 1000, 0));
 
-  /** End point from start, length and on-screen angle, in the plane of the current view. */
+  /** End point from start, length and angle, in the plane seen from the chosen side. */
   function endFrom(from: Vec3, len: number, deg: number): Vec3 {
     const s: P2 = [from[view.u], view.flipV ? -from[view.v] : from[view.v]];
     const t = (deg * Math.PI) / 180;
@@ -142,7 +140,16 @@ export function AddPieceDialog({
               <NumberField value={length} min={1} max={30000} unit="mm" onChange={setLength} />
             </div>
             <div>
-              <label className="label">Ugao na crtežu (0° desno, 90° gore)</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="label">Ugao (0° desno, 90° gore)</label>
+                <select className="mb-1 rounded bg-steel-800 px-1 py-0.5 text-[11px] text-steel-200" aria-label="Gledano" value={view.key} onChange={(e) => setView(VIEWS.find((v) => v.key === e.target.value) ?? VIEWS[0])}>
+                  {VIEWS.map((v) => (
+                    <option key={v.key} value={v.key}>
+                      gledano {v.short.toLowerCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <NumberField value={angle} min={-360} max={360} unit="°" onChange={setAngle} />
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {ANGLES.map(([deg, arrow]) => (

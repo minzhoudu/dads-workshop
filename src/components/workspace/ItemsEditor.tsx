@@ -84,7 +84,7 @@ export function ItemsEditor({
                 <td className={stacked.title}>
                   <input className="input" value={it.name} onChange={(e) => update(i, { name: e.target.value })} />
                   {it.catalogCode && drawn.has(it.catalogCode) && (
-                    <div className="mt-1 text-xs text-amber-300">Isti okov je postavljen i na crtežu i već se računa gore. Obriši ovu stavku ako je to isti komad.</div>
+                    <div className="mt-1 text-xs text-amber-300">Isti okov je postavljen i na šipku i već se računa gore. Obriši ovu stavku ako je to isti komad.</div>
                   )}
                 </td>
                 <td data-label="Količina" className={stacked.cell}>

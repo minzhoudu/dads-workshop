@@ -1,7 +1,6 @@
 import { endWord } from "@/lib/holes";
 import { sectionFrame } from "@/lib/joints";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
-import { pointAt, type P2, type ViewDef } from "./views";
 
 /** Where a new cut plate can be put: a word for the choice and its frame for a plate w × h. */
 export interface PlatePlace {
@@ -22,15 +21,6 @@ function centred(c: Vec3, e1: Vec3, e2: Vec3, side: 1 | 0 | -1) {
     v: e2.map((x) => r1(x * h)) as Vec3,
     side,
   });
-}
-
-/** Flat in the view's plane, centred on the clicked point, its top towards the top of the screen. */
-export function viewPlace(view: ViewDef, p: P2, depth: number): PlatePlace {
-  const e1: Vec3 = [0, 0, 0];
-  e1[view.u] = 1;
-  const e2: Vec3 = [0, 0, 0];
-  e2[view.v] = view.flipV ? 1 : -1;
-  return { key: "view", label: "U ravni crteža, na kliknutom mestu", frame: centred(pointAt(view, p, depth), e1, e2, 0) };
 }
 
 /** Across the bar at either end, centred on its axis, lying against the end (an anchor or end plate). */

@@ -69,13 +69,16 @@ interface Props {
   bare?: boolean;
   /** A fitting of the (single) piece to open for changing at once, by its index. */
   initialEdit?: number;
+  /** The side offered first, "gore"…, or the end; the one picked in the 3D view. */
+  initialSide?: string;
+  initialEnd?: "a" | "b";
 }
 
 /**
  * Hardware on the selected piece: the list of it, and while editing a form that puts hinges, a lock,
  * wheels, feet or caps on every selected piece at once. Each one is counted into the materials.
  */
-export function FittingsPanel({ members, indices, catalog, editing, onChange, bare, initialEdit }: Props) {
+export function FittingsPanel({ members, indices, catalog, editing, onChange, bare, initialEdit, initialSide, initialEnd }: Props) {
   const list = indices.map((i) => members[i]);
   const first = list[0];
   const single = indices.length === 1;
@@ -83,13 +86,13 @@ export function FittingsPanel({ members, indices, catalog, editing, onChange, ba
   const byCode = new Map(catalog.map((c) => [c.code, c]));
   const sides = SIDE_ORDER.filter((w) => list.some((m) => sideFacing(m, w)));
   const [code, setCode] = useState(items[0]?.code ?? "");
-  const [word, setWord] = useState(sides[0] ?? "gore");
+  const [word, setWord] = useState(initialSide ?? sides[0] ?? "gore");
   const [count, setCount] = useState(1);
   const [from, setFrom] = useState(100);
   const [step, setStep] = useState(300);
   const [even, setEven] = useState(true);
   const [off, setOff] = useState(0);
-  const [end, setEnd] = useState<End>("a");
+  const [end, setEnd] = useState<End>(initialEnd ?? "a");
   const [editK, setEditK] = useState<number | null>(initialEdit ?? null);
 
   if (!first) return null;

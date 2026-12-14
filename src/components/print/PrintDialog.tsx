@@ -35,7 +35,7 @@ export function PrintDialog({
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<PrintKind>(initialKind);
-  const [shop, setShop] = useState<ShopOptions>({ drawing: true, plan: true, model: false });
+  const [shop, setShop] = useState<ShopOptions>({ drawing: true, assemblies: true, plan: true, model: false });
   const [quote, setQuote] = useState<QuoteOptions>({
     quoteNo,
     business: savedBusiness,
@@ -159,6 +159,7 @@ export function PrintDialog({
                   </p>
                   {check("3D izgled", shop.model, (model) => setShop({ ...shop, model }))}
                   {check("Crtež sa merama", shop.drawing, (drawing) => setShop({ ...shop, drawing }))}
+                  {data.members.some((m) => m.assembly) && check("Crteži sklopova", shop.assemblies, (assemblies) => setShop({ ...shop, assemblies }))}
                   {check("Nabavka i plan sečenja", shop.plan, (plan) => setShop({ ...shop, plan }))}
                 </>
               ) : kind === "costing" ? (

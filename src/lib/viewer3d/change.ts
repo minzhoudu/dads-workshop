@@ -114,6 +114,20 @@ export function changed({ members, panels }: Drawing, byCode: Map<string, Profil
   };
 }
 
+/** A trial move, to see which plates the pieces carry. */
+const TRIAL: Vec3 = [137, 0, 0];
+
+/** Whether the trial move took plate `p` along whole (as `q`), not stretched with its frame. */
+const carried = (p: PanelDraft, q: PanelDraft) =>
+  Math.abs(q.origin[0] - p.origin[0] - TRIAL[0]) < 0.2 && q.u.every((c, i) => Math.abs(c - p.u[i]) < 0.2) && q.v.every((c, i) => Math.abs(c - p.v[i]) < 0.2);
+
+/** The pieces and plates that go along when `target` is moved. */
+export function movingParts(d: Drawing, byCode: Map<string, ProfileLite>, target: Target): { members: number[]; plates: number[] } {
+  if (target.plate !== null) return { members: target.members, plates: [target.plate] };
+  const trial = target.members.length ? changed(d, byCode, target, { kind: "shift", d: TRIAL }).panels : d.panels;
+  return { members: target.members, plates: trial.flatMap((q, k) => (q !== d.panels[k] && carried(d.panels[k], q) ? [k] : [])) };
+}
+
 /** The plates copied along with `target`. */
 export const platesOf = ({ members, panels }: Drawing, target: Target) => (target.plate === null ? platesWith(members, panels, target.members) : [target.plate]);
 
