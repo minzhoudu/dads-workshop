@@ -62,7 +62,7 @@ export function mirrorPieces(pieces: MemberDraft[], axis: Axis, at?: number): Me
   return pieces.map((m) => mirrorMember(m, axis, mid));
 }
 
-const FLIP_PLACE: Record<PanelPlace, PanelPlace> = { "over+": "over-", "over-": "over+", inside0: "inside0", "inside+": "inside-", "inside-": "inside+" };
+export const FLIP_PLACE: Record<PanelPlace, PanelPlace> = { "over+": "over-", "over-": "over+", inside0: "inside0", "inside+": "inside-", "inside-": "inside+" };
 
 /**
  * A plate reflected in the plane `axis` = `at`. Its corner and edges are reflected, which keeps a cut

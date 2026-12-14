@@ -1,6 +1,7 @@
 import { sectionFrame, sectionPoints, type MemberCut } from "@/lib/joints";
 import { panelCorners, panelNormal } from "@/lib/panels";
 import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { add, clamp, dot, len, linesMeet, mul, roundPoint, sub, unitVector } from "./vec";
 
 /*
  * Snapping in the 3D view: from where the pointer is on screen to the point in space the user most
@@ -10,20 +11,11 @@ import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
  * Distances to the pointer are compared in screen pixels, so snapping feels the same at any zoom.
  */
 
-const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const mul = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
-export const unitVector = (a: Vec3): Vec3 => mul(a, 1 / (len(a) || 1));
 const unit = unitVector;
-const r1 = (v: number) => Math.round(v * 10) / 10 || 0;
-export const roundPoint = (v: Vec3): Vec3 => [r1(v[0]), r1(v[1]), r1(v[2])];
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** How near the pointer has to be to a point, an edge or an axis to snap to it, in pixels. */
-const POINT_PX = 13;
-const EDGE_PX = 7;
+export const POINT_PX = 13;
+export const EDGE_PX = 7;
 const AXIS_PX = 11;
 /** Points further than this from the model's zero are not offered (the view runs into the horizon), mm. */
 const FAR = 200_000;
@@ -54,7 +46,7 @@ export const AXES: { dir: Vec3; name: string; color: string }[] = [
 ];
 
 /** A bar or a plate as a solid: a box around `c`, or a cylinder along `e[2]` when `round`. */
-interface Solid {
+export interface Solid {
   kind: "bar" | "plate";
   index: number;
   c: Vec3;
@@ -64,7 +56,7 @@ interface Solid {
   round: boolean;
 }
 
-interface Bar extends Solid {
+export interface Bar extends Solid {
   kind: "bar";
   a: Vec3;
   b: Vec3;
@@ -72,13 +64,20 @@ interface Bar extends Solid {
   corners: Vec3[];
 }
 
-interface Plate extends Solid {
+export interface Plate extends Solid {
   kind: "plate";
   corners: Vec3[];
 }
 
+/** A construction line: endless, through `p` along the unit `dir`. It only guides the drawing and is never part of it. */
+export interface Guide {
+  p: Vec3;
+  dir: Vec3;
+}
+
 /** What can be snapped to. */
 export interface SnapScene {
+  guides: Guide[];
   bars: Bar[];
   plates: Plate[];
   /** Height of the plane free points land on when the camera looks down. */
@@ -93,8 +92,9 @@ export function snapScene(
   cuts: MemberCut[],
   bars: Iterable<number>,
   plates: Iterable<number>,
+  guides: Guide[] = [],
 ): SnapScene {
-  const out: SnapScene = { bars: [], plates: [], floorY: members.length ? Math.min(...members.flatMap((m) => [m.a[1], m.b[1]])) : 0 };
+  const out: SnapScene = { guides, bars: [], plates: [], floorY: members.length ? Math.min(...members.flatMap((m) => [m.a[1], m.b[1]])) : 0 };
   for (const i of bars) {
     const m = members[i];
     const p = m && byCode.get(m.profileCode);
@@ -129,7 +129,7 @@ interface Crossing {
 }
 
 /** Where the line `o` + t·`d` goes into and comes out of a solid, or null when it misses it. */
-function through(o: Vec3, d: Vec3, s: Solid): { in: Crossing; out: Crossing } | null {
+export function through(o: Vec3, d: Vec3, s: Solid): { in: Crossing; out: Crossing } | null {
   let a: Crossing = { t: -Infinity, n: [0, 0, 0], cap: false };
   let b: Crossing = { t: Infinity, n: [0, 0, 0], cap: false };
   const w = sub(o, s.c);
@@ -169,7 +169,7 @@ function through(o: Vec3, d: Vec3, s: Solid): { in: Crossing; out: Crossing } | 
   return a.t < b.t ? { in: a, out: b } : null;
 }
 
-interface Hit {
+export interface Hit {
   s: Solid;
   t: number;
   p: Vec3;
@@ -177,7 +177,7 @@ interface Hit {
 }
 
 /** The nearest solid of `list` under the pointer. */
-function hit(ray: Ray, list: Solid[]): Hit | null {
+export function hit(ray: Ray, list: Solid[]): Hit | null {
   let best: Hit | null = null;
   for (const s of list) {
     const x = through(ray.o, ray.d, s);
@@ -188,7 +188,7 @@ function hit(ray: Ray, list: Solid[]): Hit | null {
 }
 
 /** Parameter on the line `o` + t·`d` (unit `d`) nearest to the pointer's ray; null when the two run nearly the same way. */
-function nearRay(o: Vec3, d: Vec3, ray: Ray): number | null {
+export function nearRay(o: Vec3, d: Vec3, ray: Ray): number | null {
   const c = dot(d, ray.d);
   const den = 1 - c * c;
   if (den < 0.002) return null;
@@ -198,12 +198,12 @@ function nearRay(o: Vec3, d: Vec3, ray: Ray): number | null {
   return dot(sub(add(o, mul(d, t)), ray.o), ray.d) > 0 ? t : null;
 }
 
-const pxFrom = (eye: Eye, p: Vec3, x: number, y: number) => {
+export const pxFrom = (eye: Eye, p: Vec3, x: number, y: number) => {
   const q = eye.toScreen(p);
   return q ? Math.hypot(q[0] - x, q[1] - y) : Infinity;
 };
 
-interface Candidate {
+export interface Candidate {
   p: Vec3;
   label: string;
   /** How far in front of the point something may be without hiding it, mm (the inside of its own bar). */
@@ -215,7 +215,7 @@ interface Candidate {
 }
 
 /** The candidate nearest the pointer, of those in reach and not hidden behind a bar. */
-function nearestPoint(eye: Eye, ray: Ray, x: number, y: number, list: Candidate[], front: Hit | null): Candidate | null {
+export function nearestPoint(eye: Eye, ray: Ray, x: number, y: number, list: Candidate[], front: Hit | null): Candidate | null {
   let best: Candidate | null = null;
   let bestD = POINT_PX * (eye.reach ?? 1);
   for (const c of list) {
@@ -229,7 +229,7 @@ function nearestPoint(eye: Eye, ray: Ray, x: number, y: number, list: Candidate[
 }
 
 /** The bar under the pointer, or one the pointer almost touches (thin bars seen from afar). */
-function barAt(eye: Eye, ray: Ray, x: number, y: number, bars: Bar[], front: Hit | null): Bar | null {
+export function barAt(eye: Eye, ray: Ray, x: number, y: number, bars: Bar[], front: Hit | null): Bar | null {
   if (front) return front.s as Bar;
   let best: Bar | null = null;
   let bestD = EDGE_PX * (eye.reach ?? 1);
@@ -247,16 +247,16 @@ function barAt(eye: Eye, ray: Ray, x: number, y: number, bars: Bar[], front: Hit
 }
 
 /** Steps free lengths are rounded to: 10 mm, or 1 mm zoomed in close. */
-const stepAt = (eye: Eye, p: Vec3) => (eye.mmPerPx(p) < 0.5 ? 1 : 10);
-const toStep = (v: number, step: number) => Math.round(v / step) * step;
+export const stepAt = (eye: Eye, p: Vec3) => (eye.mmPerPx(p) < 0.5 ? 1 : 10);
+export const toStep = (v: number, step: number) => Math.round(v / step) * step;
 
 /** The plane free points land on: level with `at`, or upright and facing the camera when it looks along the floor. */
-function freePlane(eye: Eye, at: Vec3): { o: Vec3; n: Vec3; e1: Vec3; e2: Vec3 } {
+export function freePlane(eye: Eye, at: Vec3): { o: Vec3; n: Vec3; e1: Vec3; e2: Vec3 } {
   if (Math.abs(eye.look[1]) > 0.3) return { o: at, n: [0, 1, 0], e1: [1, 0, 0], e2: [0, 0, 1] };
   return Math.abs(eye.look[2]) >= Math.abs(eye.look[0]) ? { o: at, n: [0, 0, 1], e1: [1, 0, 0], e2: [0, 1, 0] } : { o: at, n: [1, 0, 0], e1: [0, 0, 1], e2: [0, 1, 0] };
 }
 
-function onPlane(ray: Ray, o: Vec3, n: Vec3): Vec3 | null {
+export function onPlane(ray: Ray, o: Vec3, n: Vec3): Vec3 | null {
   const v = dot(ray.d, n);
   if (Math.abs(v) < 1e-4) return null;
   const t = dot(sub(o, ray.o), n) / v;
@@ -315,7 +315,7 @@ export interface Anchor {
 }
 
 /** The points of bars and plates a drawn bar can start or end at. */
-function drawPoints(scene: SnapScene): Candidate[] {
+export function drawPoints(scene: SnapScene): Candidate[] {
   return [
     ...scene.bars.flatMap((b): Candidate[] => {
       const slack = 2 * (b.h[0] + b.h[1]);
@@ -326,6 +326,8 @@ function drawPoints(scene: SnapScene): Candidate[] {
       ];
     }),
     ...platePoints(scene),
+    ...guideCrossings(scene),
+    ...guideBarCrossings(scene, false),
   ];
 }
 
@@ -335,8 +337,57 @@ const platePoints = (scene: SnapScene): Candidate[] =>
     { p: p.c, label: "sredina ploče", slack: 2 * p.h[2] + 5, plate: p.index },
   ]);
 
+/** Where construction lines cross each other. */
+const guideCrossings = (scene: SnapScene): Candidate[] =>
+  scene.guides.flatMap((g, i) =>
+    scene.guides.slice(i + 1).flatMap((o): Candidate[] => {
+      const x = linesMeet(g.p, g.dir, o.p, o.dir);
+      return x && x.gap < 1 ? [{ p: add(g.p, mul(g.dir, x.t1)), label: "presek linija", slack: Infinity }] : [];
+    }),
+  );
+
+/** How far a line may pass from a bar's side and still mark a spot on it: lines are drawn off the edges of other bars, mm. */
+const GUIDE_REACH = 40;
+
+/**
+ * Where construction lines pass the bars: on the bar's centreline (a piece drawn from there starts
+ * at its side), or with `onLine` on the line itself.
+ */
+function guideBarCrossings(scene: SnapScene, onLine: boolean): Candidate[] {
+  return scene.guides.flatMap((g) =>
+    scene.bars.flatMap((b): Candidate[] => {
+      const x = linesMeet(g.p, g.dir, b.a, b.e[2]);
+      if (!x || x.gap > Math.max(b.h[0], b.h[1]) + GUIDE_REACH || x.t2 < -1 || x.t2 > b.h[2] * 2 + 1) return [];
+      const p = onLine ? add(g.p, mul(g.dir, x.t1)) : add(b.a, mul(b.e[2], clamp(x.t2, 0, b.h[2] * 2)));
+      return [{ p, label: "linija i šipka", slack: Infinity, ...(!onLine && { bar: b.index, along: true }) }];
+    }),
+  );
+}
+
+/** The construction line the pointer is on, and the spot on it. */
+export function guideAt(eye: Eye, ray: Ray, x: number, y: number, scene: SnapScene): { g: Guide; index: number; p: Vec3; px: number } | null {
+  let best: { g: Guide; index: number; p: Vec3; px: number } | null = null;
+  let bestD = EDGE_PX * (eye.reach ?? 1);
+  scene.guides.forEach((g, index) => {
+    const t = nearRay(g.p, g.dir, ray);
+    if (t === null || Math.abs(t) > FAR) return;
+    const p = add(g.p, mul(g.dir, t));
+    const d = pxFrom(eye, p, x, y);
+    if (d < bestD) {
+      bestD = d;
+      best = { g, index, p, px: d };
+    }
+  });
+  return best;
+}
+
+const ON_GUIDE = "na liniji";
+
+/** How far along `dir` from `from` the line `g` is crossed; null when it runs the same way. */
+const toGuide = (from: Vec3, dir: Vec3, g: Guide): number | null => linesMeet(from, dir, g.p, g.dir)?.t1 ?? null;
+
 /** The spot along bar `b` the pointer is at, on its centreline, measured in round steps from its nearer end. */
-function alongBar(eye: Eye, ray: Ray, b: Bar, front: Hit | null): Vec3 {
+export function alongBar(eye: Eye, ray: Ray, b: Bar, front: Hit | null): Vec3 {
   const l = b.h[2] * 2;
   const raw = front && front.s === b ? dot(sub(front.p, b.a), b.e[2]) : (nearRay(b.a, b.e[2], ray) ?? 0);
   const t = clamp(raw, 0, l);
@@ -358,6 +409,8 @@ export function drawStart(eye: Eye, scene: SnapScene, x: number, y: number): Anc
     const at = front && !bar.round ? add(p, mul(front.n, Math.abs(dot(front.n, bar.e[2])) > 0.5 ? 0 : Math.abs(dot(front.n, bar.e[0])) > 0.5 ? bar.h[0] : bar.h[1])) : p;
     return { p, at, label: "na šipki", bar: bar.index, snapped: true };
   }
+  const line = guideAt(eye, ray, x, y, scene);
+  if (line) return { p: line.p, at: line.p, label: ON_GUIDE, snapped: true };
   const plate = hit(ray, scene.plates);
   if (plate) return { p: plate.p, at: plate.p, label: "na ploči", snapped: true };
   const pl = freePlane(eye, [0, scene.floorY, 0]);
@@ -409,7 +462,8 @@ export function drawEnd(eye: Eye, scene: SnapScene, x: number, y: number, from: 
     front,
   );
   const bar = point ? (point.along ? (others.bars.find((b) => b.index === point.bar) ?? null) : null) : barAt(eye, ray, x, y, others.bars, front);
-  const plate = point || bar ? null : hit(ray, others.plates);
+  const line = point || bar ? null : guideAt(eye, ray, x, y, others);
+  const plate = point || bar || line ? null : hit(ray, others.plates);
 
   /** The end: a point on the line, the bar it stops at, or a free spot whose length is rounded. */
   let to: Vec3 | null = null;
@@ -432,6 +486,9 @@ export function drawEnd(eye: Eye, scene: SnapScene, x: number, y: number, from: 
         to = alongLock(point ? point.p : alongBar(eye, ray, bar, front));
         label = `u ravni: ${point ? point.label : "šipka"}`;
       }
+    } else if (line && toGuide(F, lock, line.g) !== null) {
+      to = add(F, mul(lock, toGuide(F, lock, line.g)!));
+      label = "do linije";
     } else if (plate && Math.abs(dot(plate.n, lock)) > 0.05) {
       to = add(F, mul(lock, dot(sub(plate.p, F), plate.n) / dot(lock, plate.n)));
       label = "na ploči";
@@ -461,6 +518,10 @@ export function drawEnd(eye: Eye, scene: SnapScene, x: number, y: number, from: 
       }
       host = bar;
       label ||= point ? point.label : "na šipki";
+    } else if (line) {
+      const t = ax && toGuide(F, AXES[ax.axis].dir, line.g);
+      to = ax && t !== null ? add(F, mul(AXES[ax.axis].dir, t)) : line.p;
+      label = ax && t !== null ? "do linije" : ON_GUIDE;
     } else if (ax) {
       to = add(F, mul(AXES[ax.axis].dir, ax.t));
       free = true;
@@ -533,7 +594,7 @@ export interface Grab {
 }
 
 /** The points a piece is moved by, and to: ends, middles and corners of bars, corners and middles of plates. */
-function movePoints(scene: SnapScene): Candidate[] {
+export function movePoints(scene: SnapScene): Candidate[] {
   return [
     ...scene.bars.flatMap((b): Candidate[] => {
       const slack = 2 * (b.h[0] + b.h[1]);
@@ -545,12 +606,14 @@ function movePoints(scene: SnapScene): Candidate[] {
       ];
     }),
     ...platePoints(scene),
+    ...guideCrossings(scene),
+    ...guideBarCrossings(scene, true),
   ];
 }
 
 /** The nearest spot on a visible long edge of a bar, or on an edge of a plate. */
-function nearestEdge(eye: Eye, ray: Ray, x: number, y: number, scene: SnapScene, front: Hit | null): Candidate | null {
-  let best: Candidate | null = null;
+export function nearestEdge(eye: Eye, ray: Ray, x: number, y: number, scene: SnapScene, front: Hit | null): (Candidate & { dir: Vec3 }) | null {
+  let best: (Candidate & { dir: Vec3 }) | null = null;
   let bestD = EDGE_PX * (eye.reach ?? 1);
   const offer = (a: Vec3, b: Vec3, c: Omit<Candidate, "p" | "slack">) => {
     const l = len(sub(b, a));
@@ -562,7 +625,7 @@ function nearestEdge(eye: Eye, ray: Ray, x: number, y: number, scene: SnapScene,
     const px = pxFrom(eye, p, x, y);
     if (px >= bestD || (front && dot(sub(p, ray.o), ray.d) - 3 > front.t)) return;
     bestD = px;
-    best = { ...c, p, slack: 3 };
+    best = { ...c, p, dir: d, slack: 3 };
   };
   // A bar's corners come in pairs, one at each end of a long edge.
   for (const b of scene.bars) for (let k = 0; k < b.corners.length; k += 2) offer(b.corners[k], b.corners[k + 1], { label: "na ivici", bar: b.index });
@@ -584,6 +647,8 @@ export function grabAt(eye: Eye, scene: SnapScene, x: number, y: number): Grab |
 }
 
 export interface MoveResult {
+  /** The distance is a rounded free one, not taken from something in the model. */
+  free: boolean;
   to: Vec3;
   d: Vec3;
   length: number;
@@ -604,11 +669,12 @@ export function moveTo(eye: Eye, scene: SnapScene, x: number, y: number, from: V
   const ray = eye.ray(x, y);
   const front = hit(ray, scene.bars);
   const point = nearestPoint(eye, ray, x, y, movePoints(scene), front);
+  const line = front ? null : guideAt(eye, ray, x, y, scene);
   const done = (to: Vec3, label: string): MoveResult => {
     const d = roundPoint(sub(to, from));
     const l = len(d);
     const axis = l < 0.05 ? null : axisOf(unit(d));
-    return { to: add(from, d), d, length: l, axis, label: [axis !== null && AXES[axis].name, label].filter(Boolean).join(" · ") };
+    return { free: !label, to: add(from, d), d, length: l, axis, label: [axis !== null && AXES[axis].name, label].filter(Boolean).join(" · ") };
   };
   /** Along `dir`: level with the side of the bar or plate pointed at, when that side is near the pointer. */
   const besideOf = (dir: Vec3): { p: Vec3; px: number; label: string } | null => {
@@ -634,6 +700,8 @@ export function moveTo(eye: Eye, scene: SnapScene, x: number, y: number, from: V
     if (point) return done(along(point.p), `u ravni: ${point.label}`);
     const side = besideOf(lock);
     if (side) return done(side.p, side.label);
+    const meet = line && toGuide(from, lock, line.g);
+    if (typeof meet === "number") return done(add(from, mul(lock, meet)), "do linije");
     const seen = front ?? hit(ray, scene.plates);
     if (seen && Math.abs(dot(seen.n, lock)) > 0.3) return done(add(from, mul(lock, dot(sub(seen.p, from), seen.n) / dot(lock, seen.n))), "u ravni površine");
     const t = nearRay(from, lock, ray);
@@ -646,24 +714,15 @@ export function moveTo(eye: Eye, scene: SnapScene, x: number, y: number, from: V
   if (point && !(side && side.px < pxFrom(eye, point.p, x, y))) return done(point.p, point.label);
   if (ax) {
     const dir = AXES[ax.axis].dir;
-    return side ? done(side.p, side.label) : done(add(from, mul(dir, toStep(ax.t, stepAt(eye, from)))), "");
+    if (side) return done(side.p, side.label);
+    const meet = line && toGuide(from, dir, line.g);
+    return typeof meet === "number" ? done(add(from, mul(dir, meet)), "do linije") : done(add(from, mul(dir, toStep(ax.t, stepAt(eye, from)))), "");
   }
+  if (line) return done(line.p, ON_GUIDE);
   const edge = nearestEdge(eye, ray, x, y, scene, front);
   if (edge) return done(edge.p, edge.label);
   const seen = front ?? hit(ray, scene.plates);
   if (seen) return done(seen.p, seen.s.kind === "bar" ? "na površini" : "na ploči");
   const p = freeFrom(eye, ray, from);
   return p && done(p, "");
-}
-
-/** A typed measure in mm: "1200", "1.200", "120 cm", "1,2 m"; null when it is not one. */
-export function parseMeasure(text: string): number | null {
-  const m = /^(-?)\s*(\d+(?:[.,]\d+)*)\s*(mm|cm|m)?$/i.exec(text.trim());
-  if (!m) return null;
-  // Dots before groups of three digits separate thousands, as the app writes them ("1.200").
-  const digits = !m[3] && /^\d{1,3}(\.\d{3})+$/.test(m[2]) ? m[2].replace(/\./g, "") : m[2].replace(",", ".");
-  const v = Number(digits);
-  if (!Number.isFinite(v)) return null;
-  const mm = v * (m[3]?.toLowerCase() === "m" ? 1000 : m[3]?.toLowerCase() === "cm" ? 10 : 1);
-  return (m[1] ? -1 : 1) * r1(mm);
 }

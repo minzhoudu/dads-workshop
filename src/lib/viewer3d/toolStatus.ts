@@ -1,9 +1,10 @@
 /** What the 3D tool at work shows outside the canvas: the measure box and the line of help. */
 export interface ToolStatus {
   hint: string;
-  /** Name of the measure ("Dužina", "Pomeraj"), and its value now, in mm. */
+  /** Name of the measure ("Dužina", "Pomeraj", "Ugao"), its value now as it is shown, and its unit. */
   measure: string;
-  value: number | null;
+  value: string | null;
+  unit: string;
   /** Colour of the axis it runs along, when it runs along one. */
   color: string | null;
   locked: boolean;
@@ -13,7 +14,7 @@ export interface ToolStatus {
   ready: boolean;
 }
 
-const IDLE: ToolStatus = { hint: "", measure: "", value: null, color: null, locked: false, typed: "", ready: false };
+const IDLE: ToolStatus = { hint: "", measure: "", value: null, unit: "mm", color: null, locked: false, typed: "", ready: false };
 
 export interface ToolStatusStore {
   get: () => ToolStatus;
