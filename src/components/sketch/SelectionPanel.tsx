@@ -1,6 +1,5 @@
 "use client";
 
-import { numberCopies } from "@/lib/sketch/labels";
 import { useState } from "react";
 import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
@@ -10,11 +9,10 @@ import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMi
 import { FittingsPanel } from "./FittingsPanel";
 import { HolesPanel } from "./HolesPanel";
 import { LEAN_NONE, LEAN_TITLE, buttNote, canLean, leanSelection } from "./jointMenu";
-import { arrayCopies, canTurn, lieWord, mirrorCopies, rotate, setAngle, setLength, translate, type End, type ScreenDir } from "@/lib/sketch/ops";
+import { arraySteps, canTurn, lieWord, rotate, setAngle, setLength, type End, type ScreenDir } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
 import { sectionPicture } from "@/lib/sketch/section2d";
-import { freshAssemblies } from "@/lib/assembly";
-import type { CatalogItemLite, MemberDraft, ProfileLite } from "@/lib/types";
+import type { CatalogItemLite, MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 
 interface Props {
   members: MemberDraft[];
@@ -30,7 +28,11 @@ interface Props {
   onDistribute: (axis: "h" | "v") => void;
   /** Copy (true) or move (false) the selection to the opposite side along the view's depth axis. */
   onOpposite: (copy: boolean) => void;
-  /** The open assembly: copies made inside it stay in it. */
+  /** Adds a copy of the selection (with its plates) at each of these offsets; `keep` leaves the originals selected too. */
+  onCopy: (steps: Vec3[], keep: boolean) => void;
+  /** Adds a mirrored copy of the selection (with its plates) beside or above it. */
+  onMirror: (axis: "h" | "v") => void;
+  /** The open assembly: only its pieces can be selected. */
   openAssembly?: string | null;
   onNewGroup: () => void;
   depthAxis: string;
@@ -311,38 +313,28 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
   );
 }
 
-function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDelete, onDistribute, onOpposite, depthAxis, openAssembly = null }: Props) {
+function CopyTools({ members, selected, view, onCopy, onMirror, onSelect, onDelete, onDistribute, onOpposite, depthAxis, openAssembly = null }: Props) {
   const [count, setCount] = useState(4);
   const [spacing, setSpacing] = useState(120);
   const [dir, setDir] = useState<ScreenDir>("right");
-  const list = selected.map((i) => members[i]);
   const group = members[selected[0]]?.group;
-
-  function append(copies: MemberDraft[], keepOriginals: boolean) {
-    const start = members.length;
-    // Each copy of a whole assembly is an assembly of its own ("Polje 1" → "Polje 2", "Polje 3").
-    const fresh = freshAssemblies(members, [], numberCopies(members, copies), [], openAssembly, list.length);
-    onChange([...members, ...fresh.members]);
-    const added = copies.map((_, k) => start + k);
-    onSelect(keepOriginals ? [...selected, ...added] : added);
-  }
 
   const btn = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400";
 
   return (
     <div className="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3 border-t border-steel-700 pt-3">
       <div className="flex flex-wrap gap-1.5">
-        <button className={btn} title="Kopija pomerena 100 mm udesno" onClick={() => append(list.map((m) => translate(m, worldDelta(view, [100, 0]))), false)}>
+        <button className={btn} title="Kopija pomerena 100 mm udesno" onClick={() => onCopy([worldDelta(view, [100, 0])], false)}>
           ⧉ Kopiraj
         </button>
-        <button className={btn} title="Kopija u ogledalu, desno od izabranog" onClick={() => append(mirrorCopies(view, list, byCode, "h"), false)}>
+        <button className={btn} title="Kopija u ogledalu, desno od izabranog" onClick={() => onMirror("h")}>
           ⇋ Ogledalo levo-desno
         </button>
-        <button className={btn} title="Kopija u ogledalu, iznad izabranog" onClick={() => append(mirrorCopies(view, list, byCode, "v"), false)}>
+        <button className={btn} title="Kopija u ogledalu, iznad izabranog" onClick={() => onMirror("v")}>
           ⇅ Ogledalo gore-dole
         </button>
         {group && (
-          <button className={btn} onClick={() => onSelect(members.flatMap((m, i) => (m.group === group ? [i] : [])))}>
+          <button className={btn} onClick={() => onSelect(members.flatMap((m, i) => (m.group === group && (!openAssembly || m.assembly === openAssembly) ? [i] : [])))}>
             Izaberi celu grupu „{group}“
           </button>
         )}
@@ -384,7 +376,7 @@ function CopyTools({ members, selected, view, byCode, onChange, onSelect, onDele
             <option value="down">↓ dole</option>
           </select>
         </div>
-        <button className={btn} title="Npr. letvice ograde: izaberi jednu, pa napravi niz" onClick={() => append(arrayCopies(view, list, count, spacing, dir), true)}>
+        <button className={btn} title="Npr. letvice ograde: izaberi jednu, pa napravi niz" onClick={() => onCopy(arraySteps(view, count, spacing, dir), true)}>
           Napravi niz
         </button>
       </div>

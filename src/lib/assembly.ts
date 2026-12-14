@@ -6,6 +6,18 @@ import type { MemberDraft, PanelDraft, Vec3 } from "./types";
  * picks the whole assembly; opening it ("Uđi u sklop") lets single pieces be picked again.
  */
 
+/** Longest name a project can be saved with; made-up names ("Krilo 2") stay within it too. */
+export const MAX_ASSEMBLY_NAME = 120;
+
+/** The first free name "base n", counting from `from`; a long base is shortened to leave room for the number. */
+function numberedName(base: string, from: number, used: ReadonlySet<string>): string {
+  for (let n = from; ; n++) {
+    const tail = base ? ` ${n}` : String(n);
+    const name = base.slice(0, MAX_ASSEMBLY_NAME - tail.length).trimEnd() + tail;
+    if (!used.has(name)) return name;
+  }
+}
+
 /** The names of the assemblies on the drawing, in drawing order. */
 export function assemblyNames(members: MemberDraft[], panels: PanelDraft[] = []): string[] {
   const out: string[] = [];
@@ -49,7 +61,7 @@ export function wholeAssemblies(members: MemberDraft[], sel: number[]): string[]
 export function nextAssemblyName(members: MemberDraft[], panels: PanelDraft[] = [], base = "Sklop"): string {
   const used = new Set(assemblyNames(members, panels));
   if (base !== "Sklop" && !used.has(base)) return base;
-  for (let n = base === "Sklop" ? 1 : 2; ; n++) if (!used.has(`${base} ${n}`)) return `${base} ${n}`;
+  return numberedName(base, base === "Sklop" ? 1 : 2, used);
 }
 
 /** A name like "Krilo" for joining the selection: the group they all share, else "Sklop N". */
@@ -88,6 +100,33 @@ export function joinAssembly(
   };
 }
 
+/** The drawing without pieces `indices`; an assembly removed whole takes its plates with it. */
+export function withoutPieces(members: MemberDraft[], panels: PanelDraft[], indices: number[]): { members: MemberDraft[]; panels: PanelDraft[] } {
+  const drop = new Set(indices);
+  const gone = new Set(wholeAssemblies(members, indices));
+  return {
+    members: members.filter((_, i) => !drop.has(i)),
+    panels: gone.size ? panels.filter((p) => !p.assembly || !gone.has(p.assembly)) : panels,
+  };
+}
+
+/** Takes pieces `indices` out of their assembly `name`; with the last of them its plates are let go too. */
+export function leaveAssembly(members: MemberDraft[], panels: PanelDraft[], indices: number[], name: string): { members: MemberDraft[]; panels: PanelDraft[]; empty: boolean } {
+  const set = new Set(indices);
+  const empty = assemblyIndices(members, name).every((i) => set.has(i));
+  if (empty) return { ...splitAssemblies(members, panels, [name]), empty };
+  return {
+    members: members.map((m, i) => {
+      if (!set.has(i) || m.assembly !== name) return m;
+      const { assembly: _a, ...rest } = m;
+      void _a;
+      return rest;
+    }),
+    panels,
+    empty,
+  };
+}
+
 /** Splits the assemblies `names` back into loose pieces and plates. */
 export function splitAssemblies(members: MemberDraft[], panels: PanelDraft[], names: string[]): { members: MemberDraft[]; panels: PanelDraft[] } {
   const set = new Set(names);
@@ -110,9 +149,10 @@ export function renameAssembly(members: MemberDraft[], panels: PanelDraft[], fro
 
 /**
  * Copies of whole assemblies become assemblies of their own: "Krilo" copied next to "Krilo" is
- * "Krilo 2". A copy made inside the open assembly (`keep`) stays in it, and names not on the
- * drawing yet (pasted after cutting, a saved part) are kept. `batch` splits the copies into
- * that many pieces each, every batch a new instance (an array of copies).
+ * "Krilo 2". Names not on the drawing yet (pasted after cutting, a saved part) are kept. Inside an
+ * open assembly (`keep`) everything added goes into it, like a bar drawn there: a piece outside it
+ * would be locked. `batch` splits the copies into that many pieces each, every batch a new instance
+ * (an array of copies), with an equal share of the plates.
  */
 export function freshAssemblies(
   members: MemberDraft[],
@@ -122,37 +162,42 @@ export function freshAssemblies(
   keep: string | null = null,
   batch = copies.length,
 ): { members: MemberDraft[]; panels: PanelDraft[] } {
+  if (keep) {
+    const into = <T extends { assembly?: string }>(x: T): T => (x.assembly === keep ? x : { ...x, assembly: keep });
+    return { members: copies.map(into), panels: plates.map(into) };
+  }
   const used = new Set(assemblyNames(members, panels));
+  // Names the copies bring along are not given to others, or two assemblies would become one.
+  const reserved = new Set([...used, ...assemblyNames(copies, plates)]);
   const fresh = (name: string): string => {
-    const m = /^(.*?)\s*(\d+)$/.exec(name);
-    const base = m ? m[1] : name;
-    for (let n = m ? Number(m[2]) + 1 : 2; ; n++) {
-      const next = base ? `${base} ${n}` : String(n);
-      if (!used.has(next)) return next;
-    }
+    // A longer number is part of the name ("Nalog 20261213001"), not a count to go on from.
+    const m = /^(.*?)\s*(\d{1,6})$/.exec(name);
+    const counted = m && !/\d$/.test(m[1]) ? m : null;
+    return numberedName(counted ? counted[1] : name, counted ? Number(counted[2]) + 1 : 2, reserved);
   };
   const batches: MemberDraft[][] = [];
   const size = Math.max(1, batch);
   for (let s = 0; s < copies.length; s += size) batches.push(copies.slice(s, s + size));
   if (!batches.length) batches.push([]);
+  const plateShare = Math.ceil(plates.length / batches.length);
   const outMembers: MemberDraft[] = [];
-  let outPlates: PanelDraft[] = [];
+  const outPlates: PanelDraft[] = [];
   batches.forEach((chunk, b) => {
     const map = new Map<string, string>();
     const rename = <T extends { assembly?: string }>(x: T): T => {
       const name = x.assembly;
-      if (!name || name === keep || !used.has(name)) return x;
+      if (!name) return x;
       let to = map.get(name);
       if (!to) {
-        to = fresh(name);
+        to = used.has(name) ? fresh(name) : name;
         map.set(name, to);
         used.add(to);
+        reserved.add(to);
       }
-      return { ...x, assembly: to };
+      return to === name ? x : { ...x, assembly: to };
     };
     outMembers.push(...chunk.map(rename));
-    // The plates go with the first batch (arrays of copies carry bars only).
-    if (b === 0) outPlates = plates.map(rename);
+    outPlates.push(...plates.slice(b * plateShare, (b + 1) * plateShare).map(rename));
   });
   return { members: outMembers, panels: outPlates };
 }

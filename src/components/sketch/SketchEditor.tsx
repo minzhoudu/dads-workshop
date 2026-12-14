@@ -17,11 +17,11 @@ import { endsTo, resolveCuts, type EndTo } from "@/lib/joints";
 import { number, pieces as countPieces } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { placeBalloons } from "@/lib/sketch/balloons";
-import { getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
+import { countPaste, getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { mirrorPanel } from "@/lib/mirror";
 import { sectionMarks } from "@/lib/sketch/section2d";
 import { nextBarLabel, numberCopies } from "@/lib/sketch/labels";
-import { boundsOf, canTurn, depthHalf, depthRange, mirrorDepth, outline, translate, viewHalf } from "@/lib/sketch/ops";
+import { boundsOf, canTurn, depthHalf, depthRange, mirrorCopies, mirrorDepth, outline, translate, viewHalf } from "@/lib/sketch/ops";
 import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks } from "@/lib/sketch/holes2d";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
@@ -69,6 +69,7 @@ import {
   expandPick,
   freshAssemblies,
   joinAssembly,
+  leaveAssembly as takeOut,
   plateAssembly,
   plateLocked,
   plateOwner,
@@ -77,8 +78,10 @@ import {
   splitAssemblies,
   suggestAssemblyName,
   wholeAssemblies,
+  withoutPieces,
 } from "@/lib/assembly";
 import { AssemblyDialog } from "./AssemblyDialog";
+import { useExtraPlates } from "./useExtraPlates";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { AddPieceDialog } from "./AddPieceDialog";
@@ -294,12 +297,7 @@ export function SketchEditor(props: SketchEditorProps) {
   } | null>(null);
   /** The plate clicked last; it counts as selected while no bars are. */
   const [selPanel, setSelPanel] = useState<number | null>(null);
-  /**
-   * Plates added to the selected pieces with Ctrl+click, to join with them (Ctrl+J). They stay while
-   * the pieces they were added to stay selected.
-   */
-  const [extra, setExtra] = useState<{ base: number[]; plates: number[] }>({ base: [], plates: [] });
-  const extraPlates = sel.length && extra.base.length && extra.base.every((i) => selSet.has(i)) ? extra.plates.filter((k) => k < panels.length) : [];
+  const { extraPlates, toggleExtra, clearExtra } = useExtraPlates(selSet, panels);
   const extraSet = new Set(extraPlates);
   /** Assemblies selected whole: their plates show as selected too. */
   const wholeSel = new Set(wholeAssemblies(members, sel));
@@ -519,11 +517,14 @@ export function SketchEditor(props: SketchEditorProps) {
 
   const movePlate = (p: PanelDraft, d: Vec3): PanelDraft => ({ ...p, origin: p.origin.map((c, k) => Math.round((c + d[k]) * 10) / 10) as Vec3 });
 
-  /** How far pieces move along the depth axis so the first of them sits at `depth` (see toDepth). */
-  function depthShift(pieces: MemberDraft[], depth: number): Vec3 {
+  /** How far pieces move along the depth axis so the first of them (or the first plate, of plates alone) sits at `depth` (see toDepth). */
+  function depthShift(pieces: MemberDraft[], depth: number, plates: PanelDraft[] = []): Vec3 {
     const d: Vec3 = [0, 0, 0];
-    if (!pieces.length) return d;
-    const [lo, hi] = depthRange(view, pieces[0]);
+    if (!pieces.length && !plates.length) return d;
+    // A plate is measured on its reference face, where `origin` is, so one already in the plane stays put.
+    const k = view.depth;
+    const at = pieces.length ? depthRange(view, pieces[0]) : plates.slice(0, 1).flatMap(({ origin: o, u, v }) => [o[k], o[k] + u[k], o[k] + v[k], o[k] + u[k] + v[k]]);
+    const [lo, hi] = [Math.min(...at), Math.max(...at)];
     d[view.depth] = depth - (lo + hi) / 2;
     return d;
   }
@@ -595,19 +596,21 @@ export function SketchEditor(props: SketchEditorProps) {
   function paste(at: P2 | null) {
     const items = getClipboard();
     if (!editing || (!items.length && !getClipboardPlates().length)) return;
-    // With a working plane chosen, pasted pieces land in it (e.g. copied from the left side to the right).
-    const s = plane !== null ? depthShift(items, plane) : ([0, 0, 0] as Vec3);
+    // With a working plane chosen, what is pasted lands in it (e.g. copied from the left side to the right).
+    const s = plane !== null ? depthShift(items, plane, getClipboardPlates()) : ([0, 0, 0] as Vec3);
     placeCopies(
       items.map((m) => translate(m, s)),
       at,
       nextPasteNumber(),
       getClipboardPlates().map((p) => movePlate(p, s)),
     );
+    countPaste();
   }
 
   // ---- groups ----
   const groupNames = [...new Set(members.map((m) => m.group))];
-  const groupIndices = (group: string) => members.flatMap((m, j) => (m.group === group ? [j] : []));
+  /** The pieces of a group; inside an open assembly only those in it, the others being locked. */
+  const groupIndices = (group: string) => members.flatMap((m, j) => (m.group === group && !locked.has(j) ? [j] : []));
 
   function copyGroup(group: string) {
     const idx = groupIndices(group);
@@ -650,6 +653,40 @@ export function SketchEditor(props: SketchEditorProps) {
     if (!editing || !shift) return;
     const d = worldDelta(view, axis === "h" ? [shift, 0] : [0, shift]);
     onChange(members.map((m, i) => (selSet.has(i) ? translate(m, d) : m)));
+  }
+
+  /** Adds copies of the selection to the drawing, one copy after another in `copies`. */
+  function addSelectionCopies(copies: MemberDraft[], plates: PanelDraft[], keepOriginals: boolean) {
+    const start = members.length;
+    // Each copy of a whole assembly is an assembly of its own ("Polje 1" → "Polje 2", "Polje 3").
+    const fresh = freshAssemblies(members, panels, numberCopies(members, copies), plates, open, sel.length);
+    changeWithPlates([...members, ...fresh.members], fresh.panels);
+    const added = copies.map((_, k) => start + k);
+    props.onSelect(keepOriginals ? [...sel, ...added] : added);
+  }
+
+  /** A copy of the selection and the plates on it at each of the offsets `steps`. */
+  function copySelectionBy(steps: Vec3[], keepOriginals: boolean) {
+    if (!editing || !sel.length) return;
+    const plates = platesFor(sel);
+    addSelectionCopies(
+      steps.flatMap((d) => sel.map((i) => translate(members[i], d))),
+      steps.flatMap((d) => plates.map((p) => movePlate(p, d))),
+      keepOriginals,
+    );
+  }
+
+  /** A mirrored copy of the selection and the plates on it, to the right of it ("h") or above it ("v"). */
+  function mirrorSelection(axis: Axis2) {
+    if (!editing || !sel.length) return;
+    const r = mirrorCopies(
+      view,
+      sel.map((i) => members[i]),
+      byCode,
+      axis,
+      platesFor(sel),
+    );
+    addSelectionCopies(r.members, r.panels, false);
   }
 
   /** Copies or moves the selection to the opposite side of the model along the depth axis. */
@@ -737,7 +774,7 @@ export function SketchEditor(props: SketchEditorProps) {
 
   function selectGroupOf(i: number) {
     const group = members[i]?.group;
-    if (group != null) props.onSelect(members.flatMap((m, j) => (m.group === group ? [j] : [])));
+    if (group != null) props.onSelect(groupIndices(group));
   }
 
   function openAddDialog(at: P2 | null) {
@@ -1363,7 +1400,7 @@ export function SketchEditor(props: SketchEditorProps) {
         const whole = assemblyIndices(members, owner);
         props.onSelect(whole.every((i) => selSet.has(i)) ? sel.filter((j) => !whole.includes(j)) : [...sel, ...whole.filter((j) => !selSet.has(j))]);
       } else if (editing) {
-        setExtra({ base: sel, plates: extraSet.has(panel) ? extraPlates.filter((k) => k !== panel) : [...extraPlates, panel] });
+        toggleExtra(panel);
       }
       drag.current = null;
       return;
@@ -1682,15 +1719,9 @@ export function SketchEditor(props: SketchEditorProps) {
 
   function deleteSelected() {
     if (!editing || !sel.length) return;
-    // An assembly removed whole takes its plates with it.
-    const whole = new Set(wholeAssemblies(members, sel));
-    if (panels.some((p) => p.assembly && whole.has(p.assembly))) {
-      props.onDrawingChange(
-        members.filter((_, i) => !selSet.has(i)),
-        panels.filter((p) => !p.assembly || !whole.has(p.assembly)),
-      );
-      setSelPanel(null);
-    } else onChange(members.filter((_, i) => !selSet.has(i)));
+    const r = withoutPieces(members, panels, sel);
+    if (r.panels.length < panels.length) setSelPanel(null);
+    props.onDrawingChange(r.members, r.panels);
     props.onSelect([]);
   }
 
@@ -1703,7 +1734,7 @@ export function SketchEditor(props: SketchEditorProps) {
     if (whole.length === 1 && assemblyIndices(members, whole[0]).length === sel.length) {
       if (!extraPlates.length) return;
       props.onPanelsChange(setPlatesAssembly(panels, extraPlates, whole[0]));
-      setExtra({ base: [], plates: [] });
+      clearExtra();
       return;
     }
     if (sel.length + extraPlates.length < 2) return;
@@ -1714,7 +1745,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const r = joinAssembly(members, panels, indices, [...plateIdxFor(indices), ...extraPlates], name);
     props.onDrawingChange(r.members, r.panels);
     props.onSelect(indices);
-    setExtra({ base: [], plates: [] });
+    clearExtra();
   }
 
   /** Splits the assemblies taken whole in the selection back into loose pieces. */
@@ -1728,14 +1759,9 @@ export function SketchEditor(props: SketchEditorProps) {
   /** Takes the selected pieces out of the open assembly: they stand alone again. */
   function leaveAssembly() {
     if (!editing || !open || !sel.length) return;
-    onChange(
-      members.map((m, i) => {
-        if (!selSet.has(i)) return m;
-        const { assembly: _a, ...rest } = m;
-        void _a;
-        return rest;
-      }),
-    );
+    const r = takeOut(members, panels, sel, open);
+    props.onDrawingChange(r.members, r.panels);
+    if (r.empty) props.onOpenAssembly(null);
     props.onSelect([]);
   }
 
@@ -2698,6 +2724,8 @@ export function SketchEditor(props: SketchEditorProps) {
         onDelete={deleteSelected}
         onDistribute={distributeSelection}
         onOpposite={oppositeSide}
+        onCopy={copySelectionBy}
+        onMirror={mirrorSelection}
         onNewGroup={() => setGroupFor(sel)}
         depthAxis={AXIS_DIMS[view.depth]}
         openAssembly={open}
@@ -3109,7 +3137,7 @@ function AssemblyStrip(props: {
     body = (
       <>
         <span>
-          Sklop <b className="text-orange-200">„{whole[0]}“</b> · {n} {n % 10 >= 2 && n % 10 <= 4 && (n < 12 || n > 14) ? "dela" : n % 10 === 1 && n !== 11 ? "deo" : "delova"}
+          Sklop <b className="text-orange-200">„{whole[0]}“</b> · {countPieces(n)}
         </span>
         {editing && plates > 0 && (
           <button className={btn} onClick={props.onJoin} title="Ctrl+J: ploče se biraju i pomeraju zajedno sa sklopom">

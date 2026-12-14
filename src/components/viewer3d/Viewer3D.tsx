@@ -3,7 +3,7 @@
 import { Html, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EdgesGeometry, type BufferGeometry, type Matrix4, type Mesh, MOUSE, TOUCH, Vector3 } from "three";
+import { EdgesGeometry, type BufferGeometry, type Matrix4, Mesh, MOUSE, TOUCH, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { number } from "@/lib/format";
 import { PANEL_COLORS, panelCorners, panelMaterial } from "@/lib/panels";
@@ -29,10 +29,12 @@ import {
   splitAssemblies,
   suggestAssemblyName,
   wholeAssemblies,
+  withoutPieces,
 } from "@/lib/assembly";
 import { AssemblyDialog } from "@/components/sketch/AssemblyDialog";
+import { useExtraPlates } from "@/components/sketch/useExtraPlates";
 import { PlateEditor } from "@/components/sketch/PlateEditor";
-import { getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
+import { countPaste, getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
 import { HolesDialog } from "@/components/sketch/HolesDialog";
 import { SavePartDialog } from "@/components/sketch/SavePartDialog";
 import { jointError, jointMenuItems } from "@/components/sketch/jointMenu";
@@ -44,8 +46,11 @@ export interface Edit3D {
   editing: boolean;
   /** Puts changed pieces in the drawing, starting edit mode first when needed (it may ask, and refuse). */
   apply: (members: MemberDraft[], mergeKey?: string) => void;
-  /** Puts changed pieces and plates in the drawing as one step (copies with their plates, a changed plate). */
-  applyDrawing: (members: MemberDraft[], panels: PanelDraft[], mergeKey?: string) => void;
+  /**
+   * Puts changed pieces and plates in the drawing as one step (copies with their plates, a changed
+   * plate). What should follow only if the user agreed (the new selection, the clipboard) goes in `onDone`.
+   */
+  applyDrawing: (members: MemberDraft[], panels: PanelDraft[], mergeKey?: string, onDone?: () => void) => void;
   onStartEdit: () => void;
   onSave: () => void;
   onCancel: () => void;
@@ -281,9 +286,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   /** The plate clicked (with no piece under the pointer), and the one under the pointer. */
   const [selPlate, setSelPlate] = useState<number | null>(null);
   const [hoverPlate, setHoverPlate] = useState<number | null>(null);
-  /** Plates added to the selected pieces with Ctrl+click, to join with them; kept while those pieces stay selected. */
-  const [extra, setExtra] = useState<{ base: number[]; plates: number[] }>({ base: [], plates: [] });
-  const extraPlates = selected.length && extra.base.length && extra.base.every((i) => selSet.has(i)) ? extra.plates.filter((k) => k < panels.length) : [];
+  const { extraPlates, toggleExtra, clearExtra } = useExtraPlates(selSet, panels);
   /** Assemblies selected whole: their plates light up too. */
   const wholeSel = new Set(wholeAssemblies(members, selected));
   /** The sheet-metal part editor, for plate `edit`. */
@@ -329,7 +332,11 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     return COLORS.steel;
   };
 
+  /** While choosing, the pointer goes through the faded pieces outside the open assembly, to what is behind them. */
+  const seeThrough = (index: number) => tool === "select" && isLocked(index);
+
   function pick(e: ThreeEvent<MouseEvent>, index: number) {
+    if (seeThrough(index)) return;
     e.stopPropagation();
     // A drag that orbits the model ends in a click too; only a real click selects.
     if (e.delta > 4) return;
@@ -339,7 +346,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       setPoints((prev) => (prev.length >= full ? [p] : [...prev, p]));
       return;
     }
-    if (isLocked(index)) return;
     const additive = e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey;
     setSelPlate(null);
     const all = whole([index]);
@@ -361,7 +367,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       return;
     }
     if (additive && selected.length) {
-      if (edit?.editing) setExtra({ base: selected, plates: extraPlates.includes(k) ? extraPlates.filter((j) => j !== k) : [...extraPlates, k] });
+      if (edit?.editing) toggleExtra(k);
       return;
     }
     onSelect([]);
@@ -375,7 +381,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     if (names.length === 1 && assemblyIndices(members, names[0]).length === selected.length) {
       if (!extraPlates.length) return;
       edit.applyDrawing(members, setPlatesAssembly(panels, extraPlates, names[0]));
-      setExtra({ base: [], plates: [] });
+      clearExtra();
       return;
     }
     if (selected.length + extraPlates.length > 1) setJoinFor(selected);
@@ -418,6 +424,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
 
   /** A double click on an assembly opens it, to pick its pieces one by one. */
   function enterFrom(e: ThreeEvent<MouseEvent>, index: number) {
+    // A faded piece opens its own assembly only when no piece of the open one is behind it.
+    if (seeThrough(index) && e.intersections.some((i) => i.object.userData.piece !== undefined && !isLocked(i.object.userData.piece))) return;
     e.stopPropagation();
     const name = members[index]?.assembly;
     if (!onOpenAssembly || !name || name === open || tool !== "select") return;
@@ -587,7 +595,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           })
         : []),
       ...assemblyItems(sel),
-      { label: `Izaberi celu grupu „${groupName}“`, onClick: () => onSelect(members.flatMap((m, i) => (m.group === group ? [i] : []))) },
+      { label: `Izaberi celu grupu „${groupName}“`, onClick: () => onSelect(members.flatMap((m, i) => (m.group === group && !isLocked(i) ? [i] : []))) },
       {
         label: "Prikaz",
         items: [
@@ -651,15 +659,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
 
   function removePieces(indices: number[]) {
     if (!edit || !indices.length) return;
-    const drop = new Set(indices);
-    const gone = new Set(wholeAssemblies(members, indices));
-    if (panels.some((p) => p.assembly && gone.has(p.assembly))) {
-      edit.applyDrawing(
-        members.filter((_, i) => !drop.has(i)),
-        panels.filter((p) => !p.assembly || !gone.has(p.assembly)),
-      );
-    } else edit.apply(members.filter((_, i) => !drop.has(i)));
-    onSelect([]);
+    const r = withoutPieces(members, panels, indices);
+    edit.applyDrawing(r.members, r.panels, undefined, () => onSelect([]));
   }
 
   function copyPieces(indices: number[]) {
@@ -673,33 +674,36 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   /** Copies the pieces and takes them out; the plates that went to the clipboard leave with them. */
   function cutPieces(indices: number[]) {
     if (!edit || !indices.length) return;
-    copyPieces(indices);
     const drop = new Set(indices);
     const gone = new Set(platesWith(members, panels, indices));
-    const left = members.filter((_, i) => !drop.has(i));
-    if (gone.size) {
-      edit.applyDrawing(
-        left,
-        panels.filter((_, k) => !gone.has(k)),
-      );
-    } else edit.apply(left);
-    setSelPlate(null);
-    onSelect([]);
+    edit.applyDrawing(
+      members.filter((_, i) => !drop.has(i)),
+      panels.filter((_, k) => !gone.has(k)),
+      undefined,
+      () => {
+        copyPieces(indices);
+        setSelPlate(null);
+        onSelect([]);
+      },
+    );
   }
 
-  function removePlate(k: number) {
+  function removePlate(k: number, onDone?: () => void) {
     if (!edit || !panels[k]) return;
     edit.applyDrawing(
       members,
       panels.filter((_, j) => j !== k),
+      undefined,
+      () => {
+        setSelPlate(null);
+        onDone?.();
+      },
     );
-    setSelPlate(null);
   }
 
   function cutPlate(k: number) {
     if (!edit || !panels[k]) return;
-    setClipboard([], [panels[k]]);
-    removePlate(k);
+    removePlate(k, () => setClipboard([], [panels[k]]));
   }
 
   /** A copy of the pieces (and their plates) right beside them, to the right. */
@@ -715,8 +719,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
       [step, 0, 0],
       open,
     );
-    edit.applyDrawing(r.members, r.panels);
-    onSelect(r.added);
+    edit.applyDrawing(r.members, r.panels, undefined, () => onSelect(r.added));
   }
 
   /** The copied pieces again, a little further each time (the way the drawing pastes without a point). */
@@ -726,10 +729,12 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     if (!edit || (!items.length && !plates.length)) return;
     const k = nextPasteNumber() * 100;
     const r = addCopies(members, panels, items, items.length ? plates : plates.map((p) => loosePlate(p)), [k, 0, k], open);
-    edit.applyDrawing(r.members, r.panels);
-    onSelect(r.added);
-    // A plate pasted on its own is picked.
-    setSelPlate(items.length ? null : r.panels.length - 1);
+    edit.applyDrawing(r.members, r.panels, undefined, () => {
+      countPaste();
+      onSelect(r.added);
+      // A plate pasted on its own is picked.
+      setSelPlate(items.length ? null : r.panels.length - 1);
+    });
   }
 
   /** A plate copied on its own leaves its assembly, unless it goes into the open one. */
@@ -749,9 +754,10 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     const d: Vec3 = [0, 0, 0];
     d[along] = Math.round((span[along] + 50) / 10) * 10;
     const r = addCopies(members, panels, [], [loosePlate(p)], d, open);
-    edit.applyDrawing(r.members, r.panels);
-    onSelect([]);
-    setSelPlate(r.panels.length - 1);
+    edit.applyDrawing(r.members, r.panels, undefined, () => {
+      onSelect([]);
+      setSelPlate(r.panels.length - 1);
+    });
   }
 
   /**
@@ -1065,12 +1071,13 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                     onClick={(e) => pick(e, p.index)}
                     onDoubleClick={(e) => enterFrom(e, p.index)}
                     onPointerDown={(e) => {
-                      if (e.button !== 2) return;
+                      if (e.button !== 2 || seeThrough(p.index)) return;
                       // The nearest piece under the pointer is the one the menu is for.
                       e.stopPropagation();
                       if (rightDown.current) rightDown.current.index = p.index;
                     }}
                     onPointerOver={(e) => {
+                      if (seeThrough(p.index)) return;
                       e.stopPropagation();
                       setHover(p.index);
                       onHighlight?.(p.pos);
@@ -1107,12 +1114,13 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                       matrixAutoUpdate={false}
                       onClick={(e) => pick(e, p.index)}
                       onPointerDown={(e) => {
-                        if (e.button !== 2) return;
+                        if (e.button !== 2 || seeThrough(p.index)) return;
                         // A right click on a hole opens the menu for that hole (and its piece).
                         e.stopPropagation();
                         if (rightDown.current) Object.assign(rightDown.current, { index: p.index, hole: h.hole });
                       }}
                       onPointerOver={(e) => {
+                        if (seeThrough(p.index)) return;
                         e.stopPropagation();
                         setHoverHole(key);
                         setHover(p.index);
@@ -1134,12 +1142,13 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                       matrixAutoUpdate={false}
                       onClick={(e) => pick(e, p.index)}
                       onPointerDown={(e) => {
-                        if (e.button !== 2) return;
+                        if (e.button !== 2 || seeThrough(p.index)) return;
                         // A right click on a fitting opens the menu for that fitting (and its piece).
                         e.stopPropagation();
                         if (rightDown.current) Object.assign(rightDown.current, { index: p.index, fitting: h.fit });
                       }}
                       onPointerOver={(e) => {
+                        if (seeThrough(p.index)) return;
                         e.stopPropagation();
                         setHoverFit(key);
                         setHover(p.index);
@@ -1161,7 +1170,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
               const plateOn = selPlate === k || extraPlates.includes(k) || (!!pl.p.assembly && wholeSel.has(pl.p.assembly));
               const plateLit = !still && (plateOn || hoverPlate === k);
               // A piece under the pointer wins over the plate: bars behind a sheet stay easy to pick.
-              const overPiece = (e: ThreeEvent<PointerEvent | MouseEvent>) => e.intersections.some((i) => i.object.userData?.piece !== undefined);
+              const overPiece = (e: ThreeEvent<PointerEvent | MouseEvent>) => e.intersections.some((i) => i.object.userData.piece !== undefined && !seeThrough(i.object.userData.piece));
               const centre = new Vector3((min0[0] + max0[0]) / 2, (min0[1] + max0[1]) / 2, (min0[2] + max0[2]) / 2);
               const d = pl.mid.clone().sub(centre).multiplyScalar(0.5 * explode);
               return (
@@ -1169,7 +1178,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                   <mesh
                     geometry={pl.geometry}
                     renderOrder={1}
-                    raycast={still ? () => null : undefined}
+                    // Set either way: react-three-fiber skips `undefined`, and the plate would stay out of reach after leaving the assembly.
+                    raycast={still ? () => null : Mesh.prototype.raycast}
                     onClick={(e) => {
                       if (e.delta > 4 || tool !== "select" || overPiece(e)) return;
                       e.stopPropagation();
@@ -1319,7 +1329,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
               edit.applyDrawing(r.members, r.panels);
               onSelect(joinFor);
               setJoinFor(null);
-              setExtra({ base: [], plates: [] });
+              clearExtra();
               box.current?.focus({ preventScroll: true });
             }}
           />

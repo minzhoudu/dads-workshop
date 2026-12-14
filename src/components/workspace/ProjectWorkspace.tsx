@@ -17,6 +17,7 @@ import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generato
 import { generatedItems } from "@/lib/materialize";
 import { computePrice, costSections, type PricingInput, type SteelPricing } from "@/lib/pricing";
 import { fittingItems } from "@/lib/fittings";
+import { withoutPieces } from "@/lib/assembly";
 import { followPanels, panelItems } from "@/lib/panels";
 import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
 import { useHistory } from "@/lib/useHistory";
@@ -375,11 +376,12 @@ export function ProjectWorkspace({
     setMembers(next, mergeKey);
   }
 
-  /** Pieces and plates changed together in the 3D view (copies with their plates, a changed plate). */
-  async function drawingFrom3D(members: MemberDraft[], panels: PanelDraft[], mergeKey?: string) {
+  /** Pieces and plates changed together in the 3D view (copies with their plates, a changed plate). `onDone` runs only if the user agreed. */
+  async function drawingFrom3D(members: MemberDraft[], panels: PanelDraft[], mergeKey?: string, onDone?: () => void) {
     if (!editing && !(await startEditing({ stay: true }))) return;
     history.set({ members, panels }, mergeKey);
     markDirty();
+    onDone?.();
   }
 
   function cancelEditing() {
@@ -424,8 +426,8 @@ export function ProjectWorkspace({
   /** Backspace/Delete in the cut list or the parts table: only while the drawing is being edited. */
   function deleteSelectedPieces() {
     if (!editing || generator !== CUSTOM || !selected.length) return;
-    const remove = new Set(selected);
-    setMembers(customMembers.filter((_, i) => !remove.has(i)));
+    history.set(withoutPieces(customMembers, customPanels, selected));
+    markDirty();
     setSelected([]);
   }
 

@@ -20,8 +20,12 @@ export function setClipboard(next: MemberDraft[], nextPlates: PanelDraft[] = [])
   pastes = 0;
 }
 
-/** How many times the current copy has been pasted, counting this paste; used to offset repeated pastes. */
+/** How many times the current copy has been pasted, counting the next paste; used to offset repeated pastes. */
 export function nextPasteNumber(): number {
+  return pastes + 1;
+}
+
+/** Counts a paste that went through (in 3D the user may still refuse to change the project). */
+export function countPaste() {
   pastes += 1;
-  return pastes;
 }
