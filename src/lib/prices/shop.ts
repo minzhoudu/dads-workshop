@@ -62,11 +62,20 @@ export function barLength(name: string): number | null {
   return v > 0 && v <= MAX_BAR_M ? v : null;
 }
 
-/** Canonical key for a product link: host without "www." plus path. */
+/** Link parameters that only tell where the visitor came from. */
+const TRACKING = /^(utm_.*|fbclid|gclid|srsltid|ref)$/;
+
+/**
+ * Canonical key for a product link: host without "www." plus path, and the parameters, since many
+ * shops tell products apart only by them (`?id=12`). Čelik Soko does not.
+ */
 export function productKey(url: string): string | null {
   try {
     const u = new URL(url);
-    return `${u.hostname.replace(/^www\./, "")}${decodeURIComponent(u.pathname).replace(/\/+$/, "")}`.toLowerCase();
+    const host = u.hostname.replace(/^www\./, "");
+    const key = `${host}${decodeURIComponent(u.pathname).replace(/\/+$/, "")}`.toLowerCase();
+    const params = [...u.searchParams].filter(([k]) => !TRACKING.test(k)).map(([k, v]) => `${k}=${v}`);
+    return host === "celiksoko.rs" || !params.length ? key : `${key}?${params.sort().join("&")}`;
   } catch {
     return null;
   }
@@ -111,64 +120,73 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type LookupResult = { ok: true; item: ShopPrice } | { ok: false; reason: string };
 
+/** When each site was last asked, kept between calls so that two refreshes in a row also keep their distance. */
+const lastHit = new Map<string, number>();
+
+async function politeFetch(url: string) {
+  const host = new URL(url).hostname;
+  const wait = (lastHit.get(host) ?? 0) + CRAWL_DELAY_MS - Date.now();
+  if (wait > 0) await sleep(wait);
+  try {
+    return await fetchPublicHtml(url, USER_AGENT, TIMEOUT_MS);
+  } finally {
+    lastHit.set(host, Date.now());
+  }
+}
+
+/** Listings read a moment ago, for a refresh that takes more than one call. */
+const listings = new Map<string, { at: number; items: Map<string, ShopPrice> }>();
+const LISTING_AGE_MS = 5 * 60_000;
+
+async function listing(url: string): Promise<Map<string, ShopPrice>> {
+  const kept = listings.get(url);
+  if (kept && Date.now() - kept.at < LISTING_AGE_MS) return kept.items;
+  const items = parseCelikSokoListing(await politeFetch(url));
+  listings.set(url, { at: Date.now(), items });
+  return items;
+}
+
 /**
- * Looks up the current price of every link. Links absent from the Čelik Soko listings are read
- * from their own pages. Returns one result per input link (keyed by the link as given).
+ * Looks up the current price of every link, giving out each result (with the links it is for, as they
+ * were given) as soon as it is known. Links absent from the Čelik Soko listings are read from their
+ * own pages. No page is asked for after the time `until`; links not reached by then get no result.
  */
-export async function lookupPrices(urls: string[]): Promise<Map<string, LookupResult>> {
-  const results = new Map<string, LookupResult>();
+export async function* lookupPrices(urls: string[], until: number): AsyncGenerator<{ urls: string[]; result: LookupResult }> {
   const wanted = new Map<string, string[]>(); // productKey → links
-  for (const url of urls) {
+  for (const url of new Set(urls)) {
     const key = productKey(url);
-    if (!key) {
-      results.set(url, { ok: false, reason: "neispravan link" });
-      continue;
-    }
-    wanted.set(key, [...(wanted.get(key) ?? []), url]);
+    if (!key) yield { urls: [url], result: { ok: false, reason: "neispravan link" } };
+    else wanted.set(key, [...(wanted.get(key) ?? []), url]);
   }
 
-  const lastHit = new Map<string, number>();
-  async function politeFetch(url: string) {
-    const host = new URL(url).hostname;
-    const wait = (lastHit.get(host) ?? 0) + CRAWL_DELAY_MS - Date.now();
-    if (wait > 0) await sleep(wait);
+  const inSoko = () => [...wanted.keys()].some((k) => k.startsWith("celiksoko.rs/"));
+  for (const url of CELIK_SOKO_LISTINGS) {
+    // Stop early once every wanted Čelik Soko product has been seen.
+    if (!inSoko()) break;
+    if (Date.now() > until) return;
     try {
-      return await fetchPublicHtml(url, USER_AGENT, TIMEOUT_MS);
-    } finally {
-      lastHit.set(host, Date.now());
+      for (const [key, item] of await listing(url)) {
+        const links = wanted.get(key);
+        if (!links) continue;
+        wanted.delete(key);
+        yield { urls: links, result: { ok: true, item } };
+      }
+    } catch (e) {
+      // The products of this listing are read from their own pages below.
+      console.error("price listing", url, e);
     }
   }
 
-  const found = new Map<string, ShopPrice>();
-  const needsSoko = [...wanted.keys()].some((k) => k.startsWith("celiksoko.rs/"));
-  const listingErrors: string[] = [];
-  if (needsSoko) {
-    for (const listing of CELIK_SOKO_LISTINGS) {
-      try {
-        for (const [k, v] of parseCelikSokoListing(await politeFetch(listing))) found.set(k, v);
-      } catch (e) {
-        listingErrors.push(e instanceof Error ? e.message : String(e));
-      }
-      // Stop early once every wanted Čelik Soko product has been seen.
-      if ([...wanted.keys()].every((k) => !k.startsWith("celiksoko.rs/") || found.has(k))) break;
+  for (const [, links] of wanted) {
+    if (Date.now() > until) return;
+    let result: LookupResult;
+    try {
+      const item = parseProductPage(await politeFetch(links[0]));
+      result = item ? { ok: true, item } : { ok: false, reason: "cena nije pronađena na stranici" };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      result = { ok: false, reason: msg === "HTTP 404" ? "proizvod više ne postoji (404)" : `greška: ${msg}` };
     }
+    yield { urls: links, result };
   }
-
-  for (const [key, links] of wanted) {
-    let res: LookupResult;
-    const hit = found.get(key);
-    if (hit) {
-      res = { ok: true, item: hit };
-    } else {
-      try {
-        const item = parseProductPage(await politeFetch(links[0]));
-        res = item ? { ok: true, item } : { ok: false, reason: "cena nije pronađena na stranici" };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        res = { ok: false, reason: msg === "HTTP 404" ? "proizvod više ne postoji (404)" : `greška: ${msg}` };
-      }
-    }
-    for (const l of links) results.set(l, res);
-  }
-  return results;
 }

@@ -41,7 +41,7 @@ function placeable(catalog: CatalogItemLite[]): CatalogItemLite[] {
 function ItemSelect({ items, value, onChange }: { items: CatalogItemLite[]; value: string; onChange: (code: string) => void }) {
   const cats = [...new Set(items.map((c) => c.category))];
   return (
-    <select className="input max-w-[22rem]" value={value} onChange={(e) => onChange(e.target.value)}>
+    <select aria-label="Okov iz cenovnika" className="input max-w-[22rem]" value={value} onChange={(e) => onChange(e.target.value)}>
       {!items.some((c) => c.code === value) && <option value={value}>{value} (nema u cenovniku)</option>}
       {cats.map((cat) => (
         <optgroup key={cat} label={cat}>
@@ -225,22 +225,22 @@ export function FittingsPanel({ members, indices, catalog, editing, onChange, ba
       {editing && (
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
           <div>
-            <label className="label">Okov iz cenovnika</label>
+            <span className="label">Okov iz cenovnika</span>
             {items.length ? <ItemSelect items={items} value={code} onChange={pick} /> : <p className="text-xs text-steel-400">U cenovniku nema okova (stavke na komad).</p>}
           </div>
           {atEnd ? (
-            <div>
-              <label className="label">Ide na</label>
+            <label className="block">
+              <span className="label">Ide na</span>
               <select className="input" value={end} onChange={(e) => setEnd(e.target.value as End)} title={KIND_WORDS[kind]}>
                 <option value="a">{single ? endLabel(first, "a") : "kraj A"}</option>
                 <option value="b">{single ? endLabel(first, "b") : "kraj B"}</option>
                 <option value="both">oba kraja</option>
               </select>
-            </div>
+            </label>
           ) : (
             <>
-              <div>
-                <label className="label">Na stranu</label>
+              <label className="block">
+                <span className="label">Na stranu</span>
                 <select className="input" value={chosen ?? ""} onChange={(e) => setWord(e.target.value)} disabled={!sides.length}>
                   {sides.map((w) => (
                     <option key={w} value={w}>
@@ -248,31 +248,31 @@ export function FittingsPanel({ members, indices, catalog, editing, onChange, ba
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="w-20">
-                <label className="label">Broj</label>
+              </label>
+              <label className="block w-20">
+                <span className="label">Broj</span>
                 <NumberField value={count} min={1} max={50} onChange={(v) => setCount(Math.round(v))} />
-              </div>
+              </label>
               {(count > 1 || !even) && (
-                <div className="w-28">
-                  <label className="label">{even ? "Od oba kraja" : "Prvi od kraja A"}</label>
+                <label className="block w-28">
+                  <span className="label">{even ? "Od oba kraja" : "Prvi od kraja A"}</span>
                   <NumberField value={from} min={0} max={30000} unit="mm" onChange={setFrom} />
-                </div>
+                </label>
               )}
               {!even && count > 1 && (
-                <div className="w-28">
-                  <label className="label">Razmak</label>
+                <label className="block w-28">
+                  <span className="label">Razmak</span>
                   <NumberField value={step} min={1} max={30000} unit="mm" onChange={setStep} />
-                </div>
+                </label>
               )}
               <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Raspoređeno ravnomerno, isto od oba kraja (jedan komad ide na sredinu)">
                 <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} />
                 {count > 1 ? "Ravnomerno, jednako od oba kraja" : "Na sredinu"}
               </label>
-              <div className="w-28">
-                <label className="label">Pomeraj od sredine</label>
+              <label className="block w-28">
+                <span className="label">Pomeraj od sredine</span>
                 <NumberField value={off} min={-500} max={500} unit="mm" onChange={setOff} />
-              </div>
+              </label>
             </>
           )}
           <button className={btn} disabled={!code || (!atEnd && !chosen)} onClick={add}>
@@ -307,30 +307,30 @@ function FittingEditor({
   const atEnd = END_KINDS.includes(kind);
   return (
     <div className="mt-1.5 mb-2 flex flex-wrap items-end gap-x-3 gap-y-2 rounded-md border border-spark-500/40 bg-steel-950/60 p-2.5">
-      <div>
-        <label className="label">Okov</label>
+      <label className="block">
+        <span className="label">Okov</span>
         <ItemSelect items={items} value={fitting.code} onChange={(code) => onChange({ code })} />
-      </div>
+      </label>
       {atEnd ? (
-        <div>
-          <label className="label">Na kraju</label>
+        <label className="block">
+          <span className="label">Na kraju</span>
           <select className="input" value={fitting.at <= len / 2 ? "a" : "b"} onChange={(e) => onChange({ at: e.target.value === "a" ? 0 : len })}>
             <option value="a">{endLabel(m, "a")}</option>
             <option value="b">{endLabel(m, "b")}</option>
           </select>
-        </div>
+        </label>
       ) : (
         <>
-          <div className="w-28">
-            <label className="label">Od kraja A</label>
+          <label className="block w-28">
+            <span className="label">Od kraja A</span>
             <NumberField value={fitting.at} min={0} max={len} unit="mm" onChange={(at) => onChange({ at })} />
-          </div>
-          <div className="w-28">
-            <label className="label">Od kraja B</label>
+          </label>
+          <label className="block w-28">
+            <span className="label">Od kraja B</span>
             <NumberField value={Math.round((len - fitting.at) * 10) / 10} min={0} max={len} unit="mm" onChange={(v) => onChange({ at: Math.round((len - v) * 10) / 10 })} />
-          </div>
-          <div>
-            <label className="label">Na stranu</label>
+          </label>
+          <label className="block">
+            <span className="label">Na stranu</span>
             <select
               className="input"
               value={`${fitting.axis}${fitting.side}`}
@@ -345,11 +345,11 @@ function FittingEditor({
                 </option>
               ))}
             </select>
-          </div>
-          <div className="w-28">
-            <label className="label">Pomeraj od sredine</label>
+          </label>
+          <label className="block w-28">
+            <span className="label">Pomeraj od sredine</span>
             <NumberField value={fitting.off ?? 0} min={-500} max={500} unit="mm" onChange={(off) => onChange({ off })} />
-          </div>
+          </label>
         </>
       )}
       <button className={btn} onClick={onDone}>

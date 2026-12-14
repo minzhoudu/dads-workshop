@@ -43,6 +43,9 @@ export interface SettingsLite {
   businessDetails: string;
 }
 
+/** Steel reckoned as the whole bars to buy ("bars"), or only what is used up ("net"). */
+export type SteelPricing = "bars" | "net";
+
 /** One straight cut piece; a/b are its cut ends on the centerline, in mm. */
 export interface MemberDraft {
   group: string;

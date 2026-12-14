@@ -9,7 +9,7 @@ import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks, type HoleMarks } from "@/lib/sketch/holes2d";
 import { outline } from "@/lib/sketch/ops";
 import { VIEWS, type Axis, type P2, type ViewDef, type ViewKey } from "@/lib/sketch/views";
-import { panelDepth, panelPath, panelPolygon } from "@/lib/panels";
+import { panelCorners, panelDepth, panelPath, panelPolygon } from "@/lib/panels";
 import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { DimH, DimV, PAPER_DIMS, SCREEN_DIMS, type DimColors } from "./dims";
 import { useZoomBox } from "./useZoomBox";
@@ -101,7 +101,7 @@ export function Blueprint({ members, panels = [], profiles, memberPos, highlight
     : undefined;
   const onClear = onSelect && selected.length ? () => onSelect([]) : undefined;
 
-  if (!drawable.length) {
+  if (!drawable.length && !panels.length) {
     return (
       <div className={`flex h-64 items-center justify-center rounded-lg text-sm ${paper ? "border border-gray-400 text-gray-500" : "blueprint text-sky-200/70"}`}>
         Projekat još nema delova za crtanje.
@@ -110,7 +110,8 @@ export function Blueprint({ members, panels = [], profiles, memberPos, highlight
   }
 
   const extent = (axis: Axis) => {
-    const vals = drawable.flatMap(({ m }) => [m.a[axis], m.b[axis]]);
+    // The bars decide what is worth showing; a drawing of plates alone goes by their corners.
+    const vals = drawable.length ? drawable.flatMap(({ m }) => [m.a[axis], m.b[axis]]) : panels.flatMap((p) => panelCorners(p).map((c) => c[axis]));
     return Math.max(...vals) - Math.min(...vals);
   };
   let views = VIEWS.filter((v) => extent(v.u) > MIN_VIEW_EXTENT && extent(v.v) > MIN_VIEW_EXTENT);

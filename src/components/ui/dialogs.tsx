@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { keepTabIn } from "./Modal";
 
 /**
  * The app's own question and message windows, in place of the browser's confirm() and alert(),
@@ -69,6 +70,7 @@ export function DialogHost() {
 
 function Dialog({ d }: { d: Open }) {
   const mainRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const titleId = `dialog-${d.id}`;
 
   useEffect(() => {
@@ -79,6 +81,10 @@ function Dialog({ d }: { d: Open }) {
         e.preventDefault();
         e.stopPropagation();
         close(d, false);
+      }
+      if (e.key === "Tab") {
+        e.stopPropagation();
+        keepTabIn(cardRef.current, e);
       }
     };
     // Capture phase, so Escape closes this window and not also a dialog or editor underneath.
@@ -93,6 +99,7 @@ function Dialog({ d }: { d: Open }) {
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4" onPointerDown={(e) => e.target === e.currentTarget && close(d, false)}>
       <div
+        ref={cardRef}
         role={message ? "dialog" : "alertdialog"}
         aria-modal="true"
         aria-labelledby={titleId}

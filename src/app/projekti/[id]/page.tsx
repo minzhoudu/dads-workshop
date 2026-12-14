@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getProject, loadCatalog } from "@/db/queries";
+import { MAX_ID } from "@/lib/limits";
 import { getCurrentUser } from "@/lib/session";
 import { ProjectWorkspace } from "@/components/workspace/ProjectWorkspace";
 
@@ -15,7 +16,7 @@ export default function ProjectPage({ params }: PageProps<"/projekti/[id]">) {
 async function ProjectLoader({ params }: Pick<PageProps<"/projekti/[id]">, "params">) {
   const { id } = await params;
   const projectId = Number(id);
-  if (!Number.isInteger(projectId) || projectId <= 0) notFound();
+  if (!Number.isInteger(projectId) || projectId <= 0 || projectId > MAX_ID) notFound();
 
   const { id: userId } = await getCurrentUser();
   const [project, catalog] = await Promise.all([getProject(projectId, userId), loadCatalog(userId)]);
@@ -38,6 +39,8 @@ async function ProjectLoader({ params }: Pick<PageProps<"/projekti/[id]">, "para
         overheadPct: project.overheadPct,
         markupPct: project.markupPct,
         extraFee: project.extraFee,
+        steelPricing: project.steelPricing,
+        saveId: project.saveId,
         notes: project.notes,
         members: project.members,
         panels: project.panels ?? [],

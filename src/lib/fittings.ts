@@ -349,11 +349,3 @@ export function fittingItems(members: MemberDraft[], catalog: CatalogItemLite[])
     return [{ catalogCode: c.code, name: `${c.name}${FITTING_SUFFIX}`, quantity, unit: c.unit, unitPrice: c.unitPrice, generated: true }];
   });
 }
-
-/** "2 × Šarka …, 1 × Brava …": the fittings of a piece, for lists. */
-export function fittingsNote(fittings: Fitting[] | undefined, catalog: Map<string, CatalogItemLite>): string {
-  if (!fittings?.length) return "";
-  const counts = new Map<string, number>();
-  for (const x of fittings) counts.set(x.code, (counts.get(x.code) ?? 0) + 1);
-  return [...counts].map(([code, n]) => `${n} × ${catalog.get(code)?.name ?? code}`).join(", ");
-}

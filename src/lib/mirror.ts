@@ -52,17 +52,6 @@ export function mirrorMember(m: MemberDraft, axis: Axis, at: number): MemberDraf
   return out;
 }
 
-/** The pieces reflected in the plane `axis` = `at`; by default the middle of their own extent. */
-export function mirrorPieces(pieces: MemberDraft[], axis: Axis, at?: number): MemberDraft[] {
-  if (!pieces.length) return pieces;
-  let mid = at;
-  if (mid === undefined) {
-    const vs = pieces.flatMap((m) => [m.a[axis], m.b[axis]]);
-    mid = (Math.min(...vs) + Math.max(...vs)) / 2;
-  }
-  return pieces.map((m) => mirrorMember(m, axis, mid));
-}
-
 export const FLIP_PLACE: Record<PanelPlace, PanelPlace> = { "over+": "over-", "over-": "over+", inside0: "inside0", "inside+": "inside-", "inside-": "inside+" };
 
 /**

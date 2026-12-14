@@ -1,8 +1,6 @@
 import type { StockPlan } from "./cutlist";
-import { money, number, plural } from "./format";
-import type { ItemDraft } from "./types";
-
-export type SteelPricing = "bars" | "net";
+import { money, number, plural, quantity } from "./format";
+import type { ItemDraft, SteelPricing } from "./types";
 
 export interface PricingInput {
   stock: StockPlan[];
@@ -70,7 +68,7 @@ export function costSections(input: PricingInput, currency: string): { sections:
       return {
         label: p.name,
         detail:
-          `${s.barsNeeded} ${plural(s.barsNeeded, "šipka", "šipke", "šipki")} od ${number(p.stockLengthMm / 1000)} m × ${din(barPrice)}` +
+          `${s.barsNeeded} ${plural(s.barsNeeded, "šipka", "šipke", "šipki")} od ${quantity(p.stockLengthMm / 1000)} m × ${din(barPrice)}` +
           ` · ${number(s.barsNeeded * barKg, 1)} kg (utrošeno ${number(usedKg, 1)} kg)`,
         amount: s.barsNeeded * barPrice,
       };

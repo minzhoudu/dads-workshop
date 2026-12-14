@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { number } from "@/lib/format";
+import { number, parseNumber } from "@/lib/format";
 import type { MemberDraft } from "@/lib/types";
 
 /** What typing `value` would do (with the side chosen, when there are sides): the new pieces and a sentence, or why not. */
@@ -47,8 +47,8 @@ export function ResizePopup({
     inputRef.current?.select();
   }, []);
 
-  const value = Number(text.replace(",", ".").trim());
-  const valid = text.trim() !== "" && Number.isFinite(value) && (allowZero ? value >= 0 : value > 0);
+  const value = parseNumber(text) ?? NaN;
+  const valid = Number.isFinite(value) && (allowZero ? value >= 0 : value > 0);
   const result = valid && Math.abs(value - current) >= 0.05 ? plan(members, value, side) : null;
   const error = !valid ? "Upiši meru u milimetrima." : result && "error" in result ? result.error : null;
 

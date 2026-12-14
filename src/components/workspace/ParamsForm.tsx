@@ -37,6 +37,7 @@ export function ParamsForm({
               <label className="label">{f.label}</label>
               {f.type === "number" && (
                 <NumberField
+                  label={f.label}
                   value={Number(params[f.key])}
                   min={f.min}
                   max={f.max}

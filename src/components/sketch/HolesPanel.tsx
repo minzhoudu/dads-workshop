@@ -199,8 +199,8 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
 
       {editing && (
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-          <div>
-            <label className="label">Buši se</label>
+          <label className="block">
+            <span className="label">Buši se</span>
             <select className="input" value={chosen ?? ""} onChange={(e) => setWord(e.target.value)} disabled={!sides.length}>
               {sides.map((w) => (
                 <option key={w} value={w}>
@@ -208,35 +208,35 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
                 </option>
               ))}
             </select>
-          </div>
-          <div className="w-24">
-            <label className="label">Prečnik</label>
+          </label>
+          <label className="block w-24">
+            <span className="label">Prečnik</span>
             <NumberField value={d} min={1} max={100} unit="Ø" onChange={setD} />
-          </div>
-          <div className="w-20">
-            <label className="label">Broj</label>
+          </label>
+          <label className="block w-20">
+            <span className="label">Broj</span>
             <NumberField value={count} min={1} max={100} onChange={(v) => setCount(Math.round(v))} />
-          </div>
-          <div className="w-28">
-            <label className="label">{even ? "Od oba kraja" : "Prva od kraja A"}</label>
+          </label>
+          <label className="block w-28">
+            <span className="label">{even ? "Od oba kraja" : "Prva od kraja A"}</span>
             <NumberField value={from} min={0} max={30000} unit="mm" onChange={setFrom} />
-          </div>
+          </label>
           {!even && count > 1 && (
-            <div className="w-28">
-              <label className="label">Razmak</label>
+            <label className="block w-28">
+              <span className="label">Razmak</span>
               <NumberField value={step} min={1} max={30000} unit="mm" onChange={setStep} />
-            </div>
+            </label>
           )}
           <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Rupe raspoređene ravnomerno, sa istim razmakom od oba kraja (jedna rupa ide na sredinu)">
             <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} />
             Ravnomerno, jednako od oba kraja
           </label>
-          <div className="w-28">
-            <label className="label" title="Pomeraj rupe od sredine stranice, poprečno (npr. bliže ivici ugaonika)">
+          <label className="block w-28">
+            <span className="label" title="Pomeraj rupe od sredine stranice, poprečno (npr. bliže ivici ugaonika)">
               Pomeraj od sredine
-            </label>
+            </span>
             <NumberField value={off} min={-500} max={500} unit="mm" onChange={setOff} />
-          </div>
+          </label>
           {twoWalls && !further && (
             <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Burgija prolazi kroz oba zida cevi">
               <input type="checkbox" checked={through} onChange={(e) => setThrough(e.target.checked)} />
@@ -278,20 +278,20 @@ function HoleEditor({
   const twoWalls = !!profile && wallsOnLine(profile, hole) > 1;
   return (
     <div className="mt-1.5 mb-2 flex flex-wrap items-end gap-x-3 gap-y-2 rounded-md border border-spark-500/40 bg-steel-950/60 p-2.5">
-      <div className="w-24">
-        <label className="label">Prečnik</label>
+      <label className="block w-24">
+        <span className="label">Prečnik</span>
         <NumberField value={hole.d} min={1} max={100} unit="Ø" onChange={(d) => onChange({ d })} />
-      </div>
-      <div className="w-28">
-        <label className="label">Od kraja A</label>
+      </label>
+      <label className="block w-28">
+        <span className="label">Od kraja A</span>
         <NumberField value={hole.at} min={0} max={len} unit="mm" onChange={(at) => onChange({ at })} />
-      </div>
-      <div className="w-28">
-        <label className="label">Od kraja B</label>
+      </label>
+      <label className="block w-28">
+        <span className="label">Od kraja B</span>
         <NumberField value={Math.round((len - hole.at) * 10) / 10} min={0} max={len} unit="mm" onChange={(v) => onChange({ at: Math.round((len - v) * 10) / 10 })} />
-      </div>
-      <div>
-        <label className="label">Buši se</label>
+      </label>
+      <label className="block">
+        <span className="label">Buši se</span>
         <select
           className="input"
           value={`${hole.axis}${hole.side}`}
@@ -306,11 +306,11 @@ function HoleEditor({
             </option>
           ))}
         </select>
-      </div>
-      <div className="w-28">
-        <label className="label">Pomeraj od sredine</label>
+      </label>
+      <label className="block w-28">
+        <span className="label">Pomeraj od sredine</span>
         <NumberField value={hole.off ?? 0} min={-500} max={500} unit="mm" onChange={(off) => onChange({ off })} />
-      </div>
+      </label>
       {twoWalls && (
         <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300">
           <input type="checkbox" checked={!!hole.through} onChange={(e) => onChange({ through: e.target.checked })} />

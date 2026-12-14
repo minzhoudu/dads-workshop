@@ -38,6 +38,26 @@ export function number(value: number, digits = 0): string {
   return new Intl.NumberFormat(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
 }
 
+/** A quantity with as many decimals as it needs, two at most: "3", "2,5", "0,25". */
+export function quantity(value: number): string {
+  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 }).format(value);
+}
+
+/**
+ * A typed number, or null when it is not one. The comma is the decimal sign and spaces are ignored.
+ * A dot is the decimal sign too, unless it stands before groups of three digits, the way the app
+ * writes thousands ("1.200"); with `dotDecimal` it always is, for small numbers like weights.
+ */
+export function parseNumber(text: string, dotDecimal = false): number | null {
+  const t = text.replace(/\s/g, "").replace("−", "-");
+  if (!dotDecimal && /^[-+]?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(t)) return Number(t.replace(/\./g, "").replace(",", "."));
+  if (!/^[-+]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t)) return null;
+  return Number(t.replace(",", "."));
+}
+
+/** A number as it stands in a field: the decimal comma, no thousands dots, so typing in it is easy. */
+export const inputNumber = (value: number) => String(value).replace(".", ",");
+
 /** A measure in mm as short as it can be: "960", "812,5". */
 export function measure(value: number): string {
   const v = Math.round(value * 10) / 10;

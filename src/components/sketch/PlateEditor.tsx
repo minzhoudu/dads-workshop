@@ -1,14 +1,15 @@
 "use client";
 
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
 import { number, plural } from "@/lib/format";
+import { MAX_LABEL, MAX_PLATE_HOLES } from "@/lib/limits";
 import { PANEL_MATERIALS, panelMaterial } from "@/lib/panels";
 import { cutArea, cutPoints, fitCut, holesSummary, patternHoles, rectCut, resizeCut, type HolePattern, type HolePatternInput } from "@/lib/plates";
 import type { PlatePlace } from "@/lib/sketch/platePlaces";
 import type { PanelDraft, PlateCut, PlatePoint, Vec3 } from "@/lib/types";
 import { PlateDrawing } from "./PlateDrawing";
-
 
 type Corner = "sharp" | "bevel" | "round";
 
@@ -78,8 +79,6 @@ export function PlateEditor({
   const [drag, setDrag] = useState<{ kind: "corner" | "hole"; i: number; frame: { w: number; h: number } } | null>(null);
   const [live, setLive] = useState<{ x: number; y: number; text: string } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const card = useRef<HTMLDivElement>(null);
-  useEffect(() => card.current?.focus({ preventScroll: true }), []);
 
   const { w, h } = size;
   const mat = panelMaterial(material);
@@ -229,12 +228,11 @@ export function PlateEditor({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4"
-      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+    <Modal
+      label="Limeni deo"
+      className="max-w-6xl"
+      onClose={onClose}
       onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") onClose();
         const field = (e.target as Element).closest("input, select, textarea");
         if (!field && (e.key === "Delete" || e.key === "Backspace")) {
           if (selHole !== null) removeHole(selHole);
@@ -242,254 +240,252 @@ export function PlateEditor({
         }
       }}
     >
-      <div ref={card} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Limeni deo" className="card flex max-h-[96vh] w-full max-w-6xl flex-col overflow-y-auto shadow-2xl outline-none">
-        <h2 className="card-title">Limeni deo{label ? ` · ${label}` : ""}</h2>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          {/* the drawing */}
-          <div>
-            <div className="rounded-lg border border-steel-700 bg-[#0d1b2a]" onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
-              <PlateDrawing
-                cut={cut}
-                w={w}
-                h={h}
-                mode="edit"
-                svgRef={svg}
-                frame={drag?.frame}
-                className="h-[46vh] w-full select-none lg:h-[60vh]"
-                selCorner={selCorner}
-                selHole={selHole}
-                onCornerDown={poly ? (i, e) => start("corner", i, e) : undefined}
-                onHoleDown={(k, e) => start("hole", k, e)}
-                onEdgeDouble={poly ? addCorner : undefined}
-                live={live}
-              />
+      <h2 className="card-title">Limeni deo{label ? ` · ${label}` : ""}</h2>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        {/* the drawing */}
+        <div>
+          <div className="rounded-lg border border-steel-700 bg-[#0d1b2a]" onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+            <PlateDrawing
+              cut={cut}
+              w={w}
+              h={h}
+              mode="edit"
+              svgRef={svg}
+              frame={drag?.frame}
+              className="h-[46vh] w-full select-none lg:h-[60vh]"
+              selCorner={selCorner}
+              selHole={selHole}
+              onCornerDown={poly ? (i, e) => start("corner", i, e) : undefined}
+              onHoleDown={(k, e) => start("hole", k, e)}
+              onEdgeDouble={poly ? addCorner : undefined}
+              live={live}
+            />
+          </div>
+          <p className="mt-1.5 text-xs text-steel-400">
+            Vuci temena i rupe mišem (lepi se na 5 mm, sa Alt na 1 mm). Dupli klik na ivicu dodaje teme, klik na teme ga bira, Delete briše izabrano teme ili rupu.
+          </p>
+        </div>
+
+        {/* the form */}
+        <div className="space-y-4 text-sm">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2 sm:col-span-1 lg:col-span-2">
+              <label className="label" htmlFor="plate-label">
+                Naziv
+              </label>
+              <input id="plate-label" className="input" maxLength={MAX_LABEL} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="npr. Ankerska ploča" />
             </div>
-            <p className="mt-1.5 text-xs text-steel-400">
-              Vuci temena i rupe mišem (lepi se na 5 mm, sa Alt na 1 mm). Dupli klik na ivicu dodaje teme, klik na teme ga bira, Delete briše izabrano teme ili rupu.
-            </p>
+            <div className="col-span-2 sm:col-span-1 lg:col-span-2">
+              <label className="label" htmlFor="plate-material">
+                Materijal
+              </label>
+              <select id="plate-material" className="input" value={material} onChange={(e) => setMaterial(e.target.value)}>
+                {!known && <option value={material}>{mat.label}</option>}
+                {PANEL_MATERIALS.map((m) => (
+                  <option key={m.code} value={m.code}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          {/* the form */}
-          <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2 sm:col-span-1 lg:col-span-2">
-                <label className="label" htmlFor="plate-label">
-                  Naziv
-                </label>
-                <input id="plate-label" className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="npr. Ankerska ploča" />
-              </div>
-              <div className="col-span-2 sm:col-span-1 lg:col-span-2">
-                <label className="label" htmlFor="plate-material">
-                  Materijal
-                </label>
-                <select id="plate-material" className="input" value={material} onChange={(e) => setMaterial(e.target.value)}>
-                  {!known && <option value={material}>{mat.label}</option>}
-                  {PANEL_MATERIALS.map((m) => (
-                    <option key={m.code} value={m.code}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          <section>
+            <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-spark-400">Oblik</div>
+            <div className="mb-2 flex gap-2">
+              <button className={tab(poly)} onClick={() => makeShape("rect")}>
+                ▭ Pravougaonik
+              </button>
+              <button className={tab(!poly)} onClick={() => makeShape("circle")}>
+                ◯ Krug
+              </button>
             </div>
-
-            <section>
-              <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-spark-400">Oblik</div>
-              <div className="mb-2 flex gap-2">
-                <button className={tab(poly)} onClick={() => makeShape("rect")}>
-                  ▭ Pravougaonik
-                </button>
-                <button className={tab(!poly)} onClick={() => makeShape("circle")}>
-                  ◯ Krug
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-3">
-                <div className="w-28">
-                  <label className="label">{poly ? "Širina" : "Prečnik"}</label>
-                  <NumberField value={w} min={1} max={6000} unit="mm" onChange={setW} />
-                </div>
-                {poly && (
-                  <div className="w-28">
-                    <label className="label">Visina</label>
-                    <NumberField value={h} min={1} max={6000} unit="mm" onChange={setH} />
-                  </div>
-                )}
-              </div>
+            <div className="flex flex-wrap gap-3">
+              <label className="block w-28">
+                <span className="label">{poly ? "Širina" : "Prečnik"}</span>
+                <NumberField late label={poly ? "Širina" : "Prečnik"} value={w} min={1} max={6000} unit="mm" onChange={setW} />
+              </label>
               {poly && (
-                <div className="mt-3 flex flex-wrap items-end gap-3">
-                  <div>
-                    <label className="label">{corner ? `Izabrano teme (${(selCorner ?? 0) + 1})` : "Svi uglovi"}</label>
-                    <select className="input" value={shownKind} onChange={(e) => applyCorner(e.target.value as Corner, cornerSize)}>
-                      <option value="sharp">Oštri</option>
-                      <option value="bevel">Zarubljeni (45°)</option>
-                      <option value="round">Zaobljeni</option>
-                    </select>
-                  </div>
-                  {shownKind !== "sharp" && (
-                    <div className="w-24">
-                      <label className="label">{shownKind === "round" ? "Poluprečnik" : "Zarub"}</label>
-                      <NumberField
-                        value={corner ? (corner.r ?? corner.c ?? cornerSize) : (points[0]?.r ?? points[0]?.c ?? cornerSize)}
-                        min={0.5}
-                        max={2000}
-                        unit="mm"
-                        onChange={(v) => {
-                          setCornerSize(v);
-                          applyCorner(shownKind, v);
-                        }}
-                      />
-                    </div>
-                  )}
-                  {corner && (
-                    <>
-                      <button className={btn} onClick={removeCorner} disabled={points.length <= 3}>
-                        Ukloni teme
-                      </button>
-                      <button className={btn} onClick={() => setSelCorner(null)}>
-                        Svi uglovi
-                      </button>
-                    </>
-                  )}
-                </div>
+                <label className="block w-28">
+                  <span className="label">Visina</span>
+                  <NumberField late label="Visina" value={h} min={1} max={6000} unit="mm" onChange={setH} />
+                </label>
               )}
-            </section>
-
-            <section>
-              <div className="mb-1.5 flex items-baseline gap-2">
-                <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Rupe</div>
-                <div className="text-xs text-steel-400">{cut.holes.length ? holesSummary(cut.holes) : "nema"}</div>
-                {cut.holes.length > 0 && (
-                  <button className="ml-auto text-xs text-red-300 hover:underline" onClick={() => (setCut({ ...cut, holes: [] }), setSelHole(null))}>
-                    Ukloni sve
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap items-end gap-3">
-                <div>
-                  <label className="label">Raspored</label>
-                  <select className="input" value={holes.pattern} onChange={(e) => setHoles({ ...holes, pattern: e.target.value as HolePattern })}>
-                    {PATTERNS.map((p) => (
-                      <option key={p.key} value={p.key}>
-                        {p.label}
-                      </option>
-                    ))}
+            </div>
+            {poly && (
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <label className="block">
+                  <span className="label">{corner ? `Izabrano teme (${(selCorner ?? 0) + 1})` : "Svi uglovi"}</span>
+                  <select className="input" value={shownKind} onChange={(e) => applyCorner(e.target.value as Corner, cornerSize)}>
+                    <option value="sharp">Oštri</option>
+                    <option value="bevel">Zarubljeni (45°)</option>
+                    <option value="round">Zaobljeni</option>
                   </select>
-                </div>
-                <div className="w-20">
-                  <label className="label">Prečnik</label>
-                  <NumberField value={holes.d} min={1} max={500} unit="Ø" onChange={(d) => setHoles({ ...holes, d })} />
-                </div>
-                {(holes.pattern === "corners" || holes.pattern === "row") && (
-                  <div className="w-24">
-                    <label className="label">Od ivice</label>
-                    <NumberField value={holes.margin} min={0} max={3000} unit="mm" onChange={(margin) => setHoles({ ...holes, margin })} />
-                  </div>
+                </label>
+                {shownKind !== "sharp" && (
+                  <label className="block w-24">
+                    <span className="label">{shownKind === "round" ? "Poluprečnik" : "Zarub"}</span>
+                    <NumberField
+                      value={corner ? (corner.r ?? corner.c ?? cornerSize) : (points[0]?.r ?? points[0]?.c ?? cornerSize)}
+                      min={0.5}
+                      max={2000}
+                      unit="mm"
+                      onChange={(v) => {
+                        setCornerSize(v);
+                        applyCorner(shownKind, v);
+                      }}
+                    />
+                  </label>
                 )}
-                {(holes.pattern === "row" || holes.pattern === "circle") && (
-                  <div className="w-20">
-                    <label className="label">Broj</label>
-                    <NumberField value={holes.count} min={1} max={100} onChange={(v) => setHoles({ ...holes, count: Math.round(v) })} />
-                  </div>
-                )}
-                {holes.pattern === "row" && (
+                {corner && (
                   <>
-                    <div>
-                      <label className="label">Pravac</label>
-                      <select className="input" value={holes.along} onChange={(e) => setHoles({ ...holes, along: e.target.value as "x" | "y" })}>
-                        <option value="x">po širini</option>
-                        <option value="y">po visini</option>
-                      </select>
-                    </div>
-                    <div className="w-24">
-                      <label className="label">{holes.along === "x" ? "Od donje ivice" : "Od leve ivice"}</label>
-                      <NumberField value={holes.at} min={0} max={6000} unit="mm" onChange={(at) => setHoles({ ...holes, at })} />
-                    </div>
+                    <button className={btn} onClick={removeCorner} disabled={points.length <= 3}>
+                      Ukloni teme
+                    </button>
+                    <button className={btn} onClick={() => setSelCorner(null)}>
+                      Svi uglovi
+                    </button>
                   </>
                 )}
-                {holes.pattern === "circle" && (
-                  <div className="w-24">
-                    <label className="label">Krug rupa</label>
-                    <NumberField value={holes.pcd} min={1} max={6000} unit="Ø" onChange={(pcd) => setHoles({ ...holes, pcd })} />
-                  </div>
-                )}
-                <button className={btn} onClick={addHoles}>
-                  + Dodaj
-                </button>
               </div>
-              {cut.holes.length > 0 && (
-                <div className="mt-2 max-h-44 overflow-y-auto rounded-md border border-steel-800">
-                  <table className="w-full text-xs">
-                    <thead className="sticky top-0 bg-steel-900 text-steel-400">
-                      <tr>
-                        <th className="px-2 py-1 text-left font-normal">#</th>
-                        <th className="px-1 py-1 text-left font-normal">Od leve</th>
-                        <th className="px-1 py-1 text-left font-normal">Od dole</th>
-                        <th className="px-1 py-1 text-left font-normal">Ø</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {cut.holes.map((x, k) => (
-                        <tr key={k} className={selHole === k ? "bg-spark-500/15" : ""} onClick={() => (setSelHole(k), setSelCorner(null))}>
-                          <td className="px-2 text-steel-400">{k + 1}</td>
-                          <td className="w-24 px-1 py-0.5">
-                            <NumberField value={x.x} min={0} max={w} onChange={(v) => changeHole(k, { x: v })} />
-                          </td>
-                          <td className="w-24 px-1 py-0.5">
-                            <NumberField value={x.y} min={0} max={h} onChange={(v) => changeHole(k, { y: v })} />
-                          </td>
-                          <td className="w-20 px-1 py-0.5">
-                            <NumberField value={x.d} min={1} max={500} onChange={(v) => changeHole(k, { d: v })} />
-                          </td>
-                          <td className="px-1">
-                            <button className="rounded px-1.5 text-steel-400 hover:bg-steel-800 hover:text-red-300" title="Ukloni rupu" onClick={() => removeHole(k)}>
-                              ✕
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+            )}
+          </section>
 
-            {places && places.length > 0 && (
-              <div>
-                <label className="label">Postavi</label>
-                <select className="input" value={place} onChange={(e) => setPlace(e.target.value)}>
-                  {places.map((p) => (
+          <section>
+            <div className="mb-1.5 flex items-baseline gap-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Rupe</div>
+              <div className="text-xs text-steel-400">{cut.holes.length ? holesSummary(cut.holes) : "nema"}</div>
+              {cut.holes.length > 0 && (
+                <button className="ml-auto text-xs text-red-300 hover:underline" onClick={() => (setCut({ ...cut, holes: [] }), setSelHole(null))}>
+                  Ukloni sve
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block">
+                <span className="label">Raspored</span>
+                <select className="input" value={holes.pattern} onChange={(e) => setHoles({ ...holes, pattern: e.target.value as HolePattern })}>
+                  {PATTERNS.map((p) => (
                     <option key={p.key} value={p.key}>
                       {p.label}
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="block w-20">
+                <span className="label">Prečnik</span>
+                <NumberField value={holes.d} min={1} max={500} unit="Ø" onChange={(d) => setHoles({ ...holes, d })} />
+              </label>
+              {(holes.pattern === "corners" || holes.pattern === "row") && (
+                <label className="block w-24">
+                  <span className="label">Od ivice</span>
+                  <NumberField value={holes.margin} min={0} max={3000} unit="mm" onChange={(margin) => setHoles({ ...holes, margin })} />
+                </label>
+              )}
+              {(holes.pattern === "row" || holes.pattern === "circle") && (
+                <label className="block w-20">
+                  <span className="label">Broj</span>
+                  <NumberField value={holes.count} min={1} max={100} onChange={(v) => setHoles({ ...holes, count: Math.round(v) })} />
+                </label>
+              )}
+              {holes.pattern === "row" && (
+                <>
+                  <label className="block">
+                    <span className="label">Pravac</span>
+                    <select className="input" value={holes.along} onChange={(e) => setHoles({ ...holes, along: e.target.value as "x" | "y" })}>
+                      <option value="x">po širini</option>
+                      <option value="y">po visini</option>
+                    </select>
+                  </label>
+                  <label className="block w-24">
+                    <span className="label">{holes.along === "x" ? "Od donje ivice" : "Od leve ivice"}</span>
+                    <NumberField value={holes.at} min={0} max={6000} unit="mm" onChange={(at) => setHoles({ ...holes, at })} />
+                  </label>
+                </>
+              )}
+              {holes.pattern === "circle" && (
+                <label className="block w-24">
+                  <span className="label">Krug rupa</span>
+                  <NumberField value={holes.pcd} min={1} max={6000} unit="Ø" onChange={(pcd) => setHoles({ ...holes, pcd })} />
+                </label>
+              )}
+              <button className={btn} onClick={addHoles} disabled={cut.holes.length + patternHoles(w, h, holes).length > MAX_PLATE_HOLES} title={`Najviše ${MAX_PLATE_HOLES} rupa u ploči`}>
+                + Dodaj
+              </button>
+            </div>
+            {cut.holes.length > 0 && (
+              <div className="mt-2 max-h-44 overflow-y-auto rounded-md border border-steel-800">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-steel-900 text-steel-400">
+                    <tr>
+                      <th className="px-2 py-1 text-left font-normal">#</th>
+                      <th className="px-1 py-1 text-left font-normal">Od leve</th>
+                      <th className="px-1 py-1 text-left font-normal">Od dole</th>
+                      <th className="px-1 py-1 text-left font-normal">Ø</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cut.holes.map((x, k) => (
+                      <tr key={k} className={selHole === k ? "bg-spark-500/15" : ""} onClick={() => (setSelHole(k), setSelCorner(null))}>
+                        <td className="px-2 text-steel-400">{k + 1}</td>
+                        <td className="w-24 px-1 py-0.5">
+                          <NumberField label={`Rupa ${k + 1}, od leve`} value={x.x} min={0} max={w} onChange={(v) => changeHole(k, { x: v })} />
+                        </td>
+                        <td className="w-24 px-1 py-0.5">
+                          <NumberField label={`Rupa ${k + 1}, od dole`} value={x.y} min={0} max={h} onChange={(v) => changeHole(k, { y: v })} />
+                        </td>
+                        <td className="w-20 px-1 py-0.5">
+                          <NumberField label={`Rupa ${k + 1}, prečnik`} value={x.d} min={1} max={500} onChange={(v) => changeHole(k, { d: v })} />
+                        </td>
+                        <td className="px-1">
+                          <button className="rounded px-1.5 text-steel-400 hover:bg-steel-800 hover:text-red-300" title="Ukloni rupu" onClick={() => removeHole(k)}>
+                            ✕
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
+          </section>
 
-            <div className="rounded-md bg-steel-950/60 px-3 py-2 text-xs leading-relaxed text-steel-300">
-              <b className="text-steel-100">
-                {number(w)} × {number(h)} mm
-              </b>{" "}
-              · {mat.label} · {number(areaM2, 3)} m² · <b className="text-steel-100">{number(areaM2 * mat.kgPerM2, 2)} kg</b>
-              {mat.sheet && fit > 0 && (
-                <div>
-                  Iz table {number(mat.sheet[0])}×{number(mat.sheet[1])} izlazi do {fit} {plural(fit, "komad", "komada", "komada")}.
-                </div>
-              )}
-            </div>
+          {places && places.length > 0 && (
+            <label className="block">
+              <span className="label">Postavi</span>
+              <select className="input" value={place} onChange={(e) => setPlace(e.target.value)}>
+                {places.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <div className="rounded-md bg-steel-950/60 px-3 py-2 text-xs leading-relaxed text-steel-300">
+            <b className="text-steel-100">
+              {number(w)} × {number(h)} mm
+            </b>{" "}
+            · {mat.label} · {number(areaM2, 3)} m² · <b className="text-steel-100">{number(areaM2 * mat.kgPerM2, 2)} kg</b>
+            {mat.sheet && fit > 0 && (
+              <div>
+                Iz table {number(mat.sheet[0])}×{number(mat.sheet[1])} izlazi do {fit} {plural(fit, "komad", "komada", "komada")}.
+              </div>
+            )}
           </div>
         </div>
-
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button className="btn btn-ghost" onClick={onClose}>
-            Otkaži
-          </button>
-          <button className="btn btn-primary" onClick={submit}>
-            {places ? "Postavi" : "Gotovo"}
-          </button>
-        </div>
       </div>
-    </div>
+
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <button className="btn btn-ghost" onClick={onClose}>
+          Otkaži
+        </button>
+        <button className="btn btn-primary" onClick={submit}>
+          {places ? "Postavi" : "Gotovo"}
+        </button>
+      </div>
+    </Modal>
   );
 }

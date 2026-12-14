@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { AssemblyRow } from "@/lib/assembly";
-import type { Position } from "@/lib/cutlist";
+import { twinNote, type Position } from "@/lib/cutlist";
 import { number } from "@/lib/format";
 import { resolveCuts } from "@/lib/joints";
 import { WHOLE, assemblyCaption, assemblyDrawing, liveScope, type DrawingScope } from "@/lib/sketch/drawingScope";
@@ -102,7 +102,7 @@ export function DrawingTab({
           )}
           {position && (
             <span>
-              {position.profile.name} · {position.quantity} kom{position.holes && ` · rupe: ${position.holes}`}
+              {position.profile.name} · {position.quantity} kom{position.twin && ` · ${twinNote(position)}`}{position.holes && ` · rupe: ${position.holes}`}
             </span>
           )}
         </div>

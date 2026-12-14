@@ -1,4 +1,4 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { levels, linkOf, parentOf, titleOf, within } from "@/lib/assembly";
 import { number } from "@/lib/format";
 import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
@@ -64,6 +64,9 @@ export interface StructureProps {
 /**
  * Every piece of the drawing as a tree of assemblies (SketchUp's outliner): a click selects, a double
  * click opens the assembly, the eye hides. What stands in an assembly is selected inside it.
+ *
+ * With the keyboard it is one stop for Tab; the arrows go through the rows and fold them, Enter or
+ * Space selects, Shift+Enter opens an assembly and the menu key shows the same menu as a right click.
  */
 export function StructureTree(props: StructureProps) {
   const { members, panels, byCode, selected, selPlate, open, hidden } = props;
@@ -91,6 +94,7 @@ export function StructureTree(props: StructureProps) {
     const off = indices.length > 0 && indices.every((i) => hidden.has(i));
     return (
       <button
+        tabIndex={-1}
         className={`shrink-0 rounded p-0.5 ${off ? "text-spark-300" : "text-steel-500 hover:text-steel-200"}`}
         title={off ? "Prikaži" : "Sakrij"}
         aria-label={`${off ? "Prikaži" : "Sakrij"} ${name}`}
@@ -105,8 +109,29 @@ export function StructureTree(props: StructureProps) {
   };
 
   const rowClass = (on: boolean, faded: boolean) =>
-    `flex cursor-pointer items-center gap-1 rounded py-0.5 pr-1 select-none [content-visibility:auto] ${on ? "bg-spark-500/25 text-spark-100" : "hover:bg-steel-800/80"} ${faded ? "opacity-50" : ""}`;
+    `flex cursor-pointer items-center gap-1 rounded py-0.5 pr-1 outline-none select-none focus-visible:ring-1 focus-visible:ring-spark-400 [content-visibility:auto] ${on ? "bg-spark-500/25 text-spark-100" : "hover:bg-steel-800/80"} ${faded ? "opacity-50" : ""}`;
   const outside = (path: string | undefined) => open !== null && !within(path, open) && !(path && within(open, path));
+
+  /** Whether the focus is on a row: the list is then no stop of its own, so Shift+Tab leaves it. */
+  const [inside, setInside] = useState(false);
+  function rowKeys(e: KeyboardEvent<HTMLElement>, node?: { path: string; unfolded: boolean }) {
+    const row = e.currentTarget;
+    if (e.target !== row) return;
+    const list = [...(row.closest("[role=tree]")?.querySelectorAll<HTMLElement>("[data-tree-row]") ?? [])];
+    const to = (i: number) => list[Math.min(Math.max(i, 0), list.length - 1)]?.focus();
+    if (e.key === "ArrowDown") to(list.indexOf(row) + 1);
+    else if (e.key === "ArrowUp") to(list.indexOf(row) - 1);
+    else if (e.key === "Home") to(0);
+    else if (e.key === "End") to(list.length - 1);
+    else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      if (node && node.unfolded !== (e.key === "ArrowRight")) toggle(node.path);
+    } else if (e.key === "Enter" && e.shiftKey && node) props.onEnter(node.path);
+    else if (e.key === "Enter" || e.key === " ") row.click();
+    else return;
+    // The arrows would move the chosen pieces or the camera.
+    e.preventDefault();
+    e.stopPropagation();
+  }
 
   function rows(node: Node, depth: number): ReactNode {
     const pad = { paddingLeft: `${depth * 0.85 + 0.25}rem` };
@@ -122,6 +147,9 @@ export function StructureTree(props: StructureProps) {
           return (
             <li key={n.path} role="treeitem" aria-expanded={unfolded} aria-selected={on}>
               <div
+                data-tree-row={on ? "on" : ""}
+                tabIndex={-1}
+                onKeyDown={(e) => rowKeys(e, { path: n.path, unfolded })}
                 className={`${rowClass(on, outside(n.path))} ${open === n.path ? "ring-1 ring-amber-600" : ""}`}
                 style={pad}
                 title={`${title} · dupli klik ulazi u sklop`}
@@ -134,6 +162,7 @@ export function StructureTree(props: StructureProps) {
                 }}
               >
                 <button
+                  tabIndex={-1}
                   className="w-4 shrink-0 text-steel-400 hover:text-steel-100"
                   aria-label={unfolded ? "Skupi" : "Raširi"}
                   onClick={(e) => {
@@ -163,6 +192,9 @@ export function StructureTree(props: StructureProps) {
           return (
             <li key={i} role="treeitem" aria-selected={on}>
               <div
+                data-tree-row={on ? "on" : ""}
+                tabIndex={-1}
+                onKeyDown={(e) => rowKeys(e)}
                 className={rowClass(on, outside(m.assembly))}
                 style={pad}
                 title={`${m.label || m.group} · ${byCode.get(m.profileCode)?.name ?? m.profileCode} · dužina između krajeva, mm`}
@@ -186,6 +218,9 @@ export function StructureTree(props: StructureProps) {
         {node.plates.map((k) => (
           <li key={`p${k}`} role="treeitem" aria-selected={selPlate === k}>
             <div
+              data-tree-row={selPlate === k ? "on" : ""}
+              tabIndex={-1}
+              onKeyDown={(e) => rowKeys(e)}
               className={rowClass(selPlate === k, outside(panels[k].assembly))}
               style={pad}
               onClick={() => props.onPlate(k)}
@@ -206,7 +241,19 @@ export function StructureTree(props: StructureProps) {
 
   if (!members.length && !panels.length) return <p className="px-2.5 py-3 text-steel-400">Crtež je prazan.</p>;
   return (
-    <ul role="tree" aria-label="Svi delovi" className="overflow-y-auto p-1">
+    <ul
+      role="tree"
+      aria-label="Svi delovi"
+      className="overflow-y-auto p-1"
+      tabIndex={inside ? -1 : 0}
+      onFocus={(e) => {
+        setInside(true);
+        if (e.target !== e.currentTarget) return;
+        const at = e.currentTarget.querySelector<HTMLElement>('[data-tree-row="on"]') ?? e.currentTarget.querySelector<HTMLElement>("[data-tree-row]");
+        at?.focus();
+      }}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setInside(false)}
+    >
       {rows(tree, 0)}
     </ul>
   );

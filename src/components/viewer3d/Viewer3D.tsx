@@ -1,16 +1,14 @@
 "use client";
 
-import { Html, Line, OrbitControls } from "@react-three/drei";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { type ReactNode, type Ref, type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { EdgesGeometry, type BufferGeometry, type Camera, type Matrix4, Mesh, MOUSE, TOUCH, Vector3 } from "three";
-import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { Canvas, type ThreeEvent } from "@react-three/fiber";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EdgesGeometry, type BufferGeometry, type Matrix4, Mesh, Vector3 } from "three";
 import { number } from "@/lib/format";
 import { PANEL_COLORS, PANEL_MATERIALS, panelCorners, panelMaterial } from "@/lib/panels";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
-import { shareTouchWithPage } from "@/lib/touch";
 import { cutSummary, isSlanted, resolveCuts } from "@/lib/joints";
 import { cutGeometry, FINISH_LOOK as FINISHES, fittingGeometries, fittingMatrices, holeGeometry, holeMatrices, memberMatrix, modelBounds, panelGeometry, profileGeometry } from "@/lib/viewer3d/profile3d";
+import { isTextField } from "@/lib/textField";
 import { recall3D, remember3D } from "@/lib/sketch/viewState";
 import { ContextMenu, type MenuItem } from "@/components/sketch/ContextMenu";
 import { FittingsDialog } from "@/components/sketch/FittingsDialog";
@@ -31,7 +29,12 @@ import { barEndPlaces } from "@/lib/sketch/platePlaces";
 import { OpenAssemblyBar, useAssemblies } from "@/components/sketch/useAssemblies";
 import { PartsDialog } from "@/components/sketch/PartsDialog";
 import { StructureTree } from "@/components/viewer3d/StructurePanel";
+import { CameraRig, PRESETS, type Preset, type Rig } from "@/components/viewer3d/CameraRig";
+import { GroupList } from "@/components/viewer3d/GroupList";
 import { Marquee } from "@/components/viewer3d/Marquee";
+import { MeasureMarks } from "@/components/viewer3d/MeasureMarks";
+import { MovePad } from "@/components/viewer3d/MovePad";
+import { snapToCorner } from "@/lib/viewer3d/snapCorner";
 import { useExtraPlates } from "@/components/sketch/useExtraPlates";
 import { PanelPanel } from "@/components/sketch/PanelPanel";
 import { SelectionPanel } from "@/components/sketch/SelectionPanel";
@@ -97,26 +100,12 @@ export interface Viewer3DProps {
   onOpenAssembly?: (name: string | null) => void;
 }
 
-type Preset = "iso" | "front" | "top" | "side";
-
-/** Camera direction (from the model towards the camera) and up vector of each preset view. */
-const PRESETS: Record<Preset, { label: string; dir: Vec3; up: Vec3 }> = {
-  iso: { label: "3D", dir: [0.9, 0.75, 1.25], up: [0, 1, 0] },
-  // The 2D views: front looks along -Z, top looks down with -Z up the screen, side looks along +X.
-  front: { label: "Spreda", dir: [0, 0, 1], up: [0, 1, 0] },
-  top: { label: "Odozgo", dir: [0, 1, 0], up: [0, 0, -1] },
-  side: { label: "Sa strane", dir: [-1, 0, 0], up: [0, 1, 0] },
-};
-
-const COLORS = { steel: "#9aa6b2", edge: "#1b232b", selected: "#ff8a3d", highlight: "#7cc4ff", measure: "#ffd166", hole: "#0a0d10", holeLit: "#7cc4ff", erase: "#ff5d5d" };
+const COLORS = { steel: "#9aa6b2", edge: "#1b232b", selected: "#ff8a3d", highlight: "#7cc4ff", hole: "#0a0d10", holeLit: "#7cc4ff", erase: "#ff5d5d" };
 
 /** Distinct colours for "by group" and "by profile", readable on the dark background. */
 const PALETTE = ["#5fb3f9", "#ffb86b", "#7ddc7d", "#f78fb3", "#c9a0ff", "#ffe066", "#4fd8c8", "#ff8f70", "#a3b8ff", "#d4e157", "#e0a96d", "#9ee6ff"];
 
 type ColorMode = "steel" | "profile" | "group";
-
-/** How far a measuring click looks for a corner to snap to, in screen pixels. */
-const SNAP_PX = 14;
 
 /** The tools that live inside the canvas and aim at points of the model (see ModelTools). */
 const MODEL_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["draw", "rect", "move", "turn", "pull", "guide", "hole", "align"] satisfies ModelTool[]);
@@ -1246,7 +1235,16 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             setSelPlate(null);
             return;
           }
+          if (inView && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
+            // The menu of what is chosen, in the middle of the view.
+            e.preventDefault();
+            const r = e.currentTarget.getBoundingClientRect();
+            setMenu({ x: r.left + r.width / 2, y: r.top + r.height / 3, index: selected[0] ?? null, plate: selected.length ? undefined : (selPlate ?? undefined) });
+            return;
+          }
           const mod = e.ctrlKey || e.metaKey;
+          // In a field the keys belong to the text in it: Backspace takes a letter, not the chosen pieces.
+          if (isTextField(e.target)) return;
           const typingHere = ["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement).tagName);
           const shortcut = mod || e.altKey || !inView ? undefined : TOOL_KEYS[e.key.toLowerCase()];
           if (shortcut && (edit || !EDIT_TOOLS.has(shortcut))) {
@@ -1505,38 +1503,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
               />
             ))}
 
-          {points.map((p, i) => (
-            <mesh key={i} position={p} renderOrder={10}>
-              <sphereGeometry args={[size * 0.006, 12, 8]} />
-              <meshBasicMaterial color={COLORS.measure} depthTest={false} />
-            </mesh>
-          ))}
-          {tool === "angle" &&
-            points.length > 1 &&
-            points.slice(1).map((p, i) => (
-              <Line key={i} points={[points[0], p]} color={COLORS.measure} lineWidth={2} depthTest={false} renderOrder={10} />
-            ))}
-          {angled !== null && angleLabelAt && (
-            <Html position={angleLabelAt} center zIndexRange={[20, 0]}>
-              <div className="pointer-events-none rounded bg-steel-950/90 px-2 py-1 text-center font-mono text-xs whitespace-nowrap text-amber-200 ring-1 ring-amber-300/40">
-                <div className="text-sm font-semibold">{number(Math.round(angled * 10) / 10, 1)}°</div>
-                <div className="text-[10px] text-steel-300">dopuna {number(Math.round((180 - angled) * 10) / 10, 1)}°</div>
-              </div>
-            </Html>
-          )}
-          {measured && (
-            <>
-              <Line points={[points[0], points[1]]} color={COLORS.measure} lineWidth={2} depthTest={false} renderOrder={10} />
-              <Html position={points[0].clone().add(points[1]).multiplyScalar(0.5)} center zIndexRange={[20, 0]}>
-                <div className="pointer-events-none rounded bg-steel-950/90 px-2 py-1 text-center font-mono text-xs whitespace-nowrap text-amber-200 ring-1 ring-amber-300/40">
-                  <div className="text-sm font-semibold">{number(Math.round(measured.length()))} mm</div>
-                  <div className="text-[10px] text-steel-300">
-                    ↔ {number(Math.abs(Math.round(measured.x)))} · ↕ {number(Math.abs(Math.round(measured.y)))} · ⤢ {number(Math.abs(Math.round(measured.z)))}
-                  </div>
-                </div>
-              </Html>
-            </>
-          )}
+          <MeasureMarks points={points} size={size} angle={tool === "angle"} angled={angled} angleAt={angleLabelAt} measured={measured} />
 
           {faceOutline && !modelling && <FaceLight outline={faceOutline} />}
 
@@ -1653,24 +1620,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
                 onHover={setHover}
               />
             )}
-            <ul className={`overflow-y-auto py-1 ${listTab === "groups" ? "" : "hidden"}`}>
-              {groups.map(([g, n], i) => (
-                <li key={g} className="group/row flex items-center gap-2 px-2.5 py-1 hover:bg-steel-800/70">
-                  <input type="checkbox" checked={!hidden.has(g)} onChange={() => toggleGroup(g)} className="accent-spark-500" id={`g3d-${i}`} />
-                  {colorMode === "group" && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />}
-                  <label htmlFor={`g3d-${i}`} className={`min-w-0 flex-1 truncate ${hidden.has(g) ? "text-steel-500" : "text-steel-200"}`} title={g}>
-                    {g || "Bez grupe"} <span className="text-steel-500">{n}</span>
-                  </label>
-                  <button
-                    className="text-[11px] text-steel-500 opacity-0 group-hover/row:opacity-100 hover:text-spark-300 max-md:opacity-100"
-                    title="Prikaži samo ovu grupu"
-                    onClick={() => setHidden(new Set(groups.map(([x]) => x).filter((x) => x !== g)))}
-                  >
-                    samo
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {listTab === "groups" && <GroupList groups={groups} hidden={hidden} colours={colorMode === "group" ? PALETTE : null} onToggle={toggleGroup} onOnly={(g) => setHidden(new Set(groups.map(([x]) => x).filter((x) => x !== g)))} />}
           </div>
         )}
 
@@ -1860,292 +1810,5 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
         </>
       )}
     </div>
-  );
-}
-
-/** Buttons that move the selection along the model's axes, for the mouse (the arrow keys do the same). */
-function MovePad({ onMove }: { onMove: (d: Vec3) => void }) {
-  const [step, setStep] = useState(10);
-  const btn = "rounded bg-steel-800 px-2 py-1 font-semibold text-steel-100 hover:bg-steel-700";
-  const go = (axis: 0 | 1 | 2, sign: number) => {
-    const d: Vec3 = [0, 0, 0];
-    d[axis] = sign * step;
-    onMove(d);
-  };
-  return (
-    <div className="absolute right-2 bottom-2 rounded-md bg-steel-950/90 p-2 text-[11px] text-steel-300 ring-1 ring-steel-700">
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="font-semibold text-steel-200">Pomeri izabrano</span>
-        <select className="rounded bg-steel-800 px-1 py-0.5 text-steel-100" value={step} onChange={(e) => setStep(Number(e.target.value))} aria-label="Korak">
-          {[1, 10, 50, 100].map((s) => (
-            <option key={s} value={s}>
-              {s} mm
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="grid grid-cols-[auto_auto_auto] items-center gap-1">
-        <span>levo/desno</span>
-        <button className={btn} onClick={() => go(0, -1)} title="Levo (−X)">
-          ←
-        </button>
-        <button className={btn} onClick={() => go(0, 1)} title="Desno (+X)">
-          →
-        </button>
-        <span>dole/gore</span>
-        <button className={btn} onClick={() => go(1, -1)} title="Dole (−Y)">
-          ↓
-        </button>
-        <button className={btn} onClick={() => go(1, 1)} title="Gore (+Y)">
-          ↑
-        </button>
-        <span>nazad/napred</span>
-        <button className={btn} onClick={() => go(2, -1)} title="Nazad (−Z)">
-          ⤓
-        </button>
-        <button className={btn} onClick={() => go(2, 1)} title="Napred (+Z)">
-          ⤒
-        </button>
-      </div>
-      <div className="mt-1.5 text-steel-500">Strelice: po ekranu · PgUp/PgDn gore/dole</div>
-    </div>
-  );
-}
-
-/**
- * The clicked point, moved to the nearest corner of the clicked piece when one is within a few
- * pixels on screen, so a measurement can start and end exactly at an edge.
- */
-function snapToCorner(e: ThreeEvent<MouseEvent>, el: HTMLElement | null): Vector3 {
-  const hit = e.point.clone();
-  const mesh = e.object as Mesh;
-  const pos = mesh.geometry?.getAttribute("position");
-  if (!pos || !el) return hit;
-  const w = el.clientWidth;
-  const h = el.clientHeight;
-  const toScreen = (v: Vector3) => {
-    const p = v.clone().project(e.camera);
-    return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
-  };
-  const [hx, hy] = toScreen(hit);
-  let best: Vector3 | null = null;
-  let bestD = SNAP_PX;
-  const v = new Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-    const [x, y] = toScreen(v);
-    const d = Math.hypot(x - hx, y - hy);
-    if (d < bestD) {
-      bestD = d;
-      best = v.clone();
-    }
-  }
-  return best ?? hit;
-}
-
-/**
- * Orbit controls plus camera placement. The camera moves only when asked (`fit`): a preset looks at
- * the whole model (as drawn, pulled apart or not) from the preset's direction; a fit without a
- * preset brings the given bounds into view from the current direction. On mount a remembered
- * camera (`initial`) is put back instead. Every change is reported through `onCamera`.
- */
-interface Rig {
-  camera: Camera;
-  /** Lets the pointer turn the model, or keeps it from doing so. */
-  turning: (on: boolean) => void;
-}
-
-/** Keys that move the camera: forward, right and up, each -1, 0 or 1. */
-const MOVE_KEYS: Record<string, [number, number, number]> = {
-  ArrowUp: [1, 0, 0],
-  ArrowDown: [-1, 0, 0],
-  ArrowLeft: [0, -1, 0],
-  ArrowRight: [0, 1, 0],
-  PageUp: [0, 0, 1],
-  PageDown: [0, 0, -1],
-};
-
-function CameraRig({
-  fitBounds,
-  fit,
-  initial,
-  onCamera,
-  keyScope,
-  rig,
-}: {
-  fitBounds: [Vec3, Vec3];
-  /** `dir` is a direction to look from that is not a preset (square to a side of a bar). */
-  fit: { key: number; preset: Preset | null; bounds: [Vec3, Vec3] | null; dir?: Vec3 };
-  initial: { position: Vec3; target: Vec3; up: Vec3 } | null;
-  onCamera: (c: { position: Vec3; target: Vec3; up: Vec3 }) => void;
-  /** The 3D view: the movement keys act while the pointer is over it or the focus is in it. */
-  keyScope: RefObject<HTMLElement | null>;
-  rig: Ref<Rig>;
-}) {
-  const { camera, invalidate, size } = useThree();
-  // The element OrbitControls listens on, as drei picks it.
-  const eventTarget = useThree((st) => (st.events.connected ?? st.gl.domElement) as HTMLElement | null);
-  const controls = useRef<OrbitControlsImpl>(null);
-
-  // Kept current for the effect below without making it re-run on every resize. Declared first,
-  // so it is updated before that effect runs.
-  const latest = useRef({ fitBounds, size, initial, onCamera });
-  useEffect(() => {
-    latest.current = { fitBounds, size, initial, onCamera };
-  });
-  useImperativeHandle(rig, () => ({ camera, turning: (on) => controls.current && (controls.current.enabled = on) }), [camera]);
-
-  const report = useCallback(() => {
-    const t = controls.current?.target;
-    if (!t) return;
-    const v = (q: Vector3): Vec3 => [q.x, q.y, q.z];
-    latest.current.onCamera({ position: v(camera.position), target: v(t), up: v(camera.up) });
-  }, [camera]);
-
-  useEffect(() => {
-    const { fitBounds: whole, size: sz, initial: start } = latest.current;
-    if (fit.key === 0 && start) {
-      camera.up.set(...start.up);
-      camera.position.set(...start.position);
-      controls.current?.target.set(...start.target);
-      camera.lookAt(...start.target);
-      controls.current?.update();
-      invalidate();
-      return;
-    }
-    const [min, max] = fit.bounds ?? whole;
-    let dir: Vector3;
-    if (fit.preset) {
-      const p = PRESETS[fit.preset];
-      camera.up.set(...p.up);
-      dir = new Vector3(...p.dir);
-    } else if (fit.dir) {
-      dir = new Vector3(...fit.dir);
-      camera.up.set(...((Math.abs(fit.dir[1]) > 0.99 ? [0, 0, -fit.dir[1]] : [0, 1, 0]) as Vec3));
-    } else {
-      const t = controls.current?.target ?? new Vector3();
-      dir = camera.position.clone().sub(t);
-    }
-    const center = new Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
-    const radius = Math.max(new Vector3(max[0] - min[0], max[1] - min[1], max[2] - min[2]).length() / 2, 200);
-    const fov = ((camera as { fov?: number }).fov ?? 35) * (Math.PI / 180);
-    const aspect = sz.width / Math.max(sz.height, 1);
-    // Distance at which a sphere around the model fits the view; a sphere is generous for flat
-    // frames, so the camera comes a bit closer. Square to one side the whole length lies across the
-    // view, and there it needs all of that room and a little more.
-    const dist = radius / Math.sin(Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * aspect)) / 2);
-    camera.position.copy(center).add(dir.normalize().multiplyScalar(dist * (fit.dir ? 1.12 : 0.85)));
-    camera.lookAt(center);
-    controls.current?.target.copy(center);
-    controls.current?.update();
-    invalidate();
-    report();
-  }, [fit, camera, invalidate, report]);
-
-  // The arrows walk the camera (and the point it turns around) over the floor, PgUp/PgDn lift it; the
-  // step grows with the distance to that point, Shift goes faster. Held keys move it every frame.
-  useEffect(() => {
-    const el = keyScope.current;
-    if (!el) return;
-    const held = new Set<string>();
-    let fast = false;
-    let frame = 0;
-    let last = 0;
-    const step = (now: number) => {
-      const c = controls.current;
-      if (!c || !held.size) {
-        frame = 0;
-        return;
-      }
-      // The first frame of a press moves one frame's worth, so a short tap still nudges the view.
-      const dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / 60;
-      last = now;
-      let f = 0;
-      let r = 0;
-      let u = 0;
-      for (const k of held) {
-        const [a, b, d] = MOVE_KEYS[k];
-        f += a;
-        r += b;
-        u += d;
-      }
-      // Forward is where the camera looks, laid flat; looking straight down, it is the screen's up.
-      const look = c.target.clone().sub(camera.position);
-      const fwd = new Vector3(look.x, 0, look.z);
-      if (fwd.lengthSq() < 1e-6 * look.lengthSq()) fwd.set(camera.up.x, 0, camera.up.z);
-      if (fwd.lengthSq() < 1e-9) fwd.set(0, 0, -1);
-      fwd.normalize();
-      const right = fwd.clone().cross(new Vector3(0, 1, 0)).normalize();
-      const speed = Math.max(look.length(), 500) * 0.4 * (fast ? 3 : 1);
-      const move = fwd
-        .multiplyScalar(f)
-        .add(right.multiplyScalar(r))
-        .add(new Vector3(0, u, 0))
-        .multiplyScalar(speed * dt);
-      camera.position.add(move);
-      c.target.add(move);
-      c.update();
-      invalidate();
-      frame = requestAnimationFrame(step);
-    };
-    const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, select, [contenteditable=true]");
-    // Listening on the window, not the view: after a click on "3D" or a preset button the focus is on
-    // that button, and the keys should still move the model the pointer is over.
-    const active = () => el.matches(":hover") || el.contains(document.activeElement);
-    const onDown = (e: KeyboardEvent) => {
-      fast = e.shiftKey;
-      if (!(e.code in MOVE_KEYS) || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
-      if (!held.has(e.code) && !active()) return;
-      e.preventDefault();
-      held.add(e.code);
-      if (!frame) {
-        // The first step is taken at once: a short tap may be over before the next frame.
-        last = 0;
-        step(performance.now());
-      }
-    };
-    const stop = (code?: string) => {
-      if (code) held.delete(code);
-      else held.clear();
-      if (!held.size && frame) {
-        cancelAnimationFrame(frame);
-        frame = 0;
-        report();
-      }
-    };
-    const onUp = (e: KeyboardEvent) => {
-      fast = e.shiftKey;
-      if (e.code in MOVE_KEYS) stop(e.code);
-    };
-    const onBlur = () => stop();
-    window.addEventListener("keydown", onDown);
-    window.addEventListener("keyup", onUp);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("keydown", onDown);
-      window.removeEventListener("keyup", onUp);
-      window.removeEventListener("blur", onBlur);
-      cancelAnimationFrame(frame);
-    };
-  }, [keyScope, camera, invalidate, report]);
-
-  // Like the 2D drawing on a phone: one finger scrolls the page, two fingers turn and zoom the model.
-  useEffect(() => {
-    // OrbitControls (a child, so its effect runs first) has just set `touch-action: none` here.
-    return eventTarget ? shareTouchWithPage(eventTarget) : undefined;
-  }, [eventTarget]);
-
-  return (
-    <OrbitControls
-      ref={controls}
-      makeDefault
-      enableDamping={false}
-      // The wheel zooms to what is under the pointer, as in SketchUp.
-      zoomToCursor
-      onEnd={report}
-      mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN }}
-      // One finger is left to the page; -1 matches no touch action.
-      touches={{ ONE: -1 as TOUCH, TWO: TOUCH.DOLLY_ROTATE }}
-    />
   );
 }

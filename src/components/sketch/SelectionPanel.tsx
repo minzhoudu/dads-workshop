@@ -5,6 +5,7 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
+import { MAX_LABEL } from "@/lib/limits";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
 import { FittingsPanel } from "./FittingsPanel";
 import { HolesPanel } from "./HolesPanel";
@@ -127,17 +128,19 @@ function Single({ members, index, profiles, byCode, editing, onChange }: Props &
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <div>
-        <label className="label">Naziv</label>
-        <input className="input" value={m.label} onChange={(e) => replace({ ...m, label: e.target.value }, `label${index}`)} />
-      </div>
-      <div>
-        <label className="label">Grupa</label>
-        <input className="input" value={m.group} onChange={(e) => replace({ ...m, group: e.target.value }, `group${index}`)} />
-      </div>
+      <label className="block">
+        <span className="label">Naziv</span>
+        <input className="input" maxLength={MAX_LABEL} value={m.label} onChange={(e) => replace({ ...m, label: e.target.value }, `label${index}`)} />
+      </label>
+      <label className="block">
+        <span className="label">Grupa</span>
+        <input className="input" maxLength={MAX_LABEL} value={m.group} onChange={(e) => replace({ ...m, group: e.target.value }, `group${index}`)} />
+      </label>
       <div className="sm:col-span-2">
-        <label className="label">Profil</label>
-        <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => replace({ ...m, profileCode })} />
+        <label className="block">
+          <span className="label">Profil</span>
+          <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => replace({ ...m, profileCode })} />
+        </label>
         {rollable && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-steel-300">
             {turnable && (
@@ -155,7 +158,7 @@ function Single({ members, index, profiles, byCode, editing, onChange }: Props &
             <span className="flex items-center gap-1.5" title="Nagib profila oko njegove ose, u stepenima (podrožnica nagnuta kao krov)">
               Nagib
               <span className="w-24">
-                <NumberField value={m.roll ?? 0} min={-180} max={180} unit="°" onChange={(v) => replace(withRoll(m, v), `roll${index}`)} />
+                <NumberField label="Nagib profila" value={m.roll ?? 0} min={-180} max={180} unit="°" onChange={(v) => replace(withRoll(m, v), `roll${index}`)} />
               </span>
             </span>
             <button
@@ -172,7 +175,7 @@ function Single({ members, index, profiles, byCode, editing, onChange }: Props &
       </div>
       <div>
         <label className="label">{cutText ? "Dužina po sredini profila" : "Dužina sečenja"}</label>
-        <NumberField value={round1(len)} min={1} max={30000} unit="mm" onChange={(v) => replace(setLength(m, v, anchor), `len${index}`)} />
+        <NumberField key={index} late label="Dužina" value={round1(len)} min={1} max={30000} unit="mm" onChange={(v) => replace(setLength(m, v, anchor), `len${index}`)} />
         {cutText && (
           <div className="mt-1 text-xs text-spark-300">
             Seče se {number(Math.round(cut.longMm))} mm · {cutText}
@@ -220,8 +223,8 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
         </div>
       </div>
       {editing ? (
-        <div className="w-64">
-          <label className="label">Profil za sve izabrane</label>
+        <label className="block w-64">
+          <span className="label">Profil za sve izabrane</span>
           <ProfileSelect
             profiles={profiles}
             value={sameCode ?? ""}
@@ -231,7 +234,7 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
               onChange(members.map((m, i) => (set.has(i) ? { ...m, profileCode: code } : m)));
             }}
           />
-        </div>
+        </label>
       ) : (
         <div>
           <div className="label">Profil</div>

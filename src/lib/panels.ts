@@ -2,7 +2,7 @@ import { within } from "@/lib/assembly";
 import { resolveCuts, sectionFrame, sectionPoints } from "./joints";
 import { cutArea, holesSummary, outlinePoints, type Pt } from "./plates";
 import { project, type P2, type ViewDef } from "./sketch/views";
-import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, PanelPlace, ProfileLite, Vec3 } from "./types";
+import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, PanelPlace, PlateCut, ProfileLite, Vec3 } from "./types";
 
 export type { PanelPlace };
 
@@ -500,11 +500,6 @@ export function nestSheets(pieces: [number, number][], sheet: [number, number]):
   return sheets.map((s) => s.parts);
 }
 
-/** How many sheets of size `sheet` the pieces need (see `nestSheets`). */
-export function sheetsNeeded(pieces: [number, number][], sheet: [number, number]): number {
-  return nestSheets(pieces, sheet).length;
-}
-
 /** The sheets each material sold by the sheet is cut into, with the panel index of every part. */
 export function panelLayouts(panels: PanelDraft[]): { material: string; sheet: [number, number]; sheets: (SheetPart & { panel: number })[][] }[] {
   const byMaterial = new Map<string, number[]>();
@@ -597,7 +592,14 @@ export interface PanelRow {
 /** The same for plates cut alike: material, size (the larger side first) and shape with its holes. */
 export function panelKey(p: PanelDraft): string {
   const s = panelSize(p);
-  return `${p.material}|${Math.round(Math.max(s.w, s.h))}|${Math.round(Math.min(s.w, s.h))}|${p.cut ? JSON.stringify(p.cut) : ""}`;
+  return `${p.material}|${Math.round(Math.max(s.w, s.h))}|${Math.round(Math.min(s.w, s.h))}|${p.cut ? cutKey(p.cut) : ""}`;
+}
+
+/** The shape and holes of a cut plate as text; the database gives the fields back in an order of its own. */
+function cutKey(cut: PlateCut): string {
+  const points = (cut.points ?? []).map((q) => [q.x, q.y, q.r ?? 0, q.c ?? 0].join(","));
+  const holes = cut.holes.map((q) => [q.x, q.y, q.d].join(",")).sort();
+  return [cut.shape, points.join(" "), holes.join(" ")].join(";");
 }
 
 /** Panels grouped into cut sizes (the larger side first), for the cut list and the shop sheet. */
@@ -634,7 +636,7 @@ export function nextPanelLabel(panels: PanelDraft[]): string {
 // ---- 2D ----
 
 /** Whether the view looks straight at the plate's face (so its shape and holes show true). */
-export function facesView(view: ViewDef, p: PanelDraft): boolean {
+function facesView(view: ViewDef, p: PanelDraft): boolean {
   return Math.abs(panelNormal(p)[view.depth]) > 0.995;
 }
 
@@ -663,7 +665,7 @@ export function panelPolygon(view: ViewDef, p: PanelDraft): P2[] {
 }
 
 /** The holes of a cut plate seen face on, as circles in the view; none when it is seen at an angle. */
-export function panelHoles(view: ViewDef, p: PanelDraft): { c: P2; r: number }[] {
+function panelHoles(view: ViewDef, p: PanelDraft): { c: P2; r: number }[] {
   if (!p.cut?.holes.length || !facesView(view, p)) return [];
   return p.cut.holes.map((x) => ({ c: project(view, panelPoint(p, [x.x, x.y])), r: x.d / 2 }));
 }

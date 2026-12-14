@@ -1,4 +1,4 @@
-import type { Fitting, Hole, MemberDraft, PanelDraft } from "@/lib/types";
+import type { Fitting, Hole, MemberDraft, PanelDraft, SteelPricing } from "@/lib/types";
 import { relations } from "drizzle-orm";
 import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
@@ -187,6 +187,10 @@ export const projects = pgTable(
     overheadPct: num("overhead_pct"),
     markupPct: num("markup_pct"),
     extraFee: num("extra_fee").notNull().default(0),
+    /** Steel reckoned as the whole bars to buy, or only what is used up. */
+    steelPricing: text("steel_pricing").$type<SteelPricing>().notNull().default("bars"),
+    /** Set anew by every save, so a page open elsewhere can tell that the project changed under it. */
+    saveId: text("save_id"),
     notes: text("notes").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -198,54 +202,62 @@ export const projects = pgTable(
  * One cut piece of linear stock. Endpoints are the piece's cut ends in mm,
  * placed on the piece's centerline: x = width, y = height, z = depth.
  */
-export const projectMembers = pgTable("project_members", {
-  id: serial("id").primaryKey(),
-  projectId: integer("project_id")
-    .notNull()
-    .references(() => projects.id, { onDelete: "cascade" }),
-  profileId: integer("profile_id")
-    .notNull()
-    .references(() => profiles.id),
-  groupName: text("group_name").notNull(),
-  /** The assembly ("sklop") the piece is welded into, as a path "Regal › Stranica ⧉3" (see lib/assembly); null when it stands alone. */
-  assembly: text("assembly"),
-  label: text("label").notNull(),
-  x1: num("x1").notNull(),
-  y1: num("y1").notNull(),
-  z1: num("z1").notNull().default(0),
-  x2: num("x2").notNull(),
-  y2: num("y2").notNull(),
-  z2: num("z2").notNull().default(0),
-  /** The end is cut at an angle to meet another piece (miter); otherwise it is cut square. */
-  miterA: boolean("miter_a").notNull().default(false),
-  miterB: boolean("miter_b").notNull().default(false),
-  fitA: boolean("fit_a").notNull().default(false),
-  fitB: boolean("fit_b").notNull().default(false),
-  /** The section turned a quarter about the bar's axis (upright instead of flat, or the other way). */
-  turned: boolean("turned").notNull().default(false),
-  /** A further turn of the section about the bar's axis, in degrees (a purlin leaning with the roof). */
-  rollDeg: num("roll_deg").notNull().default(0),
-  /** Holes drilled in the piece, in its own frame (lib/holes). */
-  holes: jsonb("holes").$type<Hole[]>().notNull().default([]),
-  /** Hardware fixed to the piece (lib/fittings): hinges, latches, wheels, caps... */
-  fittings: jsonb("fittings").$type<Fitting[]>().notNull().default([]),
-  sortOrder: integer("sort_order").notNull().default(0),
-});
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    profileId: integer("profile_id")
+      .notNull()
+      .references(() => profiles.id),
+    groupName: text("group_name").notNull(),
+    /** The assembly ("sklop") the piece is welded into, as a path "Regal › Stranica ⧉3" (see lib/assembly); null when it stands alone. */
+    assembly: text("assembly"),
+    label: text("label").notNull(),
+    x1: num("x1").notNull(),
+    y1: num("y1").notNull(),
+    z1: num("z1").notNull().default(0),
+    x2: num("x2").notNull(),
+    y2: num("y2").notNull(),
+    z2: num("z2").notNull().default(0),
+    /** The end is cut at an angle to meet another piece (miter); otherwise it is cut square. */
+    miterA: boolean("miter_a").notNull().default(false),
+    miterB: boolean("miter_b").notNull().default(false),
+    fitA: boolean("fit_a").notNull().default(false),
+    fitB: boolean("fit_b").notNull().default(false),
+    /** The section turned a quarter about the bar's axis (upright instead of flat, or the other way). */
+    turned: boolean("turned").notNull().default(false),
+    /** A further turn of the section about the bar's axis, in degrees (a purlin leaning with the roof). */
+    rollDeg: num("roll_deg").notNull().default(0),
+    /** Holes drilled in the piece, in its own frame (lib/holes). */
+    holes: jsonb("holes").$type<Hole[]>().notNull().default([]),
+    /** Hardware fixed to the piece (lib/fittings): hinges, latches, wheels, caps... */
+    fittings: jsonb("fittings").$type<Fitting[]>().notNull().default([]),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("project_members_project_id_idx").on(t.projectId)],
+);
 
-export const projectItems = pgTable("project_items", {
-  id: serial("id").primaryKey(),
-  projectId: integer("project_id")
-    .notNull()
-    .references(() => projects.id, { onDelete: "cascade" }),
-  catalogItemId: integer("catalog_item_id").references(() => catalogItems.id),
-  name: text("name").notNull(),
-  quantity: num("quantity").notNull(),
-  unit: text("unit").notNull(),
-  unitPrice: num("unit_price").notNull(),
-  /** Generated by the project's generator (replaced on regenerate) vs added by hand. */
-  generated: boolean("generated").notNull().default(false),
-  sortOrder: integer("sort_order").notNull().default(0),
-});
+export const projectItems = pgTable(
+  "project_items",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    catalogItemId: integer("catalog_item_id").references(() => catalogItems.id),
+    name: text("name").notNull(),
+    quantity: num("quantity").notNull(),
+    unit: text("unit").notNull(),
+    unitPrice: num("unit_price").notNull(),
+    /** Generated by the project's generator (replaced on regenerate) vs added by hand. */
+    generated: boolean("generated").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("project_items_project_id_idx").on(t.projectId)],
+);
 
 /**
  * "Moji delovi": a user's saved assembly of pieces (a bracket with its holes, a hinge plate, a leg

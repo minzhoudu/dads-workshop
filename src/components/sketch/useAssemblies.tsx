@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState } from "react";
 import { showMessage } from "@/components/ui/dialogs";
 import {
   assemblyIndices,
@@ -300,7 +300,7 @@ export function useAssemblies({ members, panels, byCode, selected, open, onOpen,
 }
 
 /** "Unutar: Regal › Stranica", over the view while an assembly is open; a click on one around it goes out to it. */
-export function OpenAssemblyBar({ open, copies, onOpen, onExit, className = "", children }: { open: string; copies: number; onOpen: (path: string) => void; onExit: () => void; className?: string; children?: ReactNode }) {
+export function OpenAssemblyBar({ open, copies, onOpen, onExit, className = "" }: { open: string; copies: number; onOpen: (path: string) => void; onExit: () => void; className?: string }) {
   return (
     <div className={`flex flex-wrap items-center gap-2 rounded-md bg-amber-950/90 px-3 py-1.5 text-xs text-amber-100 shadow-lg ring-1 ring-amber-700 ${className}`}>
       <span>
@@ -318,7 +318,6 @@ export function OpenAssemblyBar({ open, copies, onOpen, onExit, className = "", 
           </Fragment>
         ))}
         {copies > 1 && <span title={LINKED_TITLE}> · ⧉ izmene važe za sve kopije ({copies})</span>}
-        {children}
       </span>
       <button className="rounded border border-amber-600 bg-amber-900 px-2 py-0.5 font-semibold hover:bg-amber-800" onClick={onExit}>
         Izađi (Esc)

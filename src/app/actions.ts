@@ -10,12 +10,16 @@ import { parts, projects, settings } from "@/db/schema";
 import { MAX_ASSEMBLY_PATH } from "@/lib/assembly";
 import { CUSTOM, getGenerator } from "@/lib/generators";
 import { logEvent } from "@/lib/events";
+import { MAX_FITTINGS, MAX_HOLES, MAX_ID, MAX_ITEMS, MAX_ITEM_NAME, MAX_LABEL, MAX_NAME, MAX_NOTES, MAX_PANELS, MAX_PIECES, MAX_PLATE_HOLES, MAX_UNIT } from "@/lib/limits";
 import { materialize } from "@/lib/materialize";
 import { MAX_SHEET_PARTS, sheetPartCount } from "@/lib/panels";
-import { getCurrentUser, requireUserId } from "@/lib/session";
+import { saveProblem } from "@/lib/saveProblem";
+import { getCurrentUser, getSession, getSessionQuietly, requireUserId } from "@/lib/session";
 import type { PartRow } from "@/lib/parts";
 import type { ItemDraft, MemberDraft } from "@/lib/types";
 
+/** What the number columns of the database can hold. */
+const amount = z.number().min(0).max(999_999_999);
 /** Coordinates within 1 km of the origin. */
 const coord = z.number().min(-1_000_000).max(1_000_000);
 const vec3 = z.tuple([coord, coord, coord]);
@@ -42,9 +46,9 @@ const fittingSchema = z.object({
 });
 
 const memberSchema = z.object({
-  group: z.string().max(120),
+  group: z.string().max(MAX_LABEL),
   assembly: z.string().max(MAX_ASSEMBLY_PATH).optional(),
-  label: z.string().max(120),
+  label: z.string().max(MAX_LABEL),
   profileCode: z.string().min(1),
   a: vec3,
   b: vec3,
@@ -54,14 +58,14 @@ const memberSchema = z.object({
   fitB: z.boolean().optional(),
   turned: z.boolean().optional(),
   roll: z.number().min(-360).max(360).optional(),
-  holes: z.array(holeSchema).max(200).optional(),
-  fittings: z.array(fittingSchema).max(100).optional(),
+  holes: z.array(holeSchema).max(MAX_HOLES).optional(),
+  fittings: z.array(fittingSchema).max(MAX_FITTINGS).optional(),
 });
 
 const panelSchema = z.object({
-  group: z.string().max(120),
+  group: z.string().max(MAX_LABEL),
   assembly: z.string().max(MAX_ASSEMBLY_PATH).optional(),
-  label: z.string().max(120),
+  label: z.string().max(MAX_LABEL),
   material: z.string().min(1).max(60),
   origin: vec3,
   u: edge,
@@ -77,7 +81,7 @@ const panelSchema = z.object({
         .min(3)
         .max(200)
         .optional(),
-      holes: z.array(z.object({ x: z.number().min(-1).max(30000), y: z.number().min(-1).max(30000), d: z.number().min(0.5).max(2000) })).max(500),
+      holes: z.array(z.object({ x: z.number().min(-1).max(30000), y: z.number().min(-1).max(30000), d: z.number().min(0.5).max(2000) })).max(MAX_PLATE_HOLES),
     })
     .optional(),
 });
@@ -91,44 +95,65 @@ const panelList = (max: number) =>
 
 const itemSchema = z.object({
   catalogCode: z.string().nullable(),
-  name: z.string().min(1).max(200),
-  quantity: z.number().min(0),
-  unit: z.string().max(20),
-  unitPrice: z.number().min(0),
+  name: z.string().min(1).max(MAX_ITEM_NAME),
+  quantity: amount,
+  unit: z.string().max(MAX_UNIT),
+  unitPrice: amount,
 });
 
 const saveSchema = z.object({
   id: z.number().int().positive(),
   asNew: z.boolean(),
-  name: z.string().trim().min(1).max(200),
-  customerName: z.string().max(200),
+  name: z.string().trim().min(1).max(MAX_NAME),
+  customerName: z.string().max(MAX_NAME),
   status: z.enum(["draft", "quoted", "in_progress", "done"]),
-  notes: z.string().max(5000),
+  notes: z.string().max(MAX_NOTES),
   generator: z.string(),
   params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])),
-  members: z.array(memberSchema).max(2000),
-  panels: panelList(500),
-  manualItems: z.array(itemSchema).max(500),
-  laborHours: z.number().min(0),
-  laborRate: z.number().min(0).nullable(),
-  overheadPct: z.number().min(0).nullable(),
-  markupPct: z.number().min(0).nullable(),
-  extraFee: z.number().min(0),
+  members: z.array(memberSchema).max(MAX_PIECES),
+  panels: panelList(MAX_PANELS),
+  manualItems: z.array(itemSchema).max(MAX_ITEMS),
+  laborHours: amount,
+  laborRate: amount.nullable(),
+  overheadPct: amount.nullable(),
+  markupPct: amount.nullable(),
+  extraFee: amount,
+  steelPricing: z.enum(["bars", "net"]),
 });
 
 export type SavePayload = z.infer<typeof saveSchema>;
+
+const saveOptions = z
+  .object({
+    quiet: z.boolean().optional(),
+    /** The mark this save leaves on the project. */
+    saveId: z.string().min(1).max(64).optional(),
+    /** The marks the page knows of (null: never saved). A project with another one was changed elsewhere. */
+    seen: z.array(z.string().max(64).nullable()).max(50).optional(),
+  })
+  .optional();
+
+export type SaveOptions = z.infer<typeof saveOptions>;
+export type SaveResult = { id: number } | { error: string; reason?: "signedOut" | "conflict" };
 
 /**
  * Saves a project. With `quiet`, an existing project is updated without revalidating any path:
  * revalidation re-renders the open page, which would remount the workspace and drop its
  * editing state, undo history and selection. Autosave uses this; every page reads the database
  * on request, so other pages still show the saved data.
+ *
+ * Someone no longer signed in gets an error and not the sign-in page, which would take the open
+ * project and its unsaved changes away. With `seen`, a project changed by another page is left alone.
  */
-export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }): Promise<{ id: number } | { error: string }> {
-  const { id: userId, email } = await getCurrentUser();
+export async function saveProject(input: SavePayload, opts?: SaveOptions): Promise<SaveResult> {
+  const options = saveOptions.safeParse(opts).data;
+  const user = await (options?.quiet ? getSessionQuietly() : getSession());
+  if (!user) return { error: "Prijava je istekla, pa izmene nisu sačuvane.", reason: "signedOut" };
+  const { id: userId, email } = user;
   const parsed = saveSchema.safeParse(input);
-  if (!parsed.success) return { error: "Neispravni podaci: " + parsed.error.issues[0]?.message };
+  if (!parsed.success) return { error: saveProblem(parsed.error.issues[0], input) };
   const data = parsed.data;
+  if (data.id > MAX_ID) return { error: "Projekat ne postoji." };
 
   const [existing] = await db.select().from(projects).where(eq(projects.id, data.id));
   // Someone else's project answers the same as a missing one, so ids reveal nothing.
@@ -169,12 +194,17 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
     overheadPct: data.overheadPct,
     markupPct: data.markupPct,
     extraFee: data.extraFee,
+    steelPricing: data.steelPricing,
     updatedAt: new Date(),
   };
 
   // A template is never changed: saving it makes the user's own copy.
   const createCopy = data.asNew || isTemplate;
   const id = await db.transaction(async (tx) => {
+    if (!createCopy && options?.seen) {
+      const [now] = await tx.select({ saveId: projects.saveId }).from(projects).where(eq(projects.id, data.id)).for("update");
+      if (now && !options.seen.includes(now.saveId)) return null;
+    }
     const projectId = createCopy
       ? (
           await tx
@@ -192,16 +222,17 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
       : (
           await tx
             .update(projects)
-            .set({ ...values, status: data.status })
+            .set({ ...values, status: data.status, saveId: options?.saveId ?? crypto.randomUUID() })
             .where(and(eq(projects.id, data.id), eq(projects.userId, userId)))
             .returning({ id: projects.id })
         )[0].id;
     await writeProjectContents(tx, projectId, userId, members, items);
     return projectId;
   });
+  if (id === null) return { error: "Projekat je u međuvremenu izmenjen na drugom mestu (druga kartica ili drugi uređaj).", reason: "conflict" };
 
   if (createCopy) await logEvent("project_created", { userId, who: email });
-  if (opts?.quiet && !createCopy) return { id };
+  if (options?.quiet && !createCopy) return { id };
   revalidatePath("/");
   revalidatePath(`/projekti/${id}`);
   return { id };
@@ -210,7 +241,7 @@ export async function saveProject(input: SavePayload, opts?: { quiet?: boolean }
 /** Called when leaving a project that autosaved quietly, so cached copies of its pages are dropped. */
 export async function revalidateProject(id: number) {
   await requireUserId();
-  if (!Number.isInteger(id) || id <= 0) return;
+  if (!Number.isInteger(id) || id <= 0 || id > MAX_ID) return;
   revalidatePath("/");
   revalidatePath(`/projekti/${id}`);
 }
@@ -278,7 +309,7 @@ export async function listParts(): Promise<PartRow[]> {
 export async function savePart(input: z.infer<typeof partSchema>): Promise<{ id: number } | { error: string }> {
   const userId = await requireUserId();
   const parsed = partSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Deo nije ispravan." };
+  if (!parsed.success) return { error: saveProblem(parsed.error.issues[0], input) };
   const { name, members } = parsed.data;
   const panels = parsed.data.panels ?? [];
   const [old] = await db

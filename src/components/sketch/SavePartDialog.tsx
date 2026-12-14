@@ -2,8 +2,10 @@
 
 import { useEffect, useId, useState } from "react";
 import { listParts, savePart } from "@/app/actions";
+import { Modal } from "@/components/ui/Modal";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { levels, titleOf, within } from "@/lib/assembly";
+import { MAX_LABEL } from "@/lib/limits";
 import { partFromPieces, piecesWord, platesWord } from "@/lib/parts";
 import type { MemberDraft, PanelDraft } from "@/lib/types";
 
@@ -55,69 +57,59 @@ export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: Membe
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") onClose();
-        if (e.key === "Enter") (done ? onClose : submit)();
-      }}
-    >
-      <div role="dialog" aria-modal="true" aria-label="Sačuvaj kao moj deo" className="card w-full max-w-md shadow-2xl">
-        <h2 className="card-title">Sačuvaj kao moj deo</h2>
-        {done ? (
-          <p className="text-sm leading-relaxed text-steel-300">
-            Deo „{done}“ je sačuvan. U bilo kom projektu ga ubacuješ desnim klikom pored modela → <b>Ubaci moj deo…</b> (ili dugmetom{" "}
-            <b>Moji delovi</b> iznad modela), po želji i u ogledalu.
+    <Modal label="Sačuvaj kao moj deo" className="max-w-md" onClose={onClose} onSubmit={done ? onClose : submit}>
+      <h2 className="card-title">Sačuvaj kao moj deo</h2>
+      {done ? (
+        <p className="text-sm leading-relaxed text-steel-300">
+          Deo „{done}“ je sačuvan. U bilo kom projektu ga ubacuješ desnim klikom pored modela → <b>Ubaci moj deo…</b> (ili dugmetom{" "}
+          <b>Moji delovi</b> iznad modela), po želji i u ogledalu.
+        </p>
+      ) : (
+        <>
+          <label className="label" htmlFor={`${listId}-name`}>
+            Naziv dela ({[piecesWord(pieces.length), platesWord(plates.length)].filter(Boolean).join(" i ")})
+          </label>
+          <input
+            id={`${listId}-name`}
+            className="input"
+            value={name}
+            list={listId}
+            autoFocus
+            maxLength={MAX_LABEL}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <datalist id={listId}>
+            {names.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+          <p className="mt-2 text-xs text-steel-400">
+            {exists
+              ? `Već imaš deo „${trimmed}“ – biće zamenjen ovim.`
+              : `Deo se čuva sa svim merama, profilima, rupama, okovom i spojevima${plates.length ? ", i sa pločama koje leže na njemu" : ""}, i može se ubaciti u bilo koji projekat.`}
           </p>
+          {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+        </>
+      )}
+      <div className="mt-4 flex justify-end gap-2">
+        {done ? (
+          <button type="submit" className="btn btn-primary" autoFocus>
+            U redu
+          </button>
         ) : (
           <>
-            <label className="label" htmlFor={`${listId}-name`}>
-              Naziv dela ({[piecesWord(pieces.length), platesWord(plates.length)].filter(Boolean).join(" i ")})
-            </label>
-            <input
-              id={`${listId}-name`}
-              className="input"
-              value={name}
-              list={listId}
-              autoFocus
-              maxLength={120}
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <datalist id={listId}>
-              {names.map((n) => (
-                <option key={n} value={n} />
-              ))}
-            </datalist>
-            <p className="mt-2 text-xs text-steel-400">
-              {exists
-                ? `Već imaš deo „${trimmed}“ – biće zamenjen ovim.`
-                : `Deo se čuva sa svim merama, profilima, rupama, okovom i spojevima${plates.length ? ", i sa pločama koje leže na njemu" : ""}, i može se ubaciti u bilo koji projekat.`}
-            </p>
-            {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Otkaži
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={!trimmed || busy}>
+              <BusyLabel busy={busy} label="Čuvam…">
+                {exists ? "Zameni deo" : "Sačuvaj"}
+              </BusyLabel>
+            </button>
           </>
         )}
-        <div className="mt-4 flex justify-end gap-2">
-          {done ? (
-            <button className="btn btn-primary" autoFocus onClick={onClose}>
-              U redu
-            </button>
-          ) : (
-            <>
-              <button className="btn btn-ghost" onClick={onClose}>
-                Otkaži
-              </button>
-              <button className="btn btn-primary" onClick={submit} disabled={!trimmed || busy}>
-                <BusyLabel busy={busy} label="Čuvam…">
-                  {exists ? "Zameni deo" : "Sačuvaj"}
-                </BusyLabel>
-              </button>
-            </>
-          )}
-        </div>
       </div>
-    </div>
+    </Modal>
   );
 }

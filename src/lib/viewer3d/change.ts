@@ -3,6 +3,7 @@ import { sectionFrame, type SectionLie } from "@/lib/joints";
 import { FLIP_PLACE } from "@/lib/mirror";
 import { followPanels, panelNormal, panelSize } from "@/lib/panels";
 import { addCopies, platesWith } from "@/lib/parts";
+import { MAX_PIECES } from "@/lib/limits";
 import { resizeCut } from "@/lib/plates";
 import { setLength } from "@/lib/sketch/ops";
 import { pullCut, stretch } from "@/lib/sketch/stretch";
@@ -31,9 +32,6 @@ export interface Target {
 export type Change = { kind: "shift"; d: Vec3 } | { kind: "turn"; c: Vec3; axis: Vec3; deg: number };
 
 const times = (ch: Change, k: number): Change => (ch.kind === "shift" ? { ...ch, d: mul(ch.d, k) } : { ...ch, deg: ch.deg * k });
-
-/** Most pieces a project can be saved with (the save refuses more). */
-export const MAX_PIECES = 2000;
 
 /** Turns that leave the section looking the same: a tube is the same upside down, a square one on every side. */
 export const SAME_AFTER: Partial<Record<ProfileKind, number>> = { rect_tube: 180, flat_bar: 180, square_tube: 90, square_bar: 90 };

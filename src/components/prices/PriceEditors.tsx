@@ -1,38 +1,33 @@
 "use client";
 
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { deleteCatalogItem, deleteProfile, saveCatalogItem, saveProfile } from "@/app/cenovnik/actions";
 import { askConfirm } from "@/components/ui/dialogs";
+import { Modal } from "@/components/ui/Modal";
 import { BusyLabel } from "@/components/ui/Spinner";
-import { number } from "@/lib/format";
+import { reach } from "@/lib/reach";
+import { inputNumber, number, parseNumber } from "@/lib/format";
 import { dimsOf, PROFILE_KINDS, profileName, profileWeight } from "@/lib/prices/profileSpec";
 import type { ProfileKind } from "@/lib/types";
 import type { CatalogRow, ProfileRow } from "./PriceList";
 
 const UNITS = ["kom", "m", "m²", "kg", "l", "set", "par", "tabla", "h", "paušal"];
 
-/** "1,8" or "1 250" → number; NaN when empty or not a number. */
-const parse = (s: string) => (s.trim() ? Number(s.replace(/\s/g, "").replace(",", ".")) : NaN);
-const show = (v: number, digits: number) => (Number.isFinite(v) && v > 0 ? String(Math.round(v * 10 ** digits) / 10 ** digits) : "");
+/** "1,8" or "1.250" → number; NaN when empty or not a number. */
+const parse = (s: string, dotDecimal = false) => parseNumber(s, dotDecimal) ?? NaN;
+const show = (v: number, digits: number) => (Number.isFinite(v) && v > 0 ? inputNumber(Math.round(v * 10 ** digits) / 10 ** digits) : "");
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:items-center" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="card w-full max-w-lg !bg-steel-900 shadow-2xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="card-title !mb-0">{title}</h2>
-          <button className="text-steel-400 hover:text-steel-100" onClick={onClose} aria-label="Zatvori">
-            ✕
-          </button>
-        </div>
-        {children}
+    <Modal label={title} className="max-w-lg !bg-steel-900" onClose={onClose}>
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="card-title !mb-0">{title}</h2>
+        <button type="button" className="text-steel-400 hover:text-steel-100" onClick={onClose} aria-label="Zatvori">
+          ✕
+        </button>
       </div>
-    </div>
+      {children}
+    </Modal>
   );
 }
 
@@ -108,7 +103,7 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
   const dimsOk = dims.a > 0 && (!spec.b || dims.b > 0) && (!spec.t || dims.t > 0);
   const autoWeight = dimsOk ? profileWeight(kind, dims) : NaN;
   const autoName = dimsOk ? profileName(kind, dims) : "";
-  const kgPerM = weight !== null ? parse(weight) : autoWeight;
+  const kgPerM = weight !== null ? parse(weight, true) : autoWeight;
   const kgPerBar = (kgPerM * parse(stock)) / 1000;
   // The price can be typed per kg or per bar; the other one follows.
   const priceKg = perBar !== null ? parse(perBar) / kgPerBar : parse(perKg);
@@ -118,18 +113,8 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
     e.preventDefault();
     setDeleting(false);
     startSaving(async () => {
-      const res = await saveProfile(
-        {
-          kind,
-          ...dims,
-          name: name ?? autoName,
-          weightKgPerM: kgPerM,
-          stockLengthMm: parse(stock),
-          pricePerKg: priceKg,
-          sourceUrl: url,
-        },
-        row?.id,
-      );
+      const input = { kind, ...dims, name: name ?? autoName, weightKgPerM: kgPerM, stockLengthMm: parse(stock), pricePerKg: priceKg, sourceUrl: url };
+      const res = await reach(() => saveProfile(input, row?.id));
       if ("error" in res) setError(res.error);
       else onSaved(res.id);
     });
@@ -139,7 +124,7 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
     if (!row || !(await askConfirm({ title: "Obrisati iz cenovnika?", message: `„${row.name}“ se briše iz cenovnika.`, confirmLabel: "Obriši", danger: true }))) return;
     setDeleting(true);
     startSaving(async () => {
-      const res = await deleteProfile(row.id);
+      const res = await reach(() => deleteProfile(row.id));
       if ("error" in res) setError(res.error);
       else onClose();
     });
@@ -253,7 +238,7 @@ export function CatalogEditor({
     e.preventDefault();
     setDeleting(false);
     startSaving(async () => {
-      const res = await saveCatalogItem({ name, category, unit, price: parse(price), sourceUrl: url }, row?.id);
+      const res = await reach(() => saveCatalogItem({ name, category, unit, price: parse(price), sourceUrl: url }, row?.id));
       if ("error" in res) setError(res.error);
       else onSaved(res.id);
     });
@@ -270,7 +255,7 @@ export function CatalogEditor({
     if (!ok) return;
     setDeleting(true);
     startSaving(async () => {
-      const res = await deleteCatalogItem(row.id);
+      const res = await reach(() => deleteCatalogItem(row.id));
       if ("error" in res) setError(res.error);
       else onClose();
     });
