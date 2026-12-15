@@ -60,7 +60,8 @@ import { MovePad } from "@/components/viewer3d/MovePad";
 import { useExtraPlates } from "@/components/sketch/useExtraPlates";
 import { PanelPanel } from "@/components/sketch/PanelPanel";
 import { CopyTools } from "@/components/sketch/CopyTools";
-import { SelectionPanel, askFor, type PanelFocus } from "@/components/sketch/SelectionPanel";
+import { SelectionPanel } from "@/components/sketch/SelectionPanel";
+import { FittingsDialog, type FittingsAsk } from "@/components/sketch/FittingsDialog";
 import { HolesDialog, type HolesAsk } from "@/components/sketch/HolesDialog";
 import { FaceLight } from "@/components/viewer3d/FaceLight";
 import { FaceStrip } from "@/components/viewer3d/FaceStrip";
@@ -368,11 +369,9 @@ export default function Viewer3D({
   const wholeSel = wholeAssemblies(members, selected);
   /** Where the camera is, to turn the arrow keys into the axes on screen. */
   const camRef = useRef<{ position: Vec3; target: Vec3 } | null>(null);
-  /** Holes or hardware asked for from a menu: opened in the panel under the view. */
-  const [ask, setAsk] = useState<PanelFocus | null>(null);
-  const askFittings = (fitting?: number) => setAsk((a) => askFor(a, fitting));
+  /** Holes or hardware asked for from a menu: opened in a window. */
   const [holesFor, setHolesFor] = useState<HolesAsk | null>(null);
-  const asked = useCallback(() => setAsk((a) => a && { ...a, used: true }), []);
+  const [fitFor, setFitFor] = useState<FittingsAsk | null>(null);
   const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
   const [partsOpen, setPartsOpen] = useState(false);
   const rightDown = useRef<{ x: number; y: number; index: number | null; hole?: number; fitting?: number; plate?: number; face?: PickedFace } | null>(null);
@@ -627,7 +626,7 @@ export default function Viewer3D({
             {
               label: f.end ? "Okov na ovaj kraj…" : "Okov na ovu stranu…",
               title: "Šarka, reza, točak, kapa…",
-              onClick: () => (take(), askFittings()),
+              onClick: () => (take(), setFitFor({ indices: [f.index], side: f.end ? undefined : sideWord(m, f), end: f.end })),
             },
             {
               label: f.end ? "Limeni deo na ovaj kraj…" : "Limeni deo na ovu stranu…",
@@ -735,7 +734,7 @@ export default function Viewer3D({
             {
               label: `Izmeni okov „${fitName.length > 32 ? `${fitName.slice(0, 31)}…` : fitName}“…`,
               title: fitName,
-              onClick: () => (onSelect([index]), askFittings(fitting)),
+              onClick: () => (onSelect([index]), setFitFor({ indices: [index], fitting })),
             },
             {
               label: "Skini ovaj okov",
@@ -823,7 +822,7 @@ export default function Viewer3D({
             {
               label: n > 1 ? `Okov… (${n})` : "Okov…",
               title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
-              onClick: () => (onSelect(sel), askFittings()),
+              onClick: () => (onSelect(sel), setFitFor({ indices: sel })),
             },
             {
               label: n > 1 ? `Ukloni (${n})` : "Ukloni",
@@ -1907,6 +1906,19 @@ export default function Viewer3D({
             onClose={() => setHolesFor(null)}
           />
         )}
+        {edit && fitFor && (
+          <FittingsDialog
+            members={members}
+            indices={fitFor.indices}
+            catalog={catalog}
+            profiles={byCode}
+            editFitting={fitFor.fitting}
+            side={fitFor.side}
+            end={fitFor.end}
+            onChange={edit.apply}
+            onClose={() => setFitFor(null)}
+          />
+        )}
         {edit?.editing && (selected.length > 0 || (selPlate !== null && !!panels[selPlate]?.cut)) && tool === "select" && <MovePad onMove={moveSelection} />}
         {savePartFor && (
           <SavePartDialog
@@ -2006,14 +2018,12 @@ export default function Viewer3D({
               selected={selected}
               profiles={profiles}
               byCode={byCode}
-              catalog={catalog}
               editing={edit.editing}
               scope={everything()}
               onHoles={() => setHolesFor({ indices: selected, side: face && !face.face.end ? sideWord(members[face.face.index], face.face) : undefined })}
-              side={face && !face.face.end ? sideWord(members[face.face.index], face.face) : undefined}
-              end={face?.face.end}
-              focus={ask}
-              onFocused={asked}
+              onFittings={() =>
+                setFitFor({ indices: selected, side: face && !face.face.end ? sideWord(members[face.face.index], face.face) : undefined, end: face?.face.end })
+              }
               onChange={edit.apply}
               onDelete={() => removePieces(selected)}
               onMenu={(at) => setMenu({ ...at, index: selected[0] })}

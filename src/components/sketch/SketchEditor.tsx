@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useCallback,
   useEffect,
   useId,
   useRef,
@@ -83,7 +82,8 @@ import { LEAN_NONE, LEAN_TITLE, canLean, jointError, jointMenuItems, leanSelecti
 import { CopyTools } from "./CopyTools";
 import { ResizePopup, type ResizePlan } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
-import { SelectionPanel, askFor, type PanelFocus } from "./SelectionPanel";
+import { SelectionPanel } from "./SelectionPanel";
+import { FittingsDialog } from "./FittingsDialog";
 import { HolesDialog } from "./HolesDialog";
 import { PanelPanel } from "./PanelPanel";
 
@@ -277,11 +277,9 @@ export function SketchEditor(props: SketchEditorProps) {
   const [protractor, setProtractor] = useState<{ pts: P2[]; cursor: P2 | null } | null>(null);
   /** Depth of the working plane; null works across all planes. */
   const [plane, setPlane] = useState<number | null>(null);
-  /** Holes or hardware asked for from the menu: opened in the panel under the drawing. */
-  const [ask, setAsk] = useState<PanelFocus | null>(null);
-  const askFittings = () => setAsk((a) => askFor(a));
+  /** Holes or hardware asked for from the menu: opened in a window. */
   const [holesFor, setHolesFor] = useState<number[] | null>(null);
-  const asked = useCallback(() => setAsk((a) => a && { ...a, used: true }), []);
+  const [fitFor, setFitFor] = useState<number[] | null>(null);
   /** "Moji delovi" open, to put a part at this point. */
   const [partsAt, setPartsAt] = useState<P2 | null>(null);
   const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
@@ -819,7 +817,7 @@ export function SketchEditor(props: SketchEditorProps) {
       {
         label: n > 1 ? `Okov… (${n})` : "Okov…",
         title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
-        onClick: () => askFittings(),
+        onClick: () => setFitFor(sel),
       },
       ...assemblies.menu(sel),
       ...actions.arrangeMenu(sel, view),
@@ -2479,6 +2477,16 @@ export function SketchEditor(props: SketchEditorProps) {
           onClose={() => setHolesFor(null)}
         />
       )}
+      {fitFor && (
+        <FittingsDialog
+          members={members}
+          indices={fitFor}
+          catalog={props.catalog}
+          profiles={byCode}
+          onChange={(next) => onChange(next)}
+          onClose={() => setFitFor(null)}
+        />
+      )}
       {assemblies.dialogs}
 
       <AssemblyStrip
@@ -2518,15 +2526,13 @@ export function SketchEditor(props: SketchEditorProps) {
           selected={sel}
           profiles={profiles}
           byCode={byCode}
-          catalog={props.catalog}
           editing={editing}
           onHoles={() => setHolesFor(sel)}
           turn={{ view, by: turnPiece }}
           onChange={onChange}
           onDelete={deleteSelected}
           help={<Help editing={editing} />}
-          focus={ask}
-          onFocused={asked}
+          onFittings={() => setFitFor(sel)}
           tools={
             editing &&
             sel.length > 0 && (

@@ -5,9 +5,10 @@ import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
 import { distance } from "@/lib/geometry";
 import { number, plural } from "@/lib/format";
-import { DEFAULT_HOLE_D, drillSides, endWord, holeSpans, rowPositions, sideFacing, SIDE_ORDER, wallsOnLine } from "@/lib/holes";
+import { DEFAULT_HOLE_D, drillSides, holeSpans, rowPositions, sideFacing, SIDE_ORDER, wallsOnLine } from "@/lib/holes";
 import type { Hole, MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { drill } from "@/lib/viewer3d/drill";
+import { BarPreview, type Spot } from "./BarPreview";
 
 /** The side a hole is drilled from, as said in the window: "odozgo" for a hole drilled from above. */
 const FROM: Record<string, string> = {
@@ -161,6 +162,25 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
   const shown = single ? first : sample?.m;
   const editing = editK !== null ? holes[editK] : undefined;
   const view = editing ? { axis: editing.axis, side: editing.side } : sample?.s && shown ? { axis: sample.s.axis, side: sample.s.side } : null;
+  const shownProfile = shown && byCode.get(shown.profileCode);
+  const missed = (h: Hole) => !!shownProfile && holeSpans(shownProfile, h).length === 0;
+  const seen =
+    shown && view ? (shown.holes ?? []).map((h, k) => ({ h, k })).filter(({ h }) => h.axis === view.axis && (h.side === view.side || h.through)) : [];
+  const elsewhere = (shown?.holes?.length ?? 0) - seen.length;
+  const spots: Spot[] = [
+    ...seen.map(({ h, k }): Spot => ({
+      key: `o${k}`,
+      at: h.at,
+      off: h.off,
+      d: h.d,
+      shape: "hole",
+      picked: single && k === editK,
+      bad: missed(h),
+      title: `Ø${number(h.d)} · ${number(h.at)} mm od A`,
+      onPick: single ? () => setEditK(k === editK ? null : k) : undefined,
+    })),
+    ...(shown && canAdd ? rowOn(shown) : []).map((h, k): Spot => ({ key: `n${k}`, at: h.at, off: h.off, d: h.d, shape: "hole", fresh: true, bad: missed(h) })),
+  ];
   const viewWord = shown && view ? drillSides(shown).find((x) => x.axis === view.axis && x.side === view.side)?.word : undefined;
 
   return (
@@ -175,10 +195,13 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
               m={shown}
               profile={byCode.get(shown.profileCode)}
               axis={view.axis}
-              side={view.side}
-              row={canAdd ? rowOn(shown) : []}
-              editK={single ? editK : null}
-              onPick={single ? (k) => setEditK(k === editK ? null : k) : undefined}
+              spots={spots}
+              legend={
+                <>
+                  <span className="text-spark-400">●</span> nove · <span className="text-steel-200">○</span> postojeće
+                  {elsewhere > 0 && ` · još ${elsewhere} na drugim stranama`}
+                </>
+              }
               caption={`${viewWord ? `Gledano ${FROM[viewWord]}` : "Strana koja se buši"}${single ? "" : ` · prikazan ${shown.label || "prvi deo"}, isto ide u svih ${drilledPieces}`}`}
             />
           )}
@@ -349,123 +372,6 @@ function withHoles(m: MemberDraft, holes: Hole[]): MemberDraft {
   const out: MemberDraft = { ...m, holes };
   if (!holes.length) delete out.holes;
   return out;
-}
-
-const W = 640;
-const X0 = 34;
-const X1 = W - 34;
-
-/**
- * The bar seen from the side it is drilled from, as on a drawing: its holes on that side, the new row
- * in orange, and the distances between them along the bar. Across the bar it is drawn larger than
- * along it, so the holes can be seen on a long bar; the distances are written in mm.
- */
-function BarPreview({
-  m,
-  profile,
-  axis,
-  side,
-  row,
-  editK,
-  onPick,
-  caption,
-}: {
-  m: MemberDraft;
-  profile: ProfileLite | undefined;
-  axis: Hole["axis"];
-  side: Hole["side"];
-  row: Hole[];
-  editK: number | null;
-  onPick?: (k: number) => void;
-  caption: string;
-}) {
-  const len = distance(m.a, m.b);
-  if (len < 1) return null;
-  const big = profile ? Math.max(profile.widthMm, profile.heightMm) : 40;
-  const small = profile ? Math.min(profile.widthMm, profile.heightMm) : 40;
-  // Drilled along the larger side, the face seen is the smaller one, and the other way round.
-  const face = axis === "x" ? small : big;
-  const sx = (X1 - X0) / len;
-  const bh = Math.max(26, Math.min(64, face * sx));
-  const ky = bh / face;
-  const cy = 46;
-  const at = (x: number) => X0 + x * sx;
-  const radius = (h: Hole) => Math.max(3, Math.min(bh / 2 - 2, (h.d / 2) * ky));
-  const missed = (h: Hole) => !!profile && holeSpans(profile, h).length === 0;
-  const old = (m.holes ?? []).map((h, k) => ({ h, k })).filter(({ h }) => h.axis === axis && (h.side === side || h.through));
-  const elsewhere = (m.holes?.length ?? 0) - old.length;
-  const marks = [...new Set([0, ...old.map(({ h }) => h.at), ...row.map((h) => h.at), len].map((x) => Math.round(x * 10) / 10))].sort((a, b) => a - b);
-  const dimY = cy + bh / 2 + 22;
-  return (
-    <div className="rounded-lg border border-steel-700 bg-steel-950/70 p-2">
-      <svg viewBox={`0 0 ${W} ${dimY + 20}`} className="w-full" role="img" aria-label="Šipka sa rupama">
-        <text x={X0} y={14} className="fill-steel-400 text-[11px]">
-          A · {endWord(m, "a")}
-        </text>
-        <text x={X1} y={14} textAnchor="end" className="fill-steel-400 text-[11px]">
-          {endWord(m, "b")} · B
-        </text>
-        <text x={W / 2} y={14} textAnchor="middle" className="fill-steel-300 font-mono text-[11px]">
-          {number(Math.round(len * 10) / 10)} mm
-        </text>
-        <rect x={X0} y={cy - bh / 2} width={X1 - X0} height={bh} rx={2} fill="#3b4650" stroke="#75838d" />
-        <line x1={X0} y1={cy} x2={X1} y2={cy} stroke="#75838d" strokeDasharray="6 4" strokeWidth={0.6} />
-        {old.map(({ h, k }) => (
-          <circle
-            key={`o${k}`}
-            cx={at(h.at)}
-            cy={cy - (h.off ?? 0) * ky}
-            r={radius(h)}
-            fill="#0e1215"
-            stroke={missed(h) ? "#f87171" : k === editK ? "#ffb26b" : "#c6d0d6"}
-            strokeWidth={k === editK ? 2.5 : 1.2}
-            className={onPick ? "cursor-pointer" : undefined}
-            onClick={onPick && (() => onPick(k))}
-          >
-            <title>{`Ø${number(h.d)} · ${number(h.at)} mm od A`}</title>
-          </circle>
-        ))}
-        {row.map((h, k) => (
-          <circle
-            key={`n${k}`}
-            cx={at(h.at)}
-            cy={cy - (h.off ?? 0) * ky}
-            r={radius(h)}
-            fill="rgba(255,138,61,0.3)"
-            stroke={missed(h) ? "#f87171" : "#ff8a3d"}
-            strokeWidth={1.6}
-          />
-        ))}
-        <line x1={X0} y1={dimY} x2={X1} y2={dimY} stroke="#7dd3fc" strokeWidth={0.8} />
-        {marks.map((x) => (
-          <line key={`t${x}`} x1={at(x)} y1={dimY - 5} x2={at(x)} y2={dimY + 5} stroke="#7dd3fc" strokeWidth={0.8} />
-        ))}
-        {marks.slice(1).map((x, i) => {
-          const a = marks[i];
-          const wide = (x - a) * sx;
-          // A short piece (the margin at an end) is written under the line, smaller.
-          return wide >= 14 ? (
-            <text
-              key={`d${a}`}
-              x={at((a + x) / 2)}
-              y={wide >= 30 ? dimY - 4 : dimY + 14}
-              textAnchor="middle"
-              className={`fill-sky-200 font-mono ${wide >= 30 ? "text-[10px]" : "text-[9px]"}`}
-            >
-              {number(Math.round((x - a) * 10) / 10)}
-            </text>
-          ) : null;
-        })}
-      </svg>
-      <div className="flex flex-wrap justify-between gap-x-3 px-1 text-[11px] text-steel-400">
-        <span>{caption}</span>
-        <span>
-          <span className="text-spark-400">●</span> nove · <span className="text-steel-200">○</span> postojeće
-          {elsewhere > 0 && ` · još ${elsewhere} na drugim stranama`}
-        </span>
-      </div>
-    </div>
-  );
 }
 
 /** The fields of one hole, changed in place: diameter, place, side, shift across and whether it goes through. */

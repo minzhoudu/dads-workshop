@@ -1,56 +1,34 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number, plural } from "@/lib/format";
 import { MAX_LABEL } from "@/lib/limits";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
-import { FittingsPanel } from "./FittingsPanel";
 import { LEAN_NONE, LEAN_TITLE, buttNote, canLean, leanSelection } from "./jointMenu";
 import { MeasureRows } from "@/components/viewer3d/MeasureRows";
 import { canTurn, lieWord, setLength, type End } from "@/lib/sketch/ops";
 import { angleOf, formatPoint, project, round1, type ViewDef } from "@/lib/sketch/views";
 import { sectionPicture } from "@/lib/sketch/section2d";
 import { pathTitle } from "@/lib/assembly";
-import type { CatalogItemLite, MemberDraft, ProfileLite } from "@/lib/types";
-
-/**
- * Hardware asked for from a menu: that part of the panel is opened again and brought into view, with
- * one fitting open for changing when one was right-clicked. `n` counts the asks, so the same one twice
- * still opens it; `used` once it has been brought into view.
- */
-export interface PanelFocus {
-  n: number;
-  fitting?: number;
-  used?: boolean;
-}
-
-/** The next ask for hardware after `last`. */
-export const askFor = (last: PanelFocus | null, fitting?: number): PanelFocus => ({ n: (last?.n ?? 0) + 1, fitting });
+import type { MemberDraft, ProfileLite } from "@/lib/types";
 
 interface Props {
   members: MemberDraft[];
   selected: number[];
   profiles: ProfileLite[];
   byCode: Map<string, ProfileLite>;
-  catalog: CatalogItemLite[];
   editing: boolean;
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
   onDelete: () => void;
   /** Opens the menu of everything that can be done with the selection, at a point of the window. */
   onMenu?: (at: { x: number; y: number }) => void;
-  /** The side of the one selected bar that is picked, "gore"…: holes and hardware are offered there first. */
-  side?: string;
-  /** The end of the one selected bar that is picked: hardware is offered there first. */
-  end?: "a" | "b";
-  /** Hardware asked for from a menu. */
-  focus?: PanelFocus | null;
-  /** The ask has been brought into view: a panel shown again later is not opened by it. */
-  onFocused?: () => void;
   /** Opens the holes window for the selection. */
   onHoles?: () => void;
+  /** Opens the hardware window for the selection. */
+  onFittings?: () => void;
   /** In 3D, the pieces measured with nothing selected: the whole model, or the open assembly. The 2D drawing has its measures on it. */
   scope?: number[];
   /** In 2D, the view the bar's angle is read in, and how to turn it there about the end that stays. */
@@ -64,17 +42,8 @@ interface Props {
 /** The panel under the 3D view and the 2D drawing: what is selected, its measures, joints, holes and hardware. */
 export function SelectionPanel(props: Props) {
   const { members, selected, editing } = props;
-  const fitRef = useRef<HTMLDivElement>(null);
-  const live = props.focus && !props.focus.used ? props.focus : null;
-  const asked = live?.n;
-  const { onFocused } = props;
-  useEffect(() => {
-    const el = fitRef.current;
-    if (!asked || !el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
-    onFocused?.();
-  }, [asked, onFocused]);
   const holes = selected.reduce((sum, i) => sum + (members[i]?.holes?.length ?? 0), 0);
+  const fittings = selected.reduce((sum, i) => sum + (members[i]?.fittings?.length ?? 0), 0);
 
   const measures = props.scope && (
     <MeasureRows members={members} selected={selected} byCode={props.byCode} editing={editing} scope={props.scope} onChange={props.onChange} />
@@ -106,35 +75,26 @@ export function SelectionPanel(props: Props) {
       {selected.length === 1 ? <Single {...props} index={selected[0]} /> : <Multi {...props} />}
       {measures && <div className="mt-4 border-t border-steel-800 pt-3">{measures}</div>}
       {selected.length >= 2 && <Joints {...props} />}
-      {(holes > 0 || (editing && props.onHoles)) && (
-        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-steel-700 pt-3">
-          <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Rupe</div>
-          <div className="text-xs text-steel-400">
-            {holes ? `${holes} ${plural(holes, "rupa", "rupe", "rupa")}` : selected.length === 1 ? "Ovaj deo nema rupa." : "Izabrani delovi nemaju rupa."}
-          </div>
-          {editing && props.onHoles && (
-            <button
-              className="rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1 text-xs font-semibold hover:border-steel-400"
-              onClick={props.onHoles}
-            >
-              {holes ? "Rupe…" : "+ Rupe…"}
-            </button>
-          )}
-        </div>
-      )}
-      <div ref={fitRef} className="scroll-mt-20">
-        <FittingsPanel
-          key={`fit-${props.side}-${props.end}-${props.focus?.n ?? 0}`}
-          initialSide={props.side}
-          initialEnd={props.end}
-          initialEdit={live?.fitting}
-          members={members}
-          indices={selected}
-          catalog={props.catalog}
-          editing={editing}
-          onChange={props.onChange}
-        />
-      </div>
+      <CountLine
+        title="Rupe"
+        text={holes ? `${holes} ${plural(holes, "rupa", "rupe", "rupa")}` : selected.length === 1 ? "Ovaj deo nema rupa." : "Izabrani delovi nemaju rupa."}
+        count={holes}
+        open={editing ? props.onHoles : undefined}
+        button="Rupe…"
+      />
+      <CountLine
+        title="Okov"
+        text={
+          fittings
+            ? `${fittings} ${plural(fittings, "komad", "komada", "komada")}`
+            : selected.length === 1
+              ? "Na ovom delu nema okova."
+              : "Na izabranim delovima nema okova."
+        }
+        count={fittings}
+        open={editing ? props.onFittings : undefined}
+        button="Okov…"
+      />
       {(props.onMenu || editing) && (
         <div className={`mt-4 flex flex-wrap border-t border-steel-700 pt-3 ${props.tools ? "items-end gap-x-5 gap-y-3" : "items-center gap-2"}`}>
           {props.onMenu && (
@@ -156,6 +116,22 @@ export function SelectionPanel(props: Props) {
             </button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Holes or hardware under the selection: how many, and the button that opens their window (while editing). */
+function CountLine({ title, text, count, open, button }: { title: string; text: string; count: number; open?: () => void; button: string }) {
+  if (!count && !open) return null;
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-steel-700 pt-3">
+      <div className="text-xs font-bold uppercase tracking-wide text-spark-400">{title}</div>
+      <div className="text-xs text-steel-400">{text}</div>
+      {open && (
+        <button className="rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1 text-xs font-semibold hover:border-steel-400" onClick={open}>
+          {count ? button : `+ ${button}`}
+        </button>
       )}
     </div>
   );
