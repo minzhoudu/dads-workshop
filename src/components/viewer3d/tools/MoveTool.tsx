@@ -70,7 +70,7 @@ export function MoveTool({
     if (wrong) return wrong;
     tool.clear();
     setBegun(null);
-    // Copying is for one step, like in SketchUp.
+    // Copying is for one step only.
     if (copy) onCopy(false);
     return null;
   }

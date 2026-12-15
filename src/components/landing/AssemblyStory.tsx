@@ -8,7 +8,7 @@ import { BENCH, BENCH_SIZE, clamp01, ease, project, type Part, type V3 } from ".
 const STEPS = [
   {
     title: "Nacrtaj konstrukciju",
-    text: "Šipke crtaš od tačke do tačke u 3D, kao u SketchUp-u, ili na crtežu u 2D. Krajevi se sami lepe za uglove, sredine i ivice drugih delova, a tačnu meru samo ukucaš.",
+    text: "Šipke crtaš od tačke do tačke u 3D ili na crtežu u 2D. Krajevi se sami lepe za uglove, sredine i ivice drugih delova, a tačnu meru samo ukucaš.",
   },
   {
     title: "Spoji, dodaj ploče i rupe",

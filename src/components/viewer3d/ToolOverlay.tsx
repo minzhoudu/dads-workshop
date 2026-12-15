@@ -17,7 +17,7 @@ const icon = (d: ReactNode) => (
   </svg>
 );
 
-/** The tools of the 3D view, with SketchUp's keys where it has the same tool. `edits` ones change the drawing. */
+/** The tools of the 3D view, with the keys modellers usually give the same tool. `edits` ones change the drawing. */
 const TOOLS: { tool: Tool; label: string; shortcut?: string; title: string; edits?: boolean; icon: ReactNode }[] = [
   { tool: "select", label: "Izbor", shortcut: " ", title: "Biranje delova", icon: icon(<path d="M6 3l12 9-5.5 1L16 20l-2.5 1-3.5-7L6 18z" />) },
   { tool: "box", label: "Okvir", shortcut: "O", title: "Biranje više delova pravougaonikom (isto i Shift + prevlačenje)", icon: icon(<path d="M4 5h16v14H4z" strokeDasharray="3.5 3" />) },

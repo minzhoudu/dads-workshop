@@ -62,7 +62,7 @@ export interface StructureProps {
 }
 
 /**
- * Every piece of the drawing as a tree of assemblies (SketchUp's outliner): a click selects, a double
+ * Every piece of the drawing as a tree of assemblies (an outliner): a click selects, a double
  * click opens the assembly, the eye hides. What stands in an assembly is selected inside it.
  *
  * With the keyboard it is one stop for Tab; the arrows go through the rows and fold them, Enter or

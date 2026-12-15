@@ -45,7 +45,7 @@ export function DrawTool({ ref, status, members, panels, byCode, cuts, bars, pla
     const next = [...members, bar];
     const key = newRun("draw3d");
     onEdit(next, panels, key);
-    // Like SketchUp's line: a bar ending in the air is drawn on from there, one ending on the model is done.
+    // Like a line in a modeller: a bar ending in the air is drawn on from there, one ending on the model is done.
     last.current = { members: next, panels, before: members, bar, dir: r.dir, key, chained: !r.snapped };
     tool.clear();
     setBegun(r.snapped ? null : onFrom(next, r.b));

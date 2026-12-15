@@ -44,7 +44,7 @@ export interface At {
   y: number;
 }
 
-/** Arrow keys and the axis each stands for, as in SketchUp: up the height, left the depth, right the width. */
+/** Arrow keys and the axis each stands for: up the height, left the depth, right the width. */
 const AXIS_KEYS: Record<string, number> = { ArrowUp: 1, ArrowLeft: 2, ArrowRight: 0 };
 
 /** How far the pointer may slip during a click, px. */

@@ -84,6 +84,37 @@ const SIDES: { corners: [number, number, number][]; n: V3 }[] = [
   { corners: [[0, 0, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1]], n: [-1, 0, 0] },
 ];
 
+interface Box {
+  min: V3;
+  max: V3;
+  near: number;
+}
+
+/**
+ * Whether `a` hides part of `b` and not the other way round: boxes that do not overlap are apart along some
+ * axis, and the one on the eye's side of that gap is in front. Ordering by centres alone goes wrong for a
+ * long board over short bars (a bar's centre can be nearer than the board's while the board covers it).
+ */
+function inFront(a: Box, b: Box, eye: V3): boolean {
+  for (let k = 0; k < 3; k++) {
+    if (a.min[k] >= b.max[k] - 1e-6 && eye[k] > 1e-6) return true;
+    if (a.max[k] <= b.min[k] + 1e-6 && eye[k] < -1e-6) return true;
+  }
+  return false;
+}
+
+/** The boxes in painting order: each one after every box it stands in front of; ties go by distance. */
+function backToFront<T extends Box>(boxes: T[], eye: V3): T[] {
+  const left = [...boxes].sort((a, b) => a.near - b.near);
+  const out: T[] = [];
+  while (left.length) {
+    // The farthest box that nothing still unpainted is behind.
+    const i = left.findIndex((a) => !left.some((b) => b !== a && inFront(a, b, eye)));
+    out.push(...left.splice(i < 0 ? 0 : i, 1));
+  }
+  return out;
+}
+
 export interface Face {
   key: string;
   points: string;
@@ -105,8 +136,7 @@ export function faces(v: View, parts: Part[], shift: (p: Part) => V3, fade: (p: 
     const mid: V3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
     return [{ p, min, max, opacity, near: depth(v, mid) }];
   });
-  boxes.sort((a, b) => a.near - b.near);
-  return boxes.flatMap(({ p, min, max, opacity }) =>
+  return backToFront(boxes, eye).flatMap(({ p, min, max, opacity }) =>
     SIDES.filter((s) => s.n[0] * eye[0] + s.n[1] * eye[1] + s.n[2] * eye[2] > 1e-6).map((s, i) => ({
       key: `${p.id}-${i}`,
       points: s.corners

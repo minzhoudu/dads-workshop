@@ -1,7 +1,7 @@
 import { r1 } from "./vec";
 
 /*
- * What can be typed while a 3D tool is at work, as in SketchUp: a measure, a change of it, an angle,
+ * What can be typed while a 3D tool is at work: a measure, a change of it, an angle,
  * two sides of a rectangle, or how many copies to make.
  */
 

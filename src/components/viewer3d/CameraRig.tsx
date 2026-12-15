@@ -215,7 +215,7 @@ export function CameraRig({
       ref={controls}
       makeDefault
       enableDamping={false}
-      // The wheel zooms to what is under the pointer, as in SketchUp.
+      // The wheel zooms to what is under the pointer.
       zoomToCursor
       onEnd={report}
       mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN }}
