@@ -1,14 +1,6 @@
 export type Vec3 = [number, number, number];
 
-export type ProfileKind =
-  | "square_tube"
-  | "rect_tube"
-  | "round_tube"
-  | "angle"
-  | "flat_bar"
-  | "round_bar"
-  | "square_bar"
-  | "u_channel";
+export type ProfileKind = "square_tube" | "rect_tube" | "round_tube" | "angle" | "flat_bar" | "round_bar" | "square_bar" | "u_channel";
 
 export interface ProfileLite {
   id: number;
@@ -94,7 +86,12 @@ export interface Fitting {
   side: 1 | -1;
   /** Shift across that face from the section's centre, mm. */
   off?: number;
+  /** Turned on its face (about the face's normal; an end piece about the bar's axis), degrees: 90, 180 or 270. */
+  turn?: FittingTurn;
 }
+
+/** The quarter turns a fitting can be turned by. */
+export type FittingTurn = 90 | 180 | 270;
 
 /** A hole drilled in a bar, placed in the bar's own frame so it turns and leans with it. */
 export interface Hole {

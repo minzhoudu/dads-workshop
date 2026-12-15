@@ -50,11 +50,14 @@ export interface StructureProps {
   selPlate: number | null;
   open: string | null;
   hidden: ReadonlySet<number>;
+  /** The plates hidden one by one. */
+  hiddenPlates: ReadonlySet<number>;
   onAssembly: (path: string) => void;
   onEnter: (path: string) => void;
   onPiece: (i: number, additive: boolean) => void;
   onPlate: (k: number) => void;
   onShow: (indices: number[], show: boolean) => void;
+  onShowPlates: (plates: number[], show: boolean) => void;
   /** A right click on a row: the same menu as on the thing itself. */
   onMenu: (e: MouseEvent, at: { index: number } | { plate: number }) => void;
   /** The piece whose row is under the pointer, to light it up in the view. */
@@ -90,8 +93,8 @@ export function StructureTree(props: StructureProps) {
       return next;
     });
 
-  const eyeButton = (indices: number[], name: string) => {
-    const off = indices.length > 0 && indices.every((i) => hidden.has(i));
+  const eyeButton = (indices: number[], name: string, plates = false) => {
+    const off = indices.length > 0 && indices.every((i) => (plates ? props.hiddenPlates : hidden).has(i));
     return (
       <button
         tabIndex={-1}
@@ -100,7 +103,8 @@ export function StructureTree(props: StructureProps) {
         aria-label={`${off ? "Prikaži" : "Sakrij"} ${name}`}
         onClick={(e) => {
           e.stopPropagation();
-          props.onShow(indices, off);
+          if (plates) props.onShowPlates(indices, off);
+          else props.onShow(indices, off);
         }}
       >
         {eye(!off)}
@@ -234,6 +238,7 @@ export function StructureTree(props: StructureProps) {
             >
               <span className="w-4 shrink-0 text-center text-steel-500">▱</span>
               <span className="min-w-0 flex-1 truncate text-steel-200">{panels[k].label || "Ploča"}</span>
+              {eyeButton([k], panels[k].label || "ploču", true)}
             </div>
           </li>
         ))}

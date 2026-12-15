@@ -306,6 +306,16 @@ export function fittingSolids(m: MemberDraft, fit: Fitting, profile: ProfileLite
     origin = add3(m.a, [f.dir, fittingAt(fit, f.length, kind)], [across, fit.off ?? 0], [n, reach]);
     frame = [f.dir, across, n];
   }
+  if (fit.turn) {
+    // Turned on its face: the two directions in it turn about the third (the face's normal, or the bar's axis at an end).
+    const [p, q] = END_KINDS.includes(kind) ? [1, 2] : [0, 1];
+    const c = Math.round(Math.cos((fit.turn * Math.PI) / 180));
+    const s = Math.round(Math.sin((fit.turn * Math.PI) / 180));
+    const u = frame[p];
+    const v = frame[q];
+    frame[p] = add3([0, 0, 0], [u, c], [v, s]);
+    frame[q] = add3([0, 0, 0], [u, -s], [v, c]);
+  }
   return parts.map((p): FittingSolid => {
     const centre = add3(origin, [frame[0], p.at[0]], [frame[1], p.at[1]], [frame[2], p.at[2]]);
     const dirs = frame.map((v, k) => scale(v, p.size[k])) as [Vec3, Vec3, Vec3];
@@ -323,7 +333,8 @@ export function fittingSolids(m: MemberDraft, fit: Fitting, profile: ProfileLite
 /** The eight corners of a solid's box (a cylinder's bounding box). */
 export function solidCorners(s: FittingSolid): Vec3[] {
   const out: Vec3[] = [];
-  for (const i of [-0.5, 0.5]) for (const j of [-0.5, 0.5]) for (const k of [-0.5, 0.5]) out.push(add3(s.centre, [s.axes[0], i], [s.axes[1], j], [s.axes[2], k]));
+  for (const i of [-0.5, 0.5])
+    for (const j of [-0.5, 0.5]) for (const k of [-0.5, 0.5]) out.push(add3(s.centre, [s.axes[0], i], [s.axes[1], j], [s.axes[2], k]));
   return out;
 }
 

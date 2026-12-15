@@ -206,6 +206,18 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
     const after = bounding.filter((b) => b.c[axis] > mid[axis]).map((b) => b.lo[axis]);
     return [before.length ? Math.max(...before) : lo[axis], after.length ? Math.min(...after) : hi[axis]];
   };
+  /**
+   * Over the bars: out to the outer face of a bar at the edge of the frame, but only to the middle of a
+   * bar inside it (a middle rail), so a plate over one half of a frame covers that half and a plate
+   * over the other half meets it there. A bar under the middle itself bounds nothing (a plate laid over
+   * the whole frame, changed again, stays whole).
+   */
+  const outer = (axis: 0 | 1): [number, number] => {
+    const bounding = boundingOf(axis).filter((b) => !(b.lo[axis] < mid[axis] && mid[axis] < b.hi[axis]));
+    const before = bounding.filter((b) => b.c[axis] < mid[axis]).reduce<(typeof boxes)[number] | null>((x, b) => (!x || b.hi[axis] > x.hi[axis] ? b : x), null);
+    const after = bounding.filter((b) => b.c[axis] > mid[axis]).reduce<(typeof boxes)[number] | null>((x, b) => (!x || b.lo[axis] < x.lo[axis] ? b : x), null);
+    return [!before || before.lo[axis] <= lo[axis] + 1 ? lo[axis] : before.c[axis], !after || after.hi[axis] >= hi[axis] - 1 ? hi[axis] : after.c[axis]];
+  };
   const middle = centres.reduce((s, c) => s + c, 0) / centres.length;
   // A bar running across the middle of the field splits it into two openings.
   const splitter = ([0, 1] as const).some((axis) => boundingOf(axis).some((b) => b.lo[axis] < mid[axis] && mid[axis] < b.hi[axis]));
@@ -217,8 +229,8 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
       if (!over && splitter) {
         return { error: "Preko sredine polja ide šipka, pa tu ima više otvora. Ispuni svaki otvor posebno: alatom Ploča klikni unutar svakog otvora." };
       }
-      const [a0, a1] = over ? [lo[0], hi[0]] : inner(0);
-      const [b0, b1] = over ? [lo[1], hi[1]] : inner(1);
+      const [a0, a1] = over ? outer(0) : inner(0);
+      const [b0, b1] = over ? outer(1) : inner(1);
       const x0 = a0 + inset;
       const x1 = a1 - inset;
       const y0 = b0 + inset;

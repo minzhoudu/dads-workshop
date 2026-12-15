@@ -10,7 +10,20 @@ import { parts, projects, settings } from "@/db/schema";
 import { MAX_ASSEMBLY_PATH } from "@/lib/assembly";
 import { CUSTOM, getGenerator } from "@/lib/generators";
 import { logEvent } from "@/lib/events";
-import { MAX_FITTINGS, MAX_HOLES, MAX_ID, MAX_ITEMS, MAX_ITEM_NAME, MAX_LABEL, MAX_NAME, MAX_NOTES, MAX_PANELS, MAX_PIECES, MAX_PLATE_HOLES, MAX_UNIT } from "@/lib/limits";
+import {
+  MAX_FITTINGS,
+  MAX_HOLES,
+  MAX_ID,
+  MAX_ITEMS,
+  MAX_ITEM_NAME,
+  MAX_LABEL,
+  MAX_NAME,
+  MAX_NOTES,
+  MAX_PANELS,
+  MAX_PIECES,
+  MAX_PLATE_HOLES,
+  MAX_UNIT,
+} from "@/lib/limits";
 import { materialize } from "@/lib/materialize";
 import { MAX_SHEET_PARTS, sheetPartCount } from "@/lib/panels";
 import { saveProblem } from "@/lib/saveProblem";
@@ -43,6 +56,7 @@ const fittingSchema = z.object({
   axis: z.enum(["x", "y"]),
   side: z.union([z.literal(1), z.literal(-1)]),
   off: z.number().min(-500).max(500).optional(),
+  turn: z.union([z.literal(90), z.literal(180), z.literal(270)]).optional(),
 });
 
 const memberSchema = z.object({
@@ -77,7 +91,14 @@ const panelSchema = z.object({
     .object({
       shape: z.enum(["poly", "circle"]),
       points: z
-        .array(z.object({ x: z.number().min(-1).max(30000), y: z.number().min(-1).max(30000), r: z.number().min(0).max(5000).optional(), c: z.number().min(0).max(5000).optional() }))
+        .array(
+          z.object({
+            x: z.number().min(-1).max(30000),
+            y: z.number().min(-1).max(30000),
+            r: z.number().min(0).max(5000).optional(),
+            c: z.number().min(0).max(5000).optional(),
+          }),
+        )
         .min(3)
         .max(200)
         .optional(),
@@ -286,10 +307,7 @@ export async function saveBusinessInfo(input: z.infer<typeof businessSchema>): P
   const userId = await requireUserId();
   const parsed = businessSchema.safeParse(input);
   if (!parsed.success) return { error: "Tekst je predugačak." };
-  await db
-    .update(settings)
-    .set({ businessName: parsed.data.name.trim(), businessDetails: parsed.data.details.trim() })
-    .where(eq(settings.userId, userId));
+  await db.update(settings).set({ businessName: parsed.data.name.trim(), businessDetails: parsed.data.details.trim() }).where(eq(settings.userId, userId));
   return { ok: true };
 }
 
