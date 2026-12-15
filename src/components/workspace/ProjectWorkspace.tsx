@@ -22,7 +22,7 @@ import { assemblyRows, withoutPieces } from "@/lib/assembly";
 import { WHOLE, scopeOf, type DrawingScope } from "@/lib/sketch/drawingScope";
 import { syncLinked } from "@/lib/linked";
 import { followPanels, panelItems } from "@/lib/panels";
-import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite, SteelPricing } from "@/lib/types";
+import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite, SteelPricing, LaborMode } from "@/lib/types";
 import { DRAG_KEY, useHistory } from "@/lib/useHistory";
 import { MAX_FITTINGS, MAX_HOLES, MAX_NAME, MAX_NOTES, MAX_PANELS, MAX_PIECES, MAX_PLATE_HOLES } from "@/lib/limits";
 import { CutList } from "./CutList";
@@ -65,6 +65,8 @@ export interface WorkspaceProject {
   markupPct: number | null;
   extraFee: number;
   steelPricing: SteelPricing;
+  laborMode: LaborMode;
+  laborFixed: number | null;
   notes: string;
   /** The mark of the save this was loaded with (see lib/projectSaver). */
   saveId: string | null;
@@ -97,8 +99,30 @@ function overLimit({ members, panels }: Drawing): string | null {
 function withUnsaved(project: WorkspaceProject, p: SavePayload | null): WorkspaceProject {
   if (!p) return project;
   const { name, customerName, status, notes, generator, params, members, panels, laborHours, laborRate, overheadPct, markupPct, extraFee, steelPricing } = p;
+  // Saves kept from before the fixed work price have neither field.
+  const laborMode = p.laborMode ?? project.laborMode;
+  const laborFixed = p.laborFixed === undefined ? project.laborFixed : p.laborFixed;
   const items = p.manualItems.map((i) => ({ ...i, generated: false }));
-  return { ...project, name, customerName, status, notes, generator, params, members, panels, items, laborHours, laborRate, overheadPct, markupPct, extraFee, steelPricing };
+  return {
+    ...project,
+    name,
+    customerName,
+    status,
+    notes,
+    generator,
+    params,
+    members,
+    panels,
+    items,
+    laborHours,
+    laborRate,
+    overheadPct,
+    markupPct,
+    extraFee,
+    steelPricing,
+    laborMode,
+    laborFixed,
+  };
 }
 
 /** State before "Uredi", restored by "Otkaži". */
@@ -157,6 +181,8 @@ export function ProjectWorkspace({
   const [markupPct, setMarkupPct] = useState<number | null>(project.markupPct);
   const [extraFee, setExtraFee] = useState(project.extraFee);
   const [steelPricing, setSteelPricing] = useState<SteelPricing>(project.steelPricing);
+  const [laborMode, setLaborMode] = useState<LaborMode>(project.laborMode);
+  const [laborFixed, setLaborFixed] = useState<number | null>(project.laborFixed);
   const [highlight, setHighlight] = useState<number | null>(null);
   /** Which printed sheet the print dialog is preparing, or null when it is closed. */
   const [printing, setPrinting] = useState<PrintKind | null>(null);
@@ -172,11 +198,13 @@ export function ProjectWorkspace({
   const autosave = !isTemplate;
   const autoState = useSyncExternalStore(saver.subscribe, saver.snapshot, () => IDLE);
 
-  const touch = <T,>(setter: (v: T) => void) => (v: T) => {
-    setter(v);
-    setDirty(true);
-    setSaved(false);
-  };
+  const touch =
+    <T,>(setter: (v: T) => void) =>
+    (v: T) => {
+      setter(v);
+      setDirty(true);
+      setSaved(false);
+    };
 
   const generated = useMemo(() => {
     if (generator === CUSTOM) return { members: customMembers, items: [] as ItemDraft[], laborHours: null, notes: [], error: null };
@@ -214,7 +242,9 @@ export function ProjectWorkspace({
     stock,
     items: allItems,
     steelPricing,
+    laborMode,
     laborHours,
+    laborFixed,
     extraFee,
     ...effective,
   };
@@ -250,8 +280,29 @@ export function ProjectWorkspace({
       markupPct,
       extraFee,
       steelPricing,
+      laborMode,
+      laborFixed,
     }),
-    [project.id, savedName, customerName, status, notes, generator, params, customMembers, customPanels, manualItems, laborHours, laborRate, overheadPct, markupPct, extraFee, steelPricing],
+    [
+      project.id,
+      savedName,
+      customerName,
+      status,
+      notes,
+      generator,
+      params,
+      customMembers,
+      customPanels,
+      manualItems,
+      laborHours,
+      laborRate,
+      overheadPct,
+      markupPct,
+      extraFee,
+      steelPricing,
+      laborMode,
+      laborFixed,
+    ],
   );
 
   // Selecting a row changes the selection panel above the drawing, which would push the tables down
@@ -328,7 +379,9 @@ export function ProjectWorkspace({
       return null;
     }
     setError(null);
-    const text = dropped ? `${plural(dropped, "Uklonjena je", "Uklonjene su", "Uklonjeno je")} ${dropped} ${plural(dropped, "rupa koja je ostala", "rupe koje su ostale", "rupa koje su ostale")} van šipke. Ako ti ${dropped === 1 ? "treba" : "trebaju"}, klikni „Poništi“.` : null;
+    const text = dropped
+      ? `${plural(dropped, "Uklonjena je", "Uklonjene su", "Uklonjeno je")} ${dropped} ${plural(dropped, "rupa koja je ostala", "rupe koje su ostale", "rupa koje su ostale")} van šipke. Ako ti ${dropped === 1 ? "treba" : "trebaju"}, klikni „Poništi“.`
+      : null;
     // Said once the dragging is over: the message takes space, and would push the drawing from under the pointer.
     dragNotice.current = mergeKey?.startsWith(DRAG_KEY) ? { text } : null;
     if (!dragNotice.current) setNotice(text);
@@ -501,18 +554,12 @@ export function ProjectWorkspace({
   };
 
   return (
-    <div
-      className="space-y-5"
-      onPointerDownCapture={(e) => pinDetailsIfInside(e.target)}
-      onKeyDownCapture={(e) => pinDetailsIfInside(e.target)}
-    >
+    <div className="space-y-5" onPointerDownCapture={(e) => pinDetailsIfInside(e.target)} onKeyDownCapture={(e) => pinDetailsIfInside(e.target)}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1 basis-full sm:basis-auto">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-steel-400">
             <span className="rounded-full bg-steel-800 px-2 py-0.5">{project.category}</span>
-            <span className="rounded-full bg-steel-800 px-2 py-0.5">
-              {generator === CUSTOM ? "Ručni projekat" : gen?.name}
-            </span>
+            <span className="rounded-full bg-steel-800 px-2 py-0.5">{generator === CUSTOM ? "Ručni projekat" : gen?.name}</span>
             {isTemplate && <span className="rounded-full bg-spark-500/15 px-2 py-0.5 text-spark-300">Gotov projekat</span>}
           </div>
           {isTemplate ? (
@@ -529,7 +576,12 @@ export function ProjectWorkspace({
           <p className="mt-1 max-w-3xl text-sm text-steel-400">{project.description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button className="btn btn-ghost" disabled={!positions.length && !panels.length} onClick={() => setPrinting("shop")} title="Radionički list ili ponuda za kupca, za štampu ili kao PDF">
+          <button
+            className="btn btn-ghost"
+            disabled={!positions.length && !panels.length}
+            onClick={() => setPrinting("shop")}
+            title="Radionički list ili ponuda za kupca, za štampu ili kao PDF"
+          >
             🖨 Štampa / PDF
           </button>
           {isTemplate ? (
@@ -588,8 +640,7 @@ export function ProjectWorkspace({
 
       {isTemplate && (
         <div className="rounded-lg border border-spark-500/30 bg-spark-500/5 px-4 py-2.5 text-sm text-spark-200">
-          Ovo je gotov projekat. Menjajte mere slobodno – sve se odmah preračunava. Kada ste zadovoljni, kliknite{" "}
-          <b>Sačuvaj kao moj projekat</b>.
+          Ovo je gotov projekat. Menjajte mere slobodno – sve se odmah preračunava. Kada ste zadovoljni, kliknite <b>Sačuvaj kao moj projekat</b>.
         </div>
       )}
       {autosave && autoState.kind === "error" && (
@@ -609,7 +660,10 @@ export function ProjectWorkspace({
         </div>
       )}
       {notice && (
-        <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-amber-700/60 bg-amber-950/30 px-4 py-2.5 text-sm text-amber-200">
+        <div
+          role="status"
+          className="flex items-start justify-between gap-3 rounded-lg border border-amber-700/60 bg-amber-950/30 px-4 py-2.5 text-sm text-amber-200"
+        >
           {notice}
           <button className="text-amber-200/70 hover:text-amber-100" onClick={() => setNotice(null)} aria-label="Zatvori poruku">
             ✕
@@ -626,7 +680,14 @@ export function ProjectWorkspace({
                 <label className="label" htmlFor="project-customer">
                   Kupac
                 </label>
-                <input id="project-customer" maxLength={MAX_NAME} className="input" value={customerName} placeholder="Ime kupca / adresa" onChange={(e) => touch(setCustomerName)(e.target.value)} />
+                <input
+                  id="project-customer"
+                  maxLength={MAX_NAME}
+                  className="input"
+                  value={customerName}
+                  placeholder="Ime kupca / adresa"
+                  onChange={(e) => touch(setCustomerName)(e.target.value)}
+                />
               </div>
               <div>
                 <label className="label" htmlFor="project-status">
@@ -666,6 +727,10 @@ export function ProjectWorkspace({
             laborHours={laborHours}
             laborEstimate={generated.laborHours}
             onLaborHours={touch(setLaborHours)}
+            laborMode={laborMode}
+            onLaborMode={touch(setLaborMode)}
+            laborFixed={laborFixed}
+            onLaborFixed={touch(setLaborFixed)}
             laborRate={laborRate}
             overheadPct={overheadPct}
             markupPct={markupPct}
@@ -883,7 +948,11 @@ function AutosaveStatus({ state, nameMissing }: { state: SaveState; nameMissing:
     const time = state.at.toLocaleTimeString("sr-Latn-RS", { hour: "2-digit", minute: "2-digit" });
     return <span className="text-xs text-emerald-400">Sačuvano ✓ {time}</span>;
   }
-  return <span className="text-xs text-steel-400" title="Svaka izmena se čuva sama, sekund posle poslednje promene.">Automatsko čuvanje</span>;
+  return (
+    <span className="text-xs text-steel-400" title="Svaka izmena se čuva sama, sekund posle poslednje promene.">
+      Automatsko čuvanje
+    </span>
+  );
 }
 
 /** Why the project is not saved, in plain sight, with what can be done about it. */

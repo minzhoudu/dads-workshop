@@ -37,6 +37,8 @@ export interface SettingsLite {
 
 /** Steel reckoned as the whole bars to buy ("bars"), or only what is used up ("net"). */
 export type SteelPricing = "bars" | "net";
+/** Work charged by the hour, or as one fixed amount. */
+export type LaborMode = "hours" | "fixed";
 
 /** One straight cut piece; a/b are its cut ends on the centerline, in mm. */
 export interface MemberDraft {

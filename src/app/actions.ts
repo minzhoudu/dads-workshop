@@ -140,6 +140,9 @@ const saveSchema = z.object({
   markupPct: amount.nullable(),
   extraFee: amount,
   steelPricing: z.enum(["bars", "net"]),
+  // Defaults let a save left here unsent from before these fields still go through.
+  laborMode: z.enum(["hours", "fixed"]).default("hours"),
+  laborFixed: amount.nullable().default(null),
 });
 
 export type SavePayload = z.infer<typeof saveSchema>;
@@ -216,6 +219,8 @@ export async function saveProject(input: SavePayload, opts?: SaveOptions): Promi
     markupPct: data.markupPct,
     extraFee: data.extraFee,
     steelPricing: data.steelPricing,
+    laborMode: data.laborMode,
+    laborFixed: data.laborFixed,
     updatedAt: new Date(),
   };
 
