@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { signIn, signUp, type AuthState } from "@/app/auth-actions";
 
@@ -16,8 +16,8 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next?: str
       <div className="card space-y-3" role="status">
         <h2 className="text-lg font-semibold">Zahtev je poslat</h2>
         <p className="text-sm text-steel-300">
-          Administrator treba da odobri nalog. Posle toga se prijavljujete emailom i lozinkom koje ste upravo uneli. Ako već imate nalog sa ovim
-          emailom, samo se prijavite.
+          Administrator treba da odobri nalog. Posle toga se prijavljujete emailom i lozinkom koje ste upravo uneli. Ako već imate nalog sa ovim emailom, samo
+          se prijavite.
         </p>
         <Link href="/prijava" className="btn btn-ghost w-full">
           Na prijavu
@@ -38,18 +38,11 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next?: str
         <input name="email" type="email" className="input w-full" autoComplete="email" required defaultValue={state.email} />
       </Field>
       <Field label="Lozinka">
-        <input
-          name="password"
-          type="password"
-          className="input w-full"
-          autoComplete={signup ? "new-password" : "current-password"}
-          required
-          minLength={signup ? MIN_PASSWORD_LENGTH : undefined}
-        />
+        <PasswordInput name="password" autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? MIN_PASSWORD_LENGTH : undefined} />
       </Field>
       {signup && (
         <Field label="Ponovite lozinku">
-          <input name="confirm" type="password" className="input w-full" autoComplete="new-password" required />
+          <PasswordInput name="confirm" autoComplete="new-password" />
         </Field>
       )}
 
@@ -72,6 +65,39 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next?: str
         </Link>
       </p>
     </form>
+  );
+}
+
+function PasswordInput({ name, autoComplete, minLength }: { name: string; autoComplete: string; minLength?: number }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="relative block">
+      <input name={name} type={shown ? "text" : "password"} className="input w-full pr-10" autoComplete={autoComplete} required minLength={minLength} />
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        aria-label={shown ? "Sakrij lozinku" : "Prikaži lozinku"}
+        aria-pressed={shown}
+        title={shown ? "Sakrij lozinku" : "Prikaži lozinku"}
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-steel-400 hover:text-steel-100"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+          {shown && <path d="M3 3l18 18" />}
+        </svg>
+      </button>
+    </span>
   );
 }
 
