@@ -221,7 +221,7 @@ export function PlateEditor({
     }
     const out: PanelDraft = { ...base, ...frame };
     // A plate placed here keeps its shape (it is moved, not stretched with bars); only a plate made
-    // in a frame ("Ispuni polje") and left a plain rectangle goes on stretching with its frame.
+    // in a frame (a click in an opening with the plate tool) and left a plain rectangle goes on stretching with its frame.
     if (plain && !places && !initial.cut) delete out.cut;
     else out.cut = cut;
     onSubmit(out);

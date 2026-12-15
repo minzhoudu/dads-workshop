@@ -3,7 +3,8 @@ import { measure } from "@/lib/format";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
 import { cornerAt, rectTo, type Corner, type RectResult } from "@/lib/viewer3d/aims";
 import type { Drawing } from "@/lib/viewer3d/change";
-import { AXES, axisOf, snapScene } from "@/lib/viewer3d/infer";
+import { AXES, axisOf, hit, snapScene } from "@/lib/viewer3d/infer";
+import { fillPlace, openingAt, type Opening } from "@/lib/openings";
 import { frameBars, rectPlate, withFrame, withPlate } from "@/lib/viewer3d/rects";
 import { parseSides } from "@/lib/viewer3d/typed";
 import { add, mul } from "@/lib/viewer3d/vec";
@@ -80,13 +81,40 @@ export function RectTool({
 
   const finger = onTouch();
   const planes = finger ? "" : " · strelice biraju ravan (← spreda, → sa strane, ↑ leži)";
-  const tool = useTool<{ from: Corner | null } | { rect: RectResult | null; out: Vec3 }>({
+  /**
+   * A plate's first click inside a frame opening fills the opening (the plate it would be, or null),
+   * unless it is on a point of the frame around it, where a plate drawn corner to corner starts.
+   */
+  function fillAt(eye: Parameters<typeof cornerAt>[0], x: number, y: number, from: Corner | null): { opening: Opening; plate: PanelDraft } | null {
+    if (frame) return null;
+    const ray = eye.ray(x, y);
+    const front = hit(ray, snaps.bars) ?? hit(ray, snaps.plates);
+    const opening = openingAt(members, byCode, ray, front ? front.t : Infinity);
+    if (!opening || (from?.bar !== undefined && opening.bars.includes(from.bar))) return null;
+    const plate = opening.plan.build(fillPlace(opening.plan.n), material, 0);
+    return "error" in plate ? null : { opening, plate };
+  }
+
+  function fill(plate: PanelDraft) {
+    const after = { members, panels: withPlate(members, panels, byCode, plate, open) };
+    onEdit(after.members, after.panels, newRun("fill3d"));
+    onSelect({ members: [], plate: panels.length });
+    last.current = null;
+    tool.clear();
+  }
+
+  const tool = useTool<{ from: Corner | null; fill: { opening: Opening; plate: PanelDraft } | null } | { rect: RectResult | null; out: Vec3 }>({
     ref,
     status,
     step: op,
-    watch: `${facing}:${kind}:${members.length}:${guides.length}`,
+    watch: `${facing}:${kind}:${material}:${members.length}:${guides.length}`,
     look: (eye, at) =>
-      op ? { rect: rectTo(eye, snaps, at.x, at.y, op.from, facing, frame), out: mul(eye.look, -1) } : { from: cornerAt(eye, snaps, at.x, at.y, frame) },
+      op
+        ? { rect: rectTo(eye, snaps, at.x, at.y, op.from, facing, frame), out: mul(eye.look, -1) }
+        : (() => {
+            const from = cornerAt(eye, snaps, at.x, at.y, frame);
+            return { from, fill: fillAt(eye, at.x, at.y, from) };
+          })(),
     click: (eye, at) => {
       if (op) {
         const rect = rectTo(eye, snaps, at.x, at.y, op.from, facing, frame);
@@ -94,6 +122,8 @@ export function RectTool({
         return;
       }
       const from = cornerAt(eye, snaps, at.x, at.y, frame);
+      const filled = fillAt(eye, at.x, at.y, from);
+      if (filled) return fill(filled.plate);
       if (!from) return;
       tool.clear();
       setBegun({ before: { members, panels }, from });
@@ -115,12 +145,15 @@ export function RectTool({
         ? finger
           ? "Dodirni suprotni ugao, ili posle toga upiši obe mere u polje dole (1000x2000)"
           : `Klikni suprotni ugao, ili ukucaj obe mere (1000x2000) pa Enter${planes} · Esc prekida`
-        : `${finger ? "Dodirni" : "Klikni"} prvi ugao ${frame ? "rama: na stubu, njegovom kraju ili na podu" : "ploče: na uglu dela, ivici ili na podu"}${planes}`,
+        : frame
+          ? `${finger ? "Dodirni" : "Klikni"} prvi ugao rama: na stubu, njegovom kraju ili na podu${planes}`
+          : `${finger ? "Dodirni" : "Klikni"} unutar rama da ga ispuniš, ili prvi ugao ploče: na uglu dela, ivici ili na podu${planes}`,
     measure: frame ? "Ram" : "Ploča",
     live: (u) => (u && "rect" in u && u.rect ? { value: sizeText(u.rect), color: null } : null),
   });
   const { under } = tool;
   const from = !op && under && "from" in under ? under.from : null;
+  const filling = !op && under && "fill" in under ? under.fill : null;
   const seen = op && under && "rect" in under ? under : null;
   const rect = seen?.rect ?? null;
   const out = seen?.out;
@@ -137,7 +170,9 @@ export function RectTool({
     <>
       {ghost && <GhostBars bars={ghost} byCode={byCode} />}
       {plate && <GhostPlate plate={plate} />}
-      {from && <Mark p={from.p} label={from.label} color={SNAPPED} />}
+      {filling && <GhostPlate plate={filling.plate} />}
+      {filling && <Mark p={filling.opening.at} label="ispuni otvor" color={SNAPPED} />}
+      {from && !filling && <Mark p={from.p} label={from.label} color={SNAPPED} />}
       {op && <Dot p={rect?.o ?? op.from.p} color={FREE} />}
       {rect && (
         <Mark

@@ -12,22 +12,21 @@ import { HoleTool } from "./tools/HoleTool";
 import { MeasureTool } from "./tools/MeasureTool";
 import { MoveTool } from "./tools/MoveTool";
 import { PullTool } from "./tools/PullTool";
-import { RectTool, type RectKind } from "./tools/RectTool";
+import { RectTool } from "./tools/RectTool";
 import { TurnTool } from "./tools/TurnTool";
 import type { ToolProps } from "./tools/useTool";
 
 export type { ModelToolsHandle } from "./tools/useTool";
-export type { AlignStart, RectKind };
+export type { AlignStart };
 
 /** The tools that aim at points of the model and live inside its canvas. */
-export type ModelTool = "draw" | "rect" | "move" | "turn" | "pull" | "guide" | "hole" | "align" | "measure" | "angle";
+export type ModelTool = "draw" | "rect" | "plate" | "move" | "turn" | "pull" | "guide" | "hole" | "align" | "measure" | "angle";
 
 /** What is set for the tools in the bar over the view. */
 export interface ToolOptions {
   /** What bars and frames are drawn with. */
   profileCode: string;
   turned: boolean;
-  rect: RectKind;
   material: string;
   /** The axis a rectangle faces or a turn goes about; null to follow what is pointed at. */
   facing: number | null;
@@ -67,7 +66,9 @@ export function ModelTools({
     case "draw":
       return <DrawTool {...props} profileCode={o.profileCode} turned={o.turned} />;
     case "rect":
-      return <RectTool {...props} kind={o.rect} profileCode={o.profileCode} flat={o.turned} material={o.material} {...plane} />;
+      return <RectTool {...props} kind="frame" profileCode={o.profileCode} flat={o.turned} material={o.material} {...plane} />;
+    case "plate":
+      return <RectTool {...props} kind="plate" profileCode={o.profileCode} flat={o.turned} material={o.material} {...plane} />;
     case "move":
       return <MoveTool {...props} targetOf={targetOf} {...copying} />;
     case "turn":
