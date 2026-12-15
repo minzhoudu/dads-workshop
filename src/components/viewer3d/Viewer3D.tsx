@@ -61,6 +61,7 @@ import { useExtraPlates } from "@/components/sketch/useExtraPlates";
 import { PanelPanel } from "@/components/sketch/PanelPanel";
 import { CopyTools } from "@/components/sketch/CopyTools";
 import { SelectionPanel, askFor, type PanelFocus } from "@/components/sketch/SelectionPanel";
+import { HolesDialog, type HolesAsk } from "@/components/sketch/HolesDialog";
 import { FaceLight } from "@/components/viewer3d/FaceLight";
 import { FaceStrip } from "@/components/viewer3d/FaceStrip";
 import { AssemblyStrip } from "@/components/viewer3d/AssemblyStrip";
@@ -369,7 +370,8 @@ export default function Viewer3D({
   const camRef = useRef<{ position: Vec3; target: Vec3 } | null>(null);
   /** Holes or hardware asked for from a menu: opened in the panel under the view. */
   const [ask, setAsk] = useState<PanelFocus | null>(null);
-  const askPanel = (what: PanelFocus["what"], one?: { hole?: number; fitting?: number }) => setAsk((a) => askFor(a, what, one));
+  const askFittings = (fitting?: number) => setAsk((a) => askFor(a, fitting));
+  const [holesFor, setHolesFor] = useState<HolesAsk | null>(null);
   const asked = useCallback(() => setAsk((a) => a && { ...a, used: true }), []);
   const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
   const [partsOpen, setPartsOpen] = useState(false);
@@ -618,14 +620,14 @@ export default function Viewer3D({
                   {
                     label: "Rupe na ovoj strani…",
                     title: "Jedna ili više rupa odavde, na meru; po želji i kroz deo ispod",
-                    onClick: () => (take(), askPanel("holes")),
+                    onClick: () => (take(), setHolesFor({ indices: [f.index], side: sideWord(m, f) })),
                   },
                   { label: "Buši klikom", shortcut: "H", title: "Rupa ide baš tamo gde klikneš", onClick: () => void chooseTool("hole") },
                 ]),
             {
               label: f.end ? "Okov na ovaj kraj…" : "Okov na ovu stranu…",
               title: "Šarka, reza, točak, kapa…",
-              onClick: () => (take(), askPanel("fittings")),
+              onClick: () => (take(), askFittings()),
             },
             {
               label: f.end ? "Limeni deo na ovaj kraj…" : "Limeni deo na ovu stranu…",
@@ -706,7 +708,7 @@ export default function Viewer3D({
             {
               label: `Izmeni rupu Ø${number(drilled.d)}…`,
               title: "Prečnik, mesto, strana sa koje se buši",
-              onClick: () => (onSelect([index]), askPanel("holes", { hole })),
+              onClick: () => (onSelect([index]), setHolesFor({ indices: [index], hole })),
             },
             {
               label: "Ukloni rupu",
@@ -733,7 +735,7 @@ export default function Viewer3D({
             {
               label: `Izmeni okov „${fitName.length > 32 ? `${fitName.slice(0, 31)}…` : fitName}“…`,
               title: fitName,
-              onClick: () => (onSelect([index]), askPanel("fittings", { fitting })),
+              onClick: () => (onSelect([index]), askFittings(fitting)),
             },
             {
               label: "Skini ovaj okov",
@@ -816,12 +818,12 @@ export default function Viewer3D({
             {
               label: n > 1 ? `Rupe… (${n})` : "Rupe…",
               title: "Bušenje rupa: prečnik, broj, strana sa koje se buši",
-              onClick: () => (onSelect(sel), askPanel("holes")),
+              onClick: () => (onSelect(sel), setHolesFor({ indices: sel })),
             },
             {
               label: n > 1 ? `Okov… (${n})` : "Okov…",
               title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
-              onClick: () => (onSelect(sel), askPanel("fittings")),
+              onClick: () => (onSelect(sel), askFittings()),
             },
             {
               label: n > 1 ? `Ukloni (${n})` : "Ukloni",
@@ -1893,6 +1895,18 @@ export default function Viewer3D({
           />
         )}
         {edit && actions.dialogs}
+        {edit && holesFor && (
+          <HolesDialog
+            members={members}
+            indices={holesFor.indices}
+            byCode={byCode}
+            editHole={holesFor.hole}
+            side={holesFor.side}
+            beyond={beyond}
+            onChange={edit.apply}
+            onClose={() => setHolesFor(null)}
+          />
+        )}
         {edit?.editing && (selected.length > 0 || (selPlate !== null && !!panels[selPlate]?.cut)) && tool === "select" && <MovePad onMove={moveSelection} />}
         {savePartFor && (
           <SavePartDialog
@@ -1995,7 +2009,7 @@ export default function Viewer3D({
               catalog={catalog}
               editing={edit.editing}
               scope={everything()}
-              beyond={beyond}
+              onHoles={() => setHolesFor({ indices: selected, side: face && !face.face.end ? sideWord(members[face.face.index], face.face) : undefined })}
               side={face && !face.face.end ? sideWord(members[face.face.index], face.face) : undefined}
               end={face?.face.end}
               focus={ask}

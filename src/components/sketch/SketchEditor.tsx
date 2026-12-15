@@ -84,6 +84,7 @@ import { CopyTools } from "./CopyTools";
 import { ResizePopup, type ResizePlan } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
 import { SelectionPanel, askFor, type PanelFocus } from "./SelectionPanel";
+import { HolesDialog } from "./HolesDialog";
 import { PanelPanel } from "./PanelPanel";
 
 /** Grid and length rounding, in mm. */
@@ -278,7 +279,8 @@ export function SketchEditor(props: SketchEditorProps) {
   const [plane, setPlane] = useState<number | null>(null);
   /** Holes or hardware asked for from the menu: opened in the panel under the drawing. */
   const [ask, setAsk] = useState<PanelFocus | null>(null);
-  const askPanel = (what: PanelFocus["what"]) => setAsk((a) => askFor(a, what));
+  const askFittings = () => setAsk((a) => askFor(a));
+  const [holesFor, setHolesFor] = useState<number[] | null>(null);
   const asked = useCallback(() => setAsk((a) => a && { ...a, used: true }), []);
   /** "Moji delovi" open, to put a part at this point. */
   const [partsAt, setPartsAt] = useState<P2 | null>(null);
@@ -812,12 +814,12 @@ export function SketchEditor(props: SketchEditorProps) {
       {
         label: n > 1 ? `Rupe… (${n})` : "Rupe…",
         title: "Bušenje rupa: prečnik, broj, strana sa koje se buši",
-        onClick: () => askPanel("holes"),
+        onClick: () => setHolesFor(sel),
       },
       {
         label: n > 1 ? `Okov… (${n})` : "Okov…",
         title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
-        onClick: () => askPanel("fittings"),
+        onClick: () => askFittings(),
       },
       ...assemblies.menu(sel),
       ...actions.arrangeMenu(sel, view),
@@ -2467,6 +2469,16 @@ export function SketchEditor(props: SketchEditorProps) {
       )}
 
       {actions.dialogs}
+      {holesFor && (
+        <HolesDialog
+          members={members}
+          indices={holesFor}
+          byCode={byCode}
+          beyond={beyond}
+          onChange={(next) => onChange(next)}
+          onClose={() => setHolesFor(null)}
+        />
+      )}
       {assemblies.dialogs}
 
       <AssemblyStrip
@@ -2508,7 +2520,7 @@ export function SketchEditor(props: SketchEditorProps) {
           byCode={byCode}
           catalog={props.catalog}
           editing={editing}
-          beyond={beyond}
+          onHoles={() => setHolesFor(sel)}
           turn={{ view, by: turnPiece }}
           onChange={onChange}
           onDelete={deleteSelected}
