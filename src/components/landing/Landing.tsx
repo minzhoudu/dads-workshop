@@ -6,7 +6,7 @@ import { HeroBench } from "./HeroBench";
 
 const FEATURES: { title: string; text: string; icon: ReactNode }[] = [
   {
-    title: "3D kao u SketchUp-u",
+    title: "Crtanje u 3D",
     text: "Šipka, ram, pomeri, okreni, povuci, rupa, meri. Sve se lepi za uglove i ivice, a mere kucaš dok crtaš.",
     icon: <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12L4 7.5" />,
   },

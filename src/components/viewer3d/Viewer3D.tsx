@@ -3,7 +3,9 @@
 import { Canvas, type ThreeEvent } from "@react-three/fiber";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EdgesGeometry, type BufferGeometry, type Matrix4, Mesh, Vector3 } from "three";
-import { number } from "@/lib/format";
+import { number, parseNumber } from "@/lib/format";
+import { DRAG_KEY } from "@/lib/useHistory";
+import { canSlide, SLIDE_PX, slideAt, slideStart, slideText, slidTo, typedSlide, type SlideAt, type SlideThing } from "@/lib/slide";
 import { PANEL_COLORS, PANEL_MATERIALS, panelCorners, panelMaterial } from "@/lib/panels";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { cutSummary, isSlanted, resolveCuts } from "@/lib/joints";
@@ -271,6 +273,9 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   const [hover, setHover] = useState<number | null>(null);
   /** The hole under the pointer, as "piece:hole". */
   const [hoverHole, setHoverHole] = useState<string | null>(null);
+  /** A hole or fitting being dragged along its bar (see `startSlide`), and what is shown by the pointer meanwhile. */
+  const sliding = useRef<{ index: number; thing: SlideThing; base: MemberDraft[]; key: string; at: SlideAt; moved: boolean; typed: string } | null>(null);
+  const [slideView, setSlideView] = useState<{ x: number; y: number; text: string; typed: string } | null>(null);
   /** The fitting under the pointer, as "piece:fitting". */
   const [hoverFit, setHoverFit] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(recalled?.hidden ?? []));
@@ -768,6 +773,143 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     ];
   }
 
+  /** Whether the hole or fitting "piece:index" can be dragged along its bar. */
+  const slidable = (spot: string, kind: SlideThing["kind"]) => {
+    const [index, k] = spot.split(":").map(Number);
+    return !!members[index] && !isLocked(index) && canSlide(members[index], { kind, k }, (c) => itemByCode.get(c));
+  };
+
+  /** Where along bar `index` the pointer at (x, y) is, mm from end A, and how many mm make SLIDE_PX there; null looking along the bar. */
+  function alongBar(index: number, x: number, y: number): { raw: number; reach: number } | null {
+    const el = box.current;
+    const camera = rig.current?.camera;
+    const m = members[index];
+    if (!el || !camera || !m) return null;
+    const piece = visible.find((p) => p.index === index);
+    const off = piece ? piece.spread.clone().multiplyScalar(explode) : new Vector3();
+    const a = new Vector3(...m.a).add(off);
+    const len = a.distanceTo(new Vector3(...m.b).add(off));
+    if (len < 1e-6) return null;
+    const u = new Vector3(...m.b).add(off).sub(a).divideScalar(len);
+    const r = el.getBoundingClientRect();
+    const nx = ((x - r.left) / r.width) * 2 - 1;
+    const ny = 1 - ((y - r.top) / r.height) * 2;
+    const o = new Vector3(nx, ny, -1).unproject(camera);
+    const d = new Vector3(nx, ny, 1).unproject(camera).sub(o).normalize();
+    // The point of the bar's line nearest to the pointer's ray.
+    const w = a.clone().sub(o);
+    const k = u.dot(d);
+    const den = 1 - k * k;
+    if (den < 1e-4) return null;
+    const raw = (k * d.dot(w) - u.dot(w)) / den;
+    const px = (p: Vector3) => {
+      const v = p.clone().project(camera);
+      return [((v.x + 1) / 2) * r.width, ((1 - v.y) / 2) * r.height];
+    };
+    const p0 = a.clone().addScaledVector(u, raw);
+    const [p1, p2] = [px(p0), px(p0.clone().addScaledVector(u, 1))];
+    const perMm = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    return { raw, reach: SLIDE_PX / Math.max(perMm, 1e-6) };
+  }
+
+  /**
+   * Starts dragging the hole or fitting under the pointer along its bar (the select tool, in edit mode):
+   * it catches on the ends, the middle and the other holes and hardware, and a measure typed meanwhile
+   * puts it that far from the nearer end. Every step is one undo step with the others of the drag.
+   */
+  function startSlide(e: React.PointerEvent, spot: string, kind: SlideThing["kind"]): boolean {
+    const [index, k] = spot.split(":").map(Number);
+    const thing: SlideThing = { kind, k };
+    const m = members[index];
+    if (!edit?.editing || !slidable(spot, kind)) return false;
+    const apply = edit.apply;
+    const base = members;
+    const start = slideStart(m, thing);
+    sliding.current = { index, thing, base, key: `${DRAG_KEY}slide-${Math.round(e.timeStamp)}`, at: { at: start, label: null }, moved: false, typed: "" };
+    rig.current?.turning(false);
+    const from = { x: e.clientX, y: e.clientY };
+    let frame = 0;
+    let last = { x: e.clientX, y: e.clientY };
+    const show = () => {
+      const s = sliding.current;
+      const r = box.current?.getBoundingClientRect();
+      if (!s || !r) return;
+      setSlideView({ x: last.x - r.left, y: last.y - r.top, text: slideText(base[index], s.at), typed: s.typed });
+    };
+    const put = (at: SlideAt) => {
+      const s = sliding.current;
+      if (!s) return;
+      s.at = at;
+      apply(
+        base.map((x, i) => (i === index ? slidTo(x, thing, at.at) : x)),
+        s.key,
+      );
+      show();
+    };
+    const onMove = (ev: PointerEvent) => {
+      const s = sliding.current;
+      if (!s) return;
+      last = { x: ev.clientX, y: ev.clientY };
+      if (!s.moved && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) <= 4) return;
+      s.moved = true;
+      frame ||= requestAnimationFrame(follow);
+    };
+    function follow() {
+      frame = 0;
+      const g = alongBar(index, last.x, last.y);
+      if (g) put(slideAt(base[index], thing, g.raw, g.reach));
+    }
+    const end = () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("keydown", onKey, true);
+      sliding.current = null;
+      setSlideView(null);
+      rig.current?.turning(true);
+    };
+    function onUp() {
+      // Where the pointer was let go counts, even between two frames.
+      if (frame) {
+        cancelAnimationFrame(frame);
+        follow();
+      }
+      end();
+    }
+    function onKey(ev: KeyboardEvent) {
+      const s = sliding.current;
+      if (!s) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.key === "Escape") {
+        // Back where it was; the drag is still one step, now with nothing changed in it.
+        if (s.moved) apply(base, s.key);
+        end();
+      } else if (ev.key === "Enter") {
+        const mm = parseNumber(s.typed);
+        const t = mm === null ? null : typedSlide(base[index], thing, s.at.at, mm);
+        if (t) {
+          s.moved = true;
+          put({ at: t.at, label: null });
+          end();
+        }
+      } else if (ev.key === "Backspace") {
+        s.typed = s.typed.slice(0, -1);
+        show();
+      } else if (/^[0-9.,]$/.test(ev.key)) {
+        s.typed += ev.key;
+        show();
+      }
+    }
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("keydown", onKey, true);
+    show();
+    return true;
+  }
+
   /** The pieces a selection rectangle takes: those it touches, or only those wholly `inside` it. */
   function frameSelect(r: ScreenBox, inside: boolean, additive: boolean) {
     const el = box.current;
@@ -1010,7 +1152,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     return out ? `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa` : null;
   }
 
-  /** Why the end or edge pointed at can't be pulled. In an assembly it takes opening it first, as in SketchUp. */
+  /** Why the end or edge pointed at can't be pulled. In an assembly it takes opening it first. */
   function pullLock(spot: PullSpot): string | null {
     if (spot.kind === "bar") {
       if (isLocked(spot.index)) return `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa`;
@@ -1147,6 +1289,10 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           if (e.button === 0 && e.pointerType !== "touch" && (tool === "box" || (tool === "select" && e.shiftKey)) && (e.target as HTMLElement).tagName === "CANVAS") {
             setMarquee({ x: e.clientX, y: e.clientY, additive: e.shiftKey || e.ctrlKey || e.metaKey });
             rig.current?.turning(false);
+          }
+          // A hole or a fitting pressed on is dragged along its bar instead of turning the model.
+          else if (e.button === 0 && e.pointerType !== "touch" && tool === "select" && !e.shiftKey && (hoverFit || hoverHole) && !sliding.current) {
+            startSlide(e, (hoverFit ?? hoverHole)!, hoverFit ? "fitting" : "hole");
           }
           // Runs before the pieces' handlers, which fill in the piece under the pointer.
           rightDown.current = e.button === 2 ? { x: e.clientX, y: e.clientY, index: null } : null;
@@ -1507,6 +1653,21 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           <CameraRig fitBounds={viewBounds} fit={fit} initial={recalled?.camera ?? null} onCamera={rememberCamera} keyScope={box} rig={rig} />
         </Canvas>
 
+        {slideView && (
+          <div className="pointer-events-none absolute z-20 rounded-md bg-steel-950/90 px-2 py-1 text-xs whitespace-nowrap text-steel-100 shadow-lg ring-1 ring-sky-300/40" style={{ left: slideView.x + 16, top: slideView.y + 16 }}>
+            <div className="font-mono">{slideView.text}</div>
+            <div className="text-[11px] text-steel-400">
+              {slideView.typed ? (
+                <>
+                  <span className="font-mono text-spark-300">{slideView.typed} mm</span> od bližeg kraja · Enter
+                </>
+              ) : (
+                "kucaj meru od bližeg kraja · Esc vraća"
+              )}
+            </div>
+          </div>
+        )}
+
         {marquee && (
           <Marquee
             from={marquee}
@@ -1681,6 +1842,8 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             "Prevuci pravougaonik: bira sve što dodirne · Alt: samo ono što je celo unutra · Shift ili Ctrl dodaje na izbor · desnim tasterom pomeraš, točkićem okrećeš · Esc za kraj"
           ) : tool === "paint" ? (
             "Klikni deo koji dobija izabrani profil · Ctrl: svi takvi u njegovoj grupi · Shift: svi takvi u projektu · Alt uzima profil sa dela · Esc za kraj"
+          ) : tool === "select" && edit?.editing && (hoverFit || hoverHole) && !slideView && slidable((hoverFit ?? hoverHole)!, hoverFit ? "fitting" : "hole") ? (
+            `Prevuci ${hoverFit ? "okov" : "rupu"} duž šipke: lepi se za krajeve, sredinu i druge rupe i okove · desni klik za izmenu`
           ) : face && info && infoProfile ? (
             <>
               <b className="text-emerald-300">{faceTitle(info, face.face)}</b> · {faceSize(info, infoProfile, face.face)} · klik bira drugu stranu ove šipke · desni klik za radnje · Esc: cela šipka

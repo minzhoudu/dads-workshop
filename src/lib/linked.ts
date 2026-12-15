@@ -7,7 +7,7 @@ import { carryMember, carryPanel, SAME_AFTER, type Drawing, type Motion } from "
 import { add, cross, dot, len, mul, roundPoint, sub, turnVector, unitVector } from "@/lib/viewer3d/vec";
 
 /*
- * Linked copies of an assembly (SketchUp's components). The copies are ordinary pieces and plates at
+ * Linked copies of an assembly (components). The copies are ordinary pieces and plates at
  * their own places, so the cut list, the prices and the drawings know nothing of them; only the number
  * in their names says they are the same (see lib/assembly). Nothing says where a copy stands: the
  * motion that brings one onto another is found from the pieces themselves, which come in the same

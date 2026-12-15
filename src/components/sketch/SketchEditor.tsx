@@ -25,6 +25,7 @@ import { boundsOf, depthHalf, depthRange, outline, translate, viewHalf, type End
 import { dragEnd, turnInView } from "@/lib/sketch/turn2d";
 import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks } from "@/lib/sketch/holes2d";
+import { canSlide, SLIDE_PX, slideAt, slideStart, slideText, slidTo, typedSlide, type SlideThing } from "@/lib/slide";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
   nearest,
@@ -121,7 +122,9 @@ type Drag =
   | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none"; panel?: number }
   | { kind: "pinch"; lastDist: number; lastMid: P2 }
   /** Moving a cut plate (one not stretched with a frame) across the view. */
-  | { kind: "plate"; startX: number; startY: number; moved: boolean; k: number; startP: P2; origin: Vec3; key: string };
+  | { kind: "plate"; startX: number; startY: number; moved: boolean; k: number; startP: P2; origin: Vec3; key: string }
+  /** A hole or fitting dragged along its bar; `typed` is a measure typed meanwhile. */
+  | { kind: "slide"; startX: number; startY: number; moved: boolean; i: number; thing: SlideThing; start: MemberDraft[]; key: string; at: number; typed: string };
 
 type Tool = "select" | "draw" | "measure" | "angle" | "stretch";
 
@@ -945,6 +948,16 @@ export function SketchEditor(props: SketchEditorProps) {
       openResize(resizeAttr, e.clientX, e.clientY);
       return;
     }
+    const slideAttr = (e.target as Element).closest("[data-slide]")?.getAttribute("data-slide");
+    if (slideAttr && editing && !drawing && tool === "select") {
+      const [si, kind, sk] = slideAttr.split(":");
+      const i = Number(si);
+      const thing: SlideThing = { kind: kind === "hole" ? "hole" : "fitting", k: Number(sk) };
+      if (members[i] && !locked.has(i) && canSlide(members[i], thing, (c) => itemByCode.get(c))) {
+        drag.current = { kind: "slide", ...base, i, thing, start: members, key: nextKey(), at: slideStart(members[i], thing), typed: "" };
+        return;
+      }
+    }
     const el = (e.target as Element).closest("[data-handle],[data-member]");
     const handle = el?.getAttribute("data-handle");
     const memberAttr = el?.getAttribute("data-member");
@@ -1124,6 +1137,10 @@ export function SketchEditor(props: SketchEditorProps) {
     }
 
     const p = toSvg(e.clientX, e.clientY);
+    if (d.kind === "slide") {
+      slideDrag(d, p, free);
+      return;
+    }
     if (d.kind === "plate") {
       const step = free ? 1 : 5;
       const du = Math.round((p[0] - d.startP[0]) / step) * step;
@@ -1278,7 +1295,62 @@ export function SketchEditor(props: SketchEditorProps) {
       else if (typeof d.tap === "number") props.onSelect(pick([d.tap]));
     } else if (d.kind === "move" && sel.length > 1) {
       props.onSelect(pick([d.tap]));
+    } else if (d.kind === "slide") {
+      props.onSelect(pick([d.i]));
     }
+  }
+
+  /** A hole or fitting follows the pointer along its bar, catching on the ends, the middle and the others (Shift: freely). */
+  function slideDrag(d: Extract<Drag, { kind: "slide" }>, p: P2, free: boolean) {
+    const m = d.start[d.i];
+    const [a2, b2] = [project(view, m.a), project(view, m.b)];
+    const seen = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
+    if (seen < 1) {
+      setLive({ p, text: "Ova šipka se ovde vidi s kraja: pomeri je u drugom pogledu" });
+      return;
+    }
+    const len = distance(m.a, m.b);
+    const raw = (((p[0] - a2[0]) * (b2[0] - a2[0]) + (p[1] - a2[1]) * (b2[1] - a2[1])) / (seen * seen)) * len;
+    const s = slideAt(m, d.thing, raw, free ? 0 : (SLIDE_PX * pxSize * len) / seen);
+    d.at = s.at;
+    onChange(
+      d.start.map((x, j) => (j === d.i ? slidTo(x, d.thing, s.at) : x)),
+      d.key,
+    );
+    const t = s.at / len;
+    setLive({ p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t], text: `${slideText(m, s)}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : " · kucaj meru od bližeg kraja"}` });
+  }
+
+  /** Keys while a hole or fitting is dragged: a measure from the nearer end, Enter puts it there, Escape puts it back. */
+  function slideKey(d: Extract<Drag, { kind: "slide" }>, key: string): boolean {
+    const m = d.start[d.i];
+    const done = () => {
+      drag.current = null;
+      setLive(null);
+      props.onDragEnd();
+    };
+    if (key === "Escape") {
+      if (d.moved) onChange(d.start, d.key);
+      done();
+    } else if (key === "Enter") {
+      const mm = parseNumber(d.typed);
+      const t = mm === null ? null : typedSlide(m, d.thing, d.at, mm);
+      if (!t) return true;
+      onChange(
+        d.start.map((x, j) => (j === d.i ? slidTo(x, d.thing, t.at) : x)),
+        d.key,
+      );
+      done();
+    } else if (key === "Backspace") d.typed = d.typed.slice(0, -1);
+    else if (/^[0-9.,]$/.test(key)) d.typed += key;
+    else return false;
+    if (drag.current === d) {
+      const len = distance(m.a, m.b);
+      const [a2, b2] = [project(view, m.a), project(view, m.b)];
+      const t = d.at / len;
+      setLive({ p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t], text: `${slideText(m, { at: d.at, label: null })}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : ""}` });
+    }
+    return true;
   }
 
   /**
@@ -1351,6 +1423,11 @@ export function SketchEditor(props: SketchEditorProps) {
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     // In a field the keys belong to the text in it: Backspace takes a letter, not the chosen pieces.
     if (isTextField(e.target) || (e.target as HTMLElement).tagName === "SELECT") return;
+    const sliding = drag.current;
+    if (sliding?.kind === "slide" && slideKey(sliding, e.key)) {
+      e.preventDefault();
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === " ") {
       // On a button reached with Tab, Space presses it.
@@ -1862,6 +1939,22 @@ export function SketchEditor(props: SketchEditorProps) {
                     strokeWidth={coarse ? 22 : 14}
                     vectorEffect="non-scaling-stroke"
                   />
+                )}
+                {/* Over the piece, holes and hardware to drag along it. */}
+                {editing && tool === "select" && !s.dim && s.len2d >= 0.5 && (
+                  <g className="cursor-grab" fill="transparent">
+                    {s.holes.circles.map((h) => (
+                      <circle key={`hh${h.k}`} data-slide={`${s.i}:hole:${h.k}`} cx={h.c[0]} cy={h.c[1]} r={Math.max(h.r, 5 * pxSize)} />
+                    ))}
+                    {s.holes.lines.map((h) => (
+                      <line key={`hl${h.k}`} data-slide={`${s.i}:hole:${h.k}`} x1={h.p[0]} y1={h.p[1]} x2={h.q[0]} y2={h.q[1]} stroke="transparent" strokeWidth={10} vectorEffect="non-scaling-stroke" />
+                    ))}
+                    {s.fits
+                      .filter((f) => canSlide(s.m, { kind: "fitting", k: f.fit }, (c) => itemByCode.get(c)))
+                      .map((f, k) => (
+                        <polygon key={`hf${k}`} data-slide={`${s.i}:fitting:${f.fit}`} points={f.points.map((q) => q.join(",")).join(" ")} />
+                      ))}
+                  </g>
                 )}
               </g>
             );
@@ -2586,7 +2679,8 @@ function Help({ editing }: { editing: boolean }) {
       <b className="text-steel-200">Klik</b> na deo ga bira (Ctrl + klik dodaje još delova). <b className="text-steel-200">Prevuci pravougaonik</b> preko praznog prostora da
       izabereš više delova odjednom (bira sve što dodirne; sa Alt samo delove koji su ceo unutra). Crtež pomeraš srednjim točkićem ili sa Space + prevlačenje.{" "}
       <b className="text-steel-200">Povuci deo</b> da ga pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu promeniš dužinu i ugao. Krajevi se
-      sami lepe za krajeve, sredine i stranice drugih delova. <b className="text-steel-200">Izaberi dve šipke</b> koje se sastaju u uglu (ili ceo ram) da im spoj prebaciš u
+      sami lepe za krajeve, sredine i stranice drugih delova. <b className="text-steel-200">Povuci rupu ili okov</b> da ga pomeriš duž šipke: lepi se za krajeve, sredinu
+      i druge rupe, a mera od bližeg kraja može da se ukuca dok vučeš. <b className="text-steel-200">Izaberi dve šipke</b> koje se sastaju u uglu (ili ceo ram) da im spoj prebaciš u
       gerung ili sučeono. Pomoću <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju.{" "}
       <b className="text-steel-200">Strelice</b> pomeraju izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo, <span className="text-pink-300">roze kote</span>{" "}
       pokazuju čist razmak do susednih delova, a <span className="text-green-300">zelene</span> znače da su razmaci jednaki. Klik na kotu menja meru. Desni klik nudi sve što se sa
