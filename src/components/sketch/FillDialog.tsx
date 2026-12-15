@@ -36,7 +36,7 @@ function rememberFill(material: string, lying: boolean, place: PanelPlace) {
 }
 
 /**
- * "Ispuni polje": a plate over the selected bars (a floor, a shelf) or into the opening between them
+ * A plate filling a frame: over the bars (a floor, a shelf) or into the opening between them
  * (a sheet in a gate), in a chosen material. Shows the plate's size and the sheets it takes. With
  * `editing` it changes an existing plate, starting from its own settings.
  */

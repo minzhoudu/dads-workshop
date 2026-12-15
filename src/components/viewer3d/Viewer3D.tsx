@@ -108,7 +108,7 @@ const PALETTE = ["#5fb3f9", "#ffb86b", "#7ddc7d", "#f78fb3", "#c9a0ff", "#ffe066
 type ColorMode = "steel" | "profile" | "group";
 
 /** The tools that live inside the canvas and aim at points of the model (see ModelTools). */
-const MODEL_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["draw", "rect", "move", "turn", "pull", "guide", "hole", "align", "measure", "angle"] satisfies ModelTool[]);
+const MODEL_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["draw", "rect", "plate", "move", "turn", "pull", "guide", "hole", "align", "measure", "angle"] satisfies ModelTool[]);
 
 const EMPTY: ReadonlySet<number> = new Set();
 
@@ -353,7 +353,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   const [options, setAllOptions] = useState<ToolOptions>(() => ({
     profileCode: members[members.length - 1]?.profileCode ?? profiles.find((p) => p.code === "KV-40x40x1.8")?.code ?? profiles[0]?.code ?? "",
     turned: false,
-    rect: "frame",
     material: PANEL_MATERIALS[0].code,
     facing: null,
     copy: false,
@@ -423,7 +422,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   /** While choosing, the pointer goes through the faded pieces outside the open assembly, to what is behind them. */
   const seeThrough = (index: number) => !modelling && isLocked(index);
   /** Drawing a bar or moving pieces, what the pointer passes over does not light up. */
-  const aiming = () => tool === "draw" || tool === "rect" || tool === "guide" || tool === "measure" || tool === "angle" || !!tools.current?.busy();
+  const aiming = () => tool === "draw" || tool === "rect" || tool === "plate" || tool === "guide" || tool === "measure" || tool === "angle" || !!tools.current?.busy();
 
   /** What a click with the eraser would take: shown before it is gone, an assembly in full. */
   const doomed = (() => {
@@ -1111,7 +1110,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     setTool(t);
     setHover(null);
     setOptions({ copy: false, facing: null });
-    if (t === "draw" || t === "rect" || t === "guide" || t === "erase") {
+    if (t === "draw" || t === "rect" || t === "plate" || t === "guide" || t === "erase") {
       onSelect([]);
       setSelPlate(null);
     }

@@ -215,7 +215,7 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
     build(place, material, inset) {
       const over = place.startsWith("over");
       if (!over && splitter) {
-        return { error: "Preko sredine polja ide šipka, pa tu ima više otvora. Ispuni svaki otvor posebno: desni klik u otvor → „Ispuni polje ovde…“." };
+        return { error: "Preko sredine polja ide šipka, pa tu ima više otvora. Ispuni svaki otvor posebno: alatom Ploča klikni unutar svakog otvora." };
       }
       const [a0, a1] = over ? [lo[0], hi[0]] : inner(0);
       const [b0, b1] = over ? [lo[1], hi[1]] : inner(1);

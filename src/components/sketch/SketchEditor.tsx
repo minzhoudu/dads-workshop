@@ -58,7 +58,10 @@ import {
   type ViewDef,
   type ViewKey,
 } from "@/lib/sketch/views";
-import { panelCorners, PANEL_COLORS, panelDepth, panelMaterial, panelPath, planFill } from "@/lib/panels";
+import { panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelDepth, panelMaterial, panelPath } from "@/lib/panels";
+import { fillPlace, openingAt } from "@/lib/openings";
+import { rectCut } from "@/lib/plates";
+import { withPlate } from "@/lib/viewer3d/rects";
 import { viewPlace } from "@/lib/sketch/platePlaces";
 import { addCopies, platesWith } from "@/lib/parts";
 import { assemblyIndices, expandPick, outOf, plateLocked, plateOwner, putIn, titleOf, wholeAssemblies, within, withoutPieces } from "@/lib/assembly";
@@ -101,6 +104,8 @@ type Drag =
   /** `tap` is what a touch without movement does: clear the selection, nothing, or select that piece. */
   | { kind: "pan"; startX: number; startY: number; moved: boolean; startVb: Box; tap: "clear" | "none" | number; panel?: number }
   | { kind: "draw"; startX: number; startY: number; moved: boolean; startP: P2; depth: number }
+  /** The plate tool pressed: a drag draws a plate corner to corner, a click fills the opening (`fill`) under it. */
+  | { kind: "plateDraw"; startX: number; startY: number; moved: boolean; startP: P2; fill: PanelDraft | null; onPlate: boolean }
   | { kind: "end"; startX: number; startY: number; moved: boolean; i: number; end: "a" | "b"; fixed: P2; start: MemberDraft[]; key: string }
   | {
       kind: "move";
@@ -126,7 +131,7 @@ type Drag =
   /** A hole or fitting dragged along its bar; `typed` is a measure typed meanwhile. */
   | { kind: "slide"; startX: number; startY: number; moved: boolean; i: number; thing: SlideThing; start: MemberDraft[]; key: string; at: number; typed: string };
 
-type Tool = "select" | "draw" | "measure" | "angle" | "stretch";
+type Tool = "select" | "draw" | "plate" | "measure" | "angle" | "stretch";
 
 /** A depth plane pieces lie in, e.g. the left or right side of a table in the side view. */
 interface Plane {
@@ -264,6 +269,9 @@ export function SketchEditor(props: SketchEditorProps) {
   );
   const [drawStart, setDrawStart] = useState<{ p: P2; depth: number } | null>(null);
   const [cursor, setCursor] = useState<P2 | null>(null);
+  const [plateMaterial, setPlateMaterial] = useState(PANEL_MATERIALS[0].code);
+  /** The plate the plate tool would make: the opening under the pointer filled, or the one being drawn. */
+  const [ghostPlate, setGhostPlate] = useState<PanelDraft | null>(null);
   const [hint, setHint] = useState<Snap | null>(null);
   const [live, setLive] = useState<{ p: P2; text: string } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean; panel: number | null } | null>(null);
@@ -333,6 +341,7 @@ export function SketchEditor(props: SketchEditorProps) {
   const pxSize = size.w > 0 && size.h > 0 ? Math.max(vb.w / size.w, vb.h / size.h) : vb.w / 800;
   const tol = SNAP_PX * pxSize;
   const drawing = editing && tool === "draw";
+  const platting = editing && tool === "plate";
 
   useEffect(() => {
     const el = svgRef.current;
@@ -473,6 +482,66 @@ export function SketchEditor(props: SketchEditorProps) {
     const a = roundVec(pointAt(view, start, depth));
     const b = roundVec(pointAt(view, end, depth));
     if (onChange([...members, drawnBar(members, byCode, drawProfile, a, b, open)])) props.onSelect([members.length]);
+  }
+
+  // ---- plates drawn ----
+
+  /** The unit vector out of the drawing, toward the one looking at it. */
+  function towardViewer(): Vec3 {
+    const u: Vec3 = [0, 0, 0];
+    const up: Vec3 = [0, 0, 0];
+    u[view.u] = 1;
+    up[view.v] = view.flipV ? 1 : -1;
+    return [u[1] * up[2] - u[2] * up[1], u[2] * up[0] - u[0] * up[2], u[0] * up[1] - u[1] * up[0]];
+  }
+
+  /** The plate filling the frame opening at point `p`, the frame nearest the viewer; null where there is none. */
+  function fillPlateAt(p: P2): PanelDraft | null {
+    const t = towardViewer();
+    const o = pointAt(view, p, 1e6 * t[view.depth]);
+    const opening = openingAt(members, byCode, { o, d: [-t[0], -t[1], -t[2]] }, Infinity, offPlane);
+    if (!opening) return null;
+    const plate = opening.plan.build(fillPlace(opening.plan.n), plateMaterial, 0);
+    return "error" in plate ? null : plate;
+  }
+
+  /** Where a plate drawn from `a` to `b` lies in depth: on the near face of the pieces at its corners, else where bars are drawn. */
+  function plateDepth(a: P2, b: P2): number {
+    if (plane !== null) return plane;
+    const sign = towardViewer()[view.depth];
+    let best: number | null = null;
+    members.forEach((m, i) => {
+      const prof = byCode.get(m.profileCode);
+      if (!prof || offPlane.has(i)) return;
+      const poly = outline(view, m, prof, cuts[i]);
+      if (![a, b].some((q) => polygonTouches(poly, { minX: q[0] - tol, maxX: q[0] + tol, minY: q[1] - tol, maxY: q[1] + tol }))) return;
+      const [lo, hi] = depthRange(view, m);
+      const h = depthHalf(view, m, prof);
+      const face = sign > 0 ? hi + h : lo - h;
+      if (best === null || face * sign > best * sign) best = face;
+    });
+    return best ?? defaultDepth();
+  }
+
+  /** A plate from corner `a` to corner `b` in the view's plane, its thickness toward the viewer. */
+  function drawnPlate(a: P2, b: P2): PanelDraft | null {
+    const [x0, x1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
+    const [y0, y1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+    if (x1 - x0 < 5 || y1 - y0 < 5) return null;
+    const depth = plateDepth(a, b);
+    const origin = roundVec(pointAt(view, [x0, y1], depth));
+    const corner = (q: P2): Vec3 => {
+      const c = roundVec(pointAt(view, q, depth));
+      return [c[0] - origin[0], c[1] - origin[1], c[2] - origin[2]];
+    };
+    return { group: "Ploče", label: "", material: plateMaterial, origin, u: corner([x1, y1]), v: corner([x0, y0]), side: 1, cut: rectCut(round1(x1 - x0), round1(y1 - y0)) };
+  }
+
+  function putNewPlate(plate: PanelDraft) {
+    if (changePanels(withPlate(members, panels, byCode, plate, open))) {
+      props.onSelect([]);
+      setSelPanel(panels.length);
+    }
   }
 
   // ---- clipboard ----
@@ -678,7 +747,6 @@ export function SketchEditor(props: SketchEditorProps) {
         { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
         { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
         { label: "Ubaci moj deo…", title: "Deo koji si sačuvao u Moje delove, po želji u ogledalu", onClick: () => openParts(m.p) },
-        { label: "Ispuni polje ovde…", title: "Ploča (lim, drvo, polikarbonat) u otvoru oko ove tačke", onClick: () => fillAround(m.p) },
         { label: "Limeni deo ovde…", title: "Ploča isečena po meri: oblik, zaobljeni uglovi, rupe", onClick: () => actions.newPlate([viewPlace(view, m.p, defaultDepth())], "") },
         ...(open ? (["separator", ...assemblies.menu(sel)] satisfies MenuItem[]) : []),
         "separator",
@@ -725,45 +793,6 @@ export function SketchEditor(props: SketchEditorProps) {
 
   // ---- panels ----
   const activePanel = selPanel !== null && sel.length === 0 && selPanel < panels.length ? selPanel : null;
-
-  /** The bars nearest a point on each side (left, right, up, down): the frame of the opening it is in. */
-  function fillAround(p: P2) {
-    const r: Rect = { minX: p[0] - 1, maxX: p[0] + 1, minY: p[1] - 1, maxY: p[1] + 1 };
-    const others = placed(members, new Set());
-    const ring = (list: Placed[]) => [...new Set((["left", "right", "up", "down"] as const).flatMap((d) => nearest(r, list, d)?.neighbor ?? []))];
-    const around = ring(others);
-    if (around.length < 2) {
-      void showMessage({ title: "Polje se ne može ispuniti", message: "Oko ove tačke nema šipki. Klikni unutar rama, ili izaberi šipke koje okružuju polje pa „Ispuni polje…“." });
-      return;
-    }
-    // The clicked point marks which opening is meant (e.g. below or above a gate's middle rail).
-    const depthOf = (idx: number[]) => idx.reduce((s, i) => s + (members[i].a[view.depth] + members[i].b[view.depth]) / 2, 0) / idx.length;
-    const gap = planFill(members, byCode, around, pointAt(view, p, depthOf(around)));
-    // Between thin infill bars, the opening of the frame around them is offered too (and first): the
-    // bars as strong as the strongest around the point, e.g. a gate's posts and rails, not its pickets.
-    const size = (i: number) => {
-      const pr = byCode.get(members[i].profileCode);
-      return pr ? Math.max(pr.widthMm, pr.heightMm) : 0;
-    };
-    const strong = Math.max(...around.map(size));
-    const frame = ring(others.filter((o) => size(o.i) >= strong));
-    const sameRing = frame.length === around.length && frame.every((i) => around.includes(i));
-    const whole = !sameRing && frame.length >= 2 ? planFill(members, byCode, frame, pointAt(view, p, depthOf(frame))) : null;
-    if (whole && !("error" in whole) && !("error" in gap)) {
-      actions.fillWith({
-        plan: whole,
-        count: frame.length,
-        fromClick: true,
-        fields: [
-          { label: "Ceo otvor rama", note: "Ploča preko celog otvora, iza ili između tanjih šipki ispune.", plan: whole, count: frame.length },
-          { label: "Samo procep oko tačke", note: "Ploča samo između najbližih šipki oko kliknute tačke.", plan: gap, count: around.length },
-        ],
-      });
-      return;
-    }
-    if ("error" in gap) void showMessage({ title: "Polje se ne može ispuniti", message: gap.error });
-    else actions.fillWith({ plan: gap, count: around.length, fromClick: true });
-  }
 
   function removePanel(k: number) {
     if (editing && changePanels(panels.filter((_, j) => j !== k))) setSelPanel(null);
@@ -919,6 +948,16 @@ export function SketchEditor(props: SketchEditorProps) {
       const depth = defaultDepth();
       drag.current = { kind: "draw", ...base, startP: t.p, depth };
       setDrawStart({ p: t.p, depth });
+      setCursor(t.p);
+      setHint(t.snap);
+      setLive(null);
+      return;
+    }
+    if (platting) {
+      const raw = toSvg(e.clientX, e.clientY);
+      const onPlate = !!(e.target as Element).closest("[data-panel]");
+      const t = drawTarget(raw, null, !snapOn || e.shiftKey);
+      drag.current = { kind: "plateDraw", ...base, startP: t.p, fill: onPlate ? null : fillPlateAt(raw), onPlate };
       setCursor(t.p);
       setHint(t.snap);
       setLive(null);
@@ -1084,8 +1123,28 @@ export function SketchEditor(props: SketchEditorProps) {
       return;
     }
 
+    if (d?.kind === "plateDraw") {
+      const t = drawTarget(toSvg(e.clientX, e.clientY), d.startP, free);
+      if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) >= DRAG_PX) d.moved = true;
+      setCursor(t.p);
+      setHint(t.snap);
+      if (d.moved) {
+        setGhostPlate(drawnPlate(d.startP, t.p));
+        setLive({ p: t.p, text: `${number(Math.round(Math.abs(t.p[0] - d.startP[0])))} × ${number(Math.round(Math.abs(t.p[1] - d.startP[1])))} mm` });
+      }
+      return;
+    }
+
     if (!d || (d.kind !== "pinch" && !d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < DRAG_PX)) {
-      if (drawing && e.pointerType === "mouse") {
+      if (platting && !d && e.pointerType === "mouse") {
+        // Hovering: the opening a click fills, or where a drawn plate would start.
+        const raw = toSvg(e.clientX, e.clientY);
+        const filled = (e.target as Element).closest("[data-panel]") ? null : fillPlateAt(raw);
+        setGhostPlate(filled);
+        const t = drawTarget(raw, null, free);
+        setCursor(filled ? null : t.p);
+        setHint(filled ? null : t.snap);
+      } else if (drawing && e.pointerType === "mouse") {
         // Hovering: show where the bar would start.
         const t = drawTarget(toSvg(e.clientX, e.clientY), null, free);
         setCursor(t.p);
@@ -1274,6 +1333,23 @@ export function SketchEditor(props: SketchEditorProps) {
       }
       return;
     }
+    if (d.kind === "plateDraw") {
+      setGhostPlate(null);
+      if (e.type === "pointercancel") return;
+      if (d.moved) {
+        const plate = drawnPlate(d.startP, drawTarget(toSvg(e.clientX, e.clientY), d.startP, !snapOn || e.shiftKey).p);
+        if (plate) putNewPlate(plate);
+      } else if (d.fill) putNewPlate(d.fill);
+      else if (d.onPlate) {
+        void showMessage({ title: "Ovde već ima ploča", message: "Za drugu ploču preko nje pritisni na jedan ugao, vuci do suprotnog i pusti. Postojeću menjaš desnim klikom." });
+      } else {
+        void showMessage({
+          title: "Ovde nema otvora",
+          message: "Klikni unutar rama da ga ispuniš pločom, ili pritisni na jedan ugao ploče, vuci do suprotnog i pusti.",
+        });
+      }
+      return;
+    }
     if (d.kind === "draw") {
       setDrawStart(null);
       if (d.moved && e.type !== "pointercancel") {
@@ -1439,6 +1515,12 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     if (e.key === "Escape") {
       const d = drag.current;
+      if (d?.kind === "plateDraw") {
+        drag.current = null;
+        setGhostPlate(null);
+        setLive(null);
+        return;
+      }
       if (d?.kind === "box") {
         // Escape while dragging a selection rectangle puts the previous selection back.
         drag.current = null;
@@ -1606,6 +1688,7 @@ export function SketchEditor(props: SketchEditorProps) {
           onChange={(t) => {
             setTool(t);
             setDrawStart(null);
+            setGhostPlate(null);
             setCursor(null);
             setLive(null);
             setHint(null);
@@ -1615,6 +1698,7 @@ export function SketchEditor(props: SketchEditorProps) {
           options={[
             { value: "select", label: "↖ Izbor" },
             ...(editing ? [{ value: "draw" as const, label: "✏ Crtaj" }] : []),
+            ...(editing ? [{ value: "plate" as const, label: "▭ Ploča" }] : []),
             ...(editing ? [{ value: "stretch" as const, label: "↔ Razvuci" }] : []),
             { value: "measure", label: "📏 Meri" },
             { value: "angle", label: "📐 Ugao" },
@@ -1761,6 +1845,21 @@ export function SketchEditor(props: SketchEditorProps) {
             </div>
           )}
 
+          {platting && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
+              <select className="input w-52 py-1 text-xs" aria-label="Materijal ploče" value={plateMaterial} onChange={(e) => setPlateMaterial(e.target.value)}>
+                {PANEL_MATERIALS.map((m) => (
+                  <option key={m.code} value={m.code}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <span>
+                Klikni unutar rama da ga ispuniš: ploča prati ram kad mu promeniš meru. Ili pritisni na jedan ugao, vuci do suprotnog i pusti. Oblik i rupe
+                daješ desnim klikom na ploču.
+              </span>
+            </div>
+          )}
           {drawing && (
             <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
               <span className="w-56">
@@ -1784,7 +1883,7 @@ export function SketchEditor(props: SketchEditorProps) {
           // fingers move the drawing, like an embedded map; editing and measuring take every touch.
           className={`block h-full w-full select-none ${editing || tool !== "select" ? "touch-none" : "touch-pan-x touch-pan-y"}`}
           style={{
-            cursor: spaceHeld ? "grab" : drawing || tool === "measure" || tool === "angle" ? "crosshair" : "default",
+            cursor: spaceHeld ? "grab" : drawing || platting || tool === "measure" || tool === "angle" ? "crosshair" : "default",
             fontFamily: "var(--font-geist-mono), monospace",
           }}
           onPointerDown={onPointerDown}
@@ -1848,7 +1947,7 @@ export function SketchEditor(props: SketchEditorProps) {
                   strokeDasharray={on ? undefined : "6 3"}
                   vectorEffect="non-scaling-stroke"
                   pointerEvents={still || drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: platting ? "crosshair" : "pointer" }}
                 >
                   <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}${p.assembly ? ` · sklop „${titleOf(p.assembly)}“` : ""}`}</title>
                 </path>
@@ -2108,7 +2207,18 @@ export function SketchEditor(props: SketchEditorProps) {
               <circle cx={drawStart.p[0]} cy={drawStart.p[1]} r={handleR * 0.8} fill="#ff8a3d" />
             </g>
           )}
-          {drawing && cursor && !hint && (
+          {ghostPlate && (
+            <path
+              d={panelPath(view, ghostPlate)}
+              fill="rgba(255,138,61,0.25)"
+              stroke="#ff8a3d"
+              strokeWidth={1.5}
+              strokeDasharray="6 3"
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          )}
+          {(drawing || platting) && cursor && !hint && (
             <circle cx={cursor[0]} cy={cursor[1]} r={handleR * 0.5} fill="none" stroke="#ffb27d" strokeWidth={1.5} vectorEffect="non-scaling-stroke" pointerEvents="none" />
           )}
 

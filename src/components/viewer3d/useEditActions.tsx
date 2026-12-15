@@ -76,12 +76,6 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
     });
   }
 
-  /** A plate over the bars `indices` or in the opening between them, or why there can't be one. */
-  function fill(indices: number[]) {
-    const plan = planFill(members, byCode, indices);
-    if ("error" in plan) void showMessage({ title: "Polje se ne može ispuniti", message: plan.error });
-    else setFillFor({ plan, count: indices.length });
-  }
 
   /** The fill dialog again for plate `k`, for the bars it lies on. */
   function editFill(k: number) {
@@ -92,7 +86,7 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
     if (!plan || "error" in plan) {
       void showMessage({
         title: "Ploča se ne može menjati",
-        message: `Ne nalazim šipke na kojima ploča leži${plan ? ` (${plan.error})` : ""}. Ukloni je i ponovo ispuni polje.`,
+        message: `Ne nalazim šipke na kojima ploča leži${plan ? ` (${plan.error})` : ""}. Ukloni je i ponovo je stavi alatom Ploča (klik unutar rama).`,
       });
       return;
     }
@@ -164,7 +158,6 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
             : []),
         ],
       },
-      ...(n > 1 ? [{ label: "Ispuni polje…", title: "Ploča (lim, drvo, polikarbonat) preko izabranih šipki ili u otvoru između njih", onClick: () => fill(sel) }] : []),
     ];
   }
 
@@ -331,5 +324,5 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
     </>
   );
 
-  return { barMenu, arrangeMenu, groupMenu, plateMenu, editFill, editShape, setMaterial, newPlate, newGroup: setGroupFor, addTyped, addAt: (at: Vec3, seen: ViewDef) => setAddFrom({ at, seen }), fillWith: setFillFor, dialogs };
+  return { barMenu, arrangeMenu, groupMenu, plateMenu, editFill, editShape, setMaterial, newPlate, newGroup: setGroupFor, addTyped, addAt: (at: Vec3, seen: ViewDef) => setAddFrom({ at, seen }), dialogs };
 }

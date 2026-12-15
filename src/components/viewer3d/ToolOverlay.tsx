@@ -5,11 +5,11 @@ import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { PANEL_MATERIALS } from "@/lib/panels";
 import type { ProfileLite } from "@/lib/types";
-import type { RectKind, ToolOptions } from "./ModelTools";
+import type { ToolOptions } from "./ModelTools";
 import type { DrillDepth } from "@/lib/viewer3d/drill";
 import type { ToolStatusStore } from "@/lib/viewer3d/toolStatus";
 
-export type Tool = "select" | "box" | "draw" | "rect" | "move" | "turn" | "pull" | "align" | "hole" | "paint" | "erase" | "guide" | "measure" | "angle";
+export type Tool = "select" | "box" | "draw" | "rect" | "plate" | "move" | "turn" | "pull" | "align" | "hole" | "paint" | "erase" | "guide" | "measure" | "angle";
 
 const icon = (d: ReactNode) => (
   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -23,7 +23,8 @@ const TOOLS: { tool: Tool; label: string; shortcut?: string; title: string; edit
   { tool: "box", label: "Okvir", shortcut: "O", title: "Biranje više delova pravougaonikom (isto i Shift + prevlačenje)", icon: icon(<path d="M4 5h16v14H4z" strokeDasharray="3.5 3" />) },
   { tool: "erase", label: "Gumica", shortcut: "E", title: "Brisanje klikom: deo, sklop, ploča ili pomoćna linija", edits: true, icon: icon(<path d="M9 20l-5-5 10-10 6 6-9 9zM8.5 10.5l6 6M9 20h11" />) },
   { tool: "draw", label: "Šipka", shortcut: "L", title: "Crtanje šipke od tačke do tačke", edits: true, icon: icon(<path d="M4 17L17 4l3 3L7 20zM4 17l3 3" />) },
-  { tool: "rect", label: "Ram", shortcut: "R", title: "Ram ili ploča od ugla do ugla", edits: true, icon: icon(<path d="M3 6h18v13H3zM7 10h10v5H7zM3 6l4 4M21 6l-4 4M21 19l-4-4M3 19l4-4" />) },
+  { tool: "rect", label: "Ram", shortcut: "R", title: "Ram od četiri šipke sa gerung uglovima, od ugla do ugla", edits: true, icon: icon(<path d="M3 6h18v13H3zM7 10h10v5H7zM3 6l4 4M21 6l-4 4M21 19l-4-4M3 19l4-4" />) },
+  { tool: "plate", label: "Ploča", shortcut: "K", title: "Ploča (lim, drvo, polikarbonat) od ugla do ugla; oblik i rupe joj daješ desnim klikom", edits: true, icon: icon(<path d="M2.5 10L12 5l9.5 5-9.5 5zM2.5 10v3l9.5 5 9.5-5v-3" />) },
   { tool: "move", label: "Pomeri", shortcut: "M", title: "Pomeranje od tačke do tačke; Ctrl pravi kopiju", edits: true, icon: icon(<path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" />) },
   { tool: "turn", label: "Okreni", shortcut: "Q", title: "Okretanje oko tačke; Ctrl pravi kopiju", edits: true, icon: icon(<path d="M19.5 9A8 8 0 1 0 20 13M20 4v5h-5M12 12h.01" />) },
   { tool: "pull", label: "Povuci", shortcut: "P", title: "Produžavanje i skraćivanje šipki i ploča povlačenjem kraja", edits: true, icon: icon(<path d="M3 9h9v6H3zM12 12h8M20 12l-3-3M20 12l-3 3" />) },
@@ -103,7 +104,7 @@ const TURNS = [
   { value: 2, label: "Dubina", title: "Oko ose napred-nazad (strelica ←)" },
 ];
 
-const WITH_OPTIONS: ReadonlySet<Tool> = new Set(["draw", "rect", "move", "turn", "pull", "hole", "paint", "guide"]);
+const WITH_OPTIONS: ReadonlySet<Tool> = new Set(["draw", "rect", "plate", "move", "turn", "pull", "hole", "paint", "guide"]);
 /** Whether the tool has anything to set in the bar over the view. */
 export const hasOptions = (tool: Tool) => WITH_OPTIONS.has(tool);
 
@@ -124,27 +125,16 @@ export function OptionsBar({
   onClearGuides: () => void;
 }) {
   if (!hasOptions(tool)) return null;
-  const frame = tool === "rect" && o.rect === "frame";
+  const frame = tool === "rect";
   return (
     <div className="absolute top-2 left-[6.75rem] z-10 flex max-w-[calc(100%-7.25rem)] flex-wrap items-center gap-2 rounded-md bg-steel-950/90 px-2 py-1.5 text-xs whitespace-nowrap text-steel-300 ring-1 ring-steel-700 max-md:top-[3.75rem] max-md:left-2 max-md:max-w-[calc(100%-1rem)] max-md:flex-nowrap max-md:overflow-x-auto max-md:*:shrink-0">
-      {tool === "rect" && (
-        <Choice<RectKind>
-          label="Šta se crta"
-          value={o.rect}
-          options={[
-            { value: "frame", label: "Ram", title: "Četiri šipke sa gerung uglovima" },
-            { value: "plate", label: "Ploča", title: "Ploča svog oblika" },
-          ]}
-          onChange={(rect) => onOptions({ rect })}
-        />
-      )}
       {(tool === "draw" || tool === "paint" || frame) && <ProfileSelect profiles={profiles} value={o.profileCode} onChange={(profileCode) => onOptions({ profileCode })} className="input w-44 py-1 text-xs" />}
       {(tool === "draw" || frame) && (
         <Toggle on={o.turned} title="Profil okrenut za četvrtinu oko svoje ose (pravougaona cev na nož ili na pljoštimice)" onChange={(turned) => onOptions({ turned })}>
           ⟳ 90°
         </Toggle>
       )}
-      {tool === "rect" && !frame && (
+      {tool === "plate" && (
         <select className="input w-44 py-1 text-xs" aria-label="Materijal ploče" value={o.material} onChange={(e) => onOptions({ material: e.target.value })}>
           {PANEL_MATERIALS.map((m) => (
             <option key={m.code} value={m.code}>
@@ -158,7 +148,7 @@ export function OptionsBar({
           ⧉ Kopija
         </Toggle>
       )}
-      {tool === "rect" && <Choice label="Ravan" value={o.facing} options={PLANES} onChange={(facing) => onOptions({ facing })} />}
+      {(tool === "rect" || tool === "plate") && <Choice label="Ravan" value={o.facing} options={PLANES} onChange={(facing) => onOptions({ facing })} />}
       {tool === "turn" && <Choice label="Osa okretanja" value={o.facing} options={TURNS} onChange={(facing) => onOptions({ facing })} />}
       {tool === "pull" && (
         <Toggle on={o.whole} title="Sve iza povučenog kraja ide zajedno, pa se ceo model razvlači (Ctrl)" onChange={(whole) => onOptions({ whole })}>
