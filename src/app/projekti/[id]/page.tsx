@@ -40,6 +40,8 @@ async function ProjectLoader({ params }: Pick<PageProps<"/projekti/[id]">, "para
         markupPct: project.markupPct,
         extraFee: project.extraFee,
         steelPricing: project.steelPricing,
+        laborMode: project.laborMode,
+        laborFixed: project.laborFixed,
         saveId: project.saveId,
         notes: project.notes,
         members: project.members,

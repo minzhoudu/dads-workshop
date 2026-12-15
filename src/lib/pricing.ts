@@ -1,32 +1,29 @@
 import type { StockPlan } from "./cutlist";
 import { money, number, plural, quantity } from "./format";
-import type { ItemDraft, SteelPricing } from "./types";
+import type { ItemDraft, LaborMode, SteelPricing } from "./types";
 
 export interface PricingInput {
   stock: StockPlan[];
   items: ItemDraft[];
   steelPricing: SteelPricing;
+  laborMode: LaborMode;
   laborHours: number;
   laborRate: number;
+  /** The fixed work amount; null follows the material cost. Used when laborMode is "fixed". */
+  laborFixed: number | null;
   overheadPct: number;
   markupPct: number;
   extraFee: number;
 }
 
 export function computePrice(input: PricingInput) {
-  const steelNet = input.stock.reduce(
-    (s, p) => s + (p.totalLengthMm / 1000) * p.profile.weightKgPerM * p.profile.pricePerKg,
-    0,
-  );
-  const steelBars = input.stock.reduce(
-    (s, p) => s + p.barsNeeded * (p.profile.stockLengthMm / 1000) * p.profile.weightKgPerM * p.profile.pricePerKg,
-    0,
-  );
+  const steelNet = input.stock.reduce((s, p) => s + (p.totalLengthMm / 1000) * p.profile.weightKgPerM * p.profile.pricePerKg, 0);
+  const steelBars = input.stock.reduce((s, p) => s + p.barsNeeded * (p.profile.stockLengthMm / 1000) * p.profile.weightKgPerM * p.profile.pricePerKg, 0);
   const steelWeightKg = input.stock.reduce((s, p) => s + (p.totalLengthMm / 1000) * p.profile.weightKgPerM, 0);
   const steel = input.steelPricing === "bars" ? steelBars : steelNet;
   const itemsTotal = input.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
   const materials = steel + itemsTotal;
-  const labor = input.laborHours * input.laborRate;
+  const labor = input.laborMode === "fixed" ? (input.laborFixed ?? materials) : input.laborHours * input.laborRate;
   const overhead = (materials + labor) * (input.overheadPct / 100);
   const subtotal = materials + labor + overhead + input.extraFee;
   const markup = subtotal * (input.markupPct / 100);
@@ -90,7 +87,7 @@ export function costSections(input: PricingInput, currency: string): { sections:
   if (steel.length) sections.push({ title: input.steelPricing === "bars" ? "Čelik (cele šipke)" : "Čelik (samo utrošeno)", rows: steel, total: price.steel });
   if (items.length) sections.push({ title: "Oprema i materijal", rows: items, total: price.itemsTotal });
   const rest: CostRow[] = [
-    { label: "Rad", detail: `${number(input.laborHours, 1)} h × ${din(input.laborRate)}/h`, amount: price.labor },
+    { label: "Rad", detail: laborDetail(input, price.materials, din), amount: price.labor },
     {
       label: "Režija",
       detail: `${number(input.overheadPct, 1)} % od materijala i rada (${din(price.materials + price.labor)})`,
@@ -101,4 +98,9 @@ export function costSections(input: PricingInput, currency: string): { sections:
   rest.push({ label: "Marža", detail: `${number(input.markupPct, 1)} % od svih troškova (${din(price.subtotal)})`, amount: price.markup });
   sections.push({ title: "Rad, režija i marža", rows: rest, total: price.labor + price.overhead + input.extraFee + price.markup });
   return { sections, total: price.total };
+}
+
+function laborDetail(input: PricingInput, materials: number, din: (v: number) => string): string {
+  if (input.laborMode === "hours") return `${number(input.laborHours, 1)} h × ${din(input.laborRate)}/h`;
+  return input.laborFixed === null ? `fiksno, koliko i materijal (${din(materials)})` : "fiksno";
 }

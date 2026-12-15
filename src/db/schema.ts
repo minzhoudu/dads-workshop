@@ -1,4 +1,4 @@
-import type { Fitting, Hole, MemberDraft, PanelDraft, SteelPricing } from "@/lib/types";
+import type { Fitting, Hole, MemberDraft, LaborMode, PanelDraft, SteelPricing } from "@/lib/types";
 import { relations } from "drizzle-orm";
 import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
@@ -14,7 +14,9 @@ export const user = pgTable("users", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   /** A new account waits for the administrator; only an approved one can sign in. */
-  status: text("status", { enum: ["pending", "approved", "blocked"] }).notNull().default("pending"),
+  status: text("status", { enum: ["pending", "approved", "blocked"] })
+    .notNull()
+    .default("pending"),
   createdAt: stamp("created_at").notNull().defaultNow(),
   updatedAt: stamp("updated_at").notNull().defaultNow(),
 });
@@ -96,16 +98,7 @@ export const rateLimits = pgTable("rate_limits", {
 /** Owner of a row; null marks the shared defaults (price list, settings) and the template projects. */
 const ownerId = () => text("user_id").references(() => user.id, { onDelete: "cascade" });
 
-export const profileKind = pgEnum("profile_kind", [
-  "square_tube",
-  "rect_tube",
-  "round_tube",
-  "angle",
-  "flat_bar",
-  "round_bar",
-  "square_bar",
-  "u_channel",
-]);
+export const profileKind = pgEnum("profile_kind", ["square_tube", "rect_tube", "round_tube", "angle", "flat_bar", "round_bar", "square_bar", "u_channel"]);
 
 /** Where a price list entry's current price came from. */
 export const priceSource = pgEnum("price_source", ["estimate", "manual", "shop"]);
@@ -189,6 +182,10 @@ export const projects = pgTable(
     extraFee: num("extra_fee").notNull().default(0),
     /** Steel reckoned as the whole bars to buy, or only what is used up. */
     steelPricing: text("steel_pricing").$type<SteelPricing>().notNull().default("bars"),
+    /** Work by the hour (hours × rate) or one fixed amount. */
+    laborMode: text("labor_mode").$type<LaborMode>().notNull().default("hours"),
+    /** The fixed amount for the work; null follows the material cost. */
+    laborFixed: num("labor_fixed"),
     /** Set anew by every save, so a page open elsewhere can tell that the project changed under it. */
     saveId: text("save_id"),
     notes: text("notes").notNull().default(""),

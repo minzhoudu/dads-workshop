@@ -16,6 +16,7 @@ const FIELDS: Record<string, string> = {
   overheadPct: "Režija",
   markupPct: "Marža",
   extraFee: "Dostava / montaža",
+  laborFixed: "Cena rada",
   label: "Naziv",
   group: "Grupa",
   quantity: "Količina",
@@ -51,11 +52,15 @@ export function saveProblem(issue: z.core.$ZodIssue | undefined, sent: unknown):
   if (issue.code === "custom") return say(issue.message);
   if (issue.code === "too_big") {
     const max = Number(issue.maximum).toLocaleString("sr-Latn-RS");
-    return say(issue.origin === "string" ? `najviše ${max} znakova.` : issue.origin === "array" ? `može najviše ${max}.` : `broj je prevelik (najviše ${max}).`);
+    return say(
+      issue.origin === "string" ? `najviše ${max} znakova.` : issue.origin === "array" ? `može najviše ${max}.` : `broj je prevelik (najviše ${max}).`,
+    );
   }
   if (issue.code === "too_small") {
     const min = Number(issue.minimum).toLocaleString("sr-Latn-RS");
-    return say(issue.origin === "string" ? "polje je prazno." : issue.origin === "array" ? `potrebno je najmanje ${min}.` : `broj je premali (najmanje ${min}).`);
+    return say(
+      issue.origin === "string" ? "polje je prazno." : issue.origin === "array" ? `potrebno je najmanje ${min}.` : `broj je premali (najmanje ${min}).`,
+    );
   }
   return say("vrednost nije ispravna.");
 }

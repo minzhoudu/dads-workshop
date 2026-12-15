@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import type { Position } from "@/lib/cutlist";
 import { money, number, quantity } from "@/lib/format";
 import type { CostSection, PriceBreakdown } from "@/lib/pricing";
-import type { ItemDraft, SettingsLite, SteelPricing } from "@/lib/types";
+import type { ItemDraft, LaborMode, SettingsLite, SteelPricing } from "@/lib/types";
 import { InfoTip } from "@/components/InfoTip";
 import { customerLines } from "@/components/print/sheets";
 import { NumberField } from "./NumberField";
@@ -15,6 +15,11 @@ interface Props {
   laborHours: number;
   laborEstimate: number | null;
   onLaborHours: (v: number) => void;
+  laborMode: LaborMode;
+  onLaborMode: (v: LaborMode) => void;
+  /** The fixed work amount; null follows the material cost. */
+  laborFixed: number | null;
+  onLaborFixed: (v: number | null) => void;
   laborRate: number | null;
   overheadPct: number | null;
   markupPct: number | null;
@@ -76,17 +81,45 @@ export function PricePanel(props: Props) {
         <div className="mt-1 text-3xl font-bold text-spark-400 tabular-nums">{money(price.total, cur)}</div>
       </div>
 
+      <div className="mb-3">
+        <label className="label">Naplata rada</label>
+        <Toggle
+          value={props.laborMode}
+          onChange={props.onLaborMode}
+          options={[
+            ["hours", "Po satu rada"],
+            ["fixed", "Fiksno"],
+          ]}
+        />
+      </div>
+
       <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="label">Sati rada</label>
-          <NumberField value={props.laborHours} min={0} max={2000} unit="h" onChange={props.onLaborHours} />
-          {props.laborEstimate !== null && props.laborEstimate !== props.laborHours && (
-            <button className="mt-1 text-[11px] text-spark-300 underline" onClick={() => props.onLaborHours(props.laborEstimate!)}>
-              Procena: {number(props.laborEstimate, 1)} h
-            </button>
-          )}
-        </div>
-        <Override label="Cena sata" unit="din" value={rate} isDefault={props.laborRate === null} onChange={props.onLaborRate} />
+        {props.laborMode === "hours" ? (
+          <>
+            <div>
+              <label className="label">Sati rada</label>
+              <NumberField value={props.laborHours} min={0} max={2000} unit="h" onChange={props.onLaborHours} />
+              {props.laborEstimate !== null && props.laborEstimate !== props.laborHours && (
+                <button className="mt-1 text-[11px] text-spark-300 underline" onClick={() => props.onLaborHours(props.laborEstimate!)}>
+                  Procena: {number(props.laborEstimate, 1)} h
+                </button>
+              )}
+            </div>
+            <Override label="Cena sata" unit="din" value={rate} isDefault={props.laborRate === null} onChange={props.onLaborRate} />
+          </>
+        ) : (
+          <div className="col-span-2">
+            <label className="label">Cena rada (fiksno)</label>
+            <NumberField value={Math.round(props.laborFixed ?? price.materials)} min={0} unit="din" onChange={props.onLaborFixed} />
+            {props.laborFixed === null ? (
+              <p className="mt-1 text-[11px] text-steel-500">Prati cenu materijala ({money(price.materials, cur)}).</p>
+            ) : (
+              <button className="mt-1 text-[11px] text-steel-400 underline" onClick={() => props.onLaborFixed(null)}>
+                vrati na cenu materijala ({money(price.materials, cur)})
+              </button>
+            )}
+          </div>
+        )}
         <Override
           label="Režija"
           unit="%"
@@ -95,9 +128,9 @@ export function PricePanel(props: Props) {
           onChange={props.onOverheadPct}
           hint={
             <>
-              <b className="text-steel-100">Opšti troškovi radionice</b> koji se ne vide ni u jednom projektu posebno: struja, gas, žica i elektrode,
-              rezne i brusne ploče, habanje alata, kirija. Računa se od <b className="text-steel-100">materijala + rada</b>: 10 % znači još 10 din na
-              svakih 100 din. Režija vraća ono što radionica već troši – to nije zarada.
+              <b className="text-steel-100">Opšti troškovi radionice</b> koji se ne vide ni u jednom projektu posebno: struja, gas, žica i elektrode, rezne i
+              brusne ploče, habanje alata, kirija. Računa se od <b className="text-steel-100">materijala + rada</b>: 10 % znači još 10 din na svakih 100 din.
+              Režija vraća ono što radionica već troši – to nije zarada.
             </>
           }
         />
@@ -110,9 +143,9 @@ export function PricePanel(props: Props) {
           hintAlign="right"
           hint={
             <>
-              <b className="text-steel-100">Zarada povrh svih troškova</b> i rezerva ako posao potraje duže ili nešto mora da se prepravi. Računa se na
-              kraju, od <b className="text-steel-100">materijala + rada + režije + dostave</b>: 20 % znači još 20 din na svakih 100 din troška. Za
-              stalnog kupca može da se spusti samo u ovom projektu.
+              <b className="text-steel-100">Zarada povrh svih troškova</b> i rezerva ako posao potraje duže ili nešto mora da se prepravi. Računa se na kraju,
+              od <b className="text-steel-100">materijala + rada + režije + dostave</b>: 20 % znači još 20 din na svakih 100 din troška. Za stalnog kupca može
+              da se spusti samo u ovom projektu.
             </>
           }
         />
@@ -124,28 +157,20 @@ export function PricePanel(props: Props) {
 
       <div className="mt-4">
         <label className="label">Cena čelika</label>
-        <div className="flex rounded-md border border-steel-700 p-0.5 text-xs">
-          {(
-            [
-              ["bars", "Cele šipke (kupovina)"],
-              ["net", "Samo utrošeno"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => props.onSteelPricing(key)}
-              className={`flex-1 rounded px-2 py-1 ${props.steelPricing === key ? "bg-steel-700 text-steel-100" : "text-steel-400"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Toggle
+          value={props.steelPricing}
+          onChange={props.onSteelPricing}
+          options={[
+            ["bars", "Cele šipke (kupovina)"],
+            ["net", "Samo utrošeno"],
+          ]}
+        />
       </div>
 
       <dl className="mt-4 space-y-1.5 text-sm">
         <Row label={`Čelik (${number(price.steelWeightKg, 1)} kg)`} value={money(price.steel, cur)} />
         <Row label="Oprema i ostalo" value={money(price.itemsTotal, cur)} />
-        <Row label={`Rad (${number(props.laborHours, 1)} h)`} value={money(price.labor, cur)} />
+        <Row label={props.laborMode === "fixed" ? "Rad (fiksno)" : `Rad (${number(props.laborHours, 1)} h)`} value={money(price.labor, cur)} />
         <Row label={`Režija (${number(overhead, 1)}%)`} value={money(price.overhead, cur)} />
         {props.extraFee > 0 && <Row label="Dostava / montaža" value={money(props.extraFee, cur)} />}
         <Row label={`Marža (${number(markup, 1)}%)`} value={money(price.markup, cur)} />
@@ -201,6 +226,24 @@ export function PricePanel(props: Props) {
         </button>
       </div>
     </section>
+  );
+}
+
+/** Two or more choices side by side, one of them on. */
+function Toggle<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
+  return (
+    <div className="flex rounded-md border border-steel-700 p-0.5 text-xs" role="group">
+      {options.map(([key, label]) => (
+        <button
+          key={key}
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+          className={`flex-1 rounded px-2 py-1 ${value === key ? "bg-steel-700 text-steel-100" : "text-steel-400"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 
