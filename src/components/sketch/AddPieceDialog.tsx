@@ -87,8 +87,8 @@ export function AddPieceDialog({
   const fmt = (p: Vec3) => formatPoint(p, (v) => number(round1(v)));
 
   return (
-    <Modal label="Dodaj deo" className="max-w-xl" onClose={onClose} onSubmit={submit}>
-      <h2 className="card-title">Dodaj deo</h2>
+    <Modal label="Dodaj šipku po merama" className="max-w-xl" onClose={onClose} onSubmit={submit}>
+      <h2 className="card-title">Dodaj šipku po merama</h2>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">

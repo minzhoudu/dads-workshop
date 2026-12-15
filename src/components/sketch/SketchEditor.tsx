@@ -62,13 +62,12 @@ import { panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelDepth, panelMaterial,
 import { fillPlace, openingAt } from "@/lib/openings";
 import { rectCut } from "@/lib/plates";
 import { withPlate } from "@/lib/viewer3d/rects";
-import { viewPlace } from "@/lib/sketch/platePlaces";
 import { addCopies, platesWith } from "@/lib/parts";
 import { assemblyIndices, expandPick, outOf, plateLocked, plateOwner, putIn, titleOf, wholeAssemblies, within, withoutPieces } from "@/lib/assembly";
 import { isTextField } from "@/lib/textField";
 import { DRAG_KEY } from "@/lib/useHistory";
 import { distributeShifts, inMiddle, mirrorAcross, mirrorBeside, shifted, type Axis, type Sign } from "@/lib/viewer3d/arrange";
-import { changed, copied } from "@/lib/viewer3d/change";
+import { changed, copied, pulled, pulledWith } from "@/lib/viewer3d/change";
 import { AssemblyStrip } from "@/components/viewer3d/AssemblyStrip";
 import { useEditActions } from "@/components/viewer3d/useEditActions";
 import { adoptLinks, partAsAssembly } from "@/lib/linked";
@@ -121,8 +120,10 @@ type Drag =
       rect: Rect;
       others: Placed[];
     }
-  /** Pulling one piece with everything beyond it, the pieces across getting longer (tool "Razvuci"). */
+  /** Pulling one piece with everything beyond it, the pieces across getting longer (tool "Povuci" with "Ceo model"). */
   | { kind: "stretch"; startX: number; startY: number; moved: boolean; i: number; startP: P2; start: MemberDraft[]; key: string }
+  /** One end of a piece (and the same ends of the other selected parallel ones) pulled longer or shorter. */
+  | { kind: "pullEnd"; startX: number; startY: number; moved: boolean; i: number; end: "a" | "b"; startP: P2; start: MemberDraft[]; startPanels: PanelDraft[]; sel: number[]; key: string }
   /** Selection rectangle; `base` is kept when Ctrl/Shift was held, `tap` decides what a plain click does. */
   | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none"; panel?: number }
   | { kind: "pinch"; lastDist: number; lastMid: P2 }
@@ -259,6 +260,8 @@ export function SketchEditor(props: SketchEditorProps) {
   const [partsAt, setPartsAt] = useState<P2 | null>(null);
   const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
   const [snapOn, setSnapOn] = useState(true);
+  /** The pull tool takes everything past the pulled end along (the whole model stretches), as in 3D. */
+  const [pullWhole, setPullWhole] = useState(false);
   const [posOn, setPosOnState] = useState(showPositions);
   const setPosOn = (on: boolean) => {
     showPositions = on;
@@ -745,9 +748,8 @@ export function SketchEditor(props: SketchEditorProps) {
     if (!el) {
       return [
         { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
-        { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+        { label: "Dodaj šipku po merama…", title: "Početak, dužina i ugao ukucani umesto crtanja", onClick: () => openAddDialog(m.p) },
         { label: "Ubaci moj deo…", title: "Deo koji si sačuvao u Moje delove, po želji u ogledalu", onClick: () => openParts(m.p) },
-        { label: "Limeni deo ovde…", title: "Ploča isečena po meri: oblik, zaobljeni uglovi, rupe", onClick: () => actions.newPlate([viewPlace(view, m.p, defaultDepth())], "") },
         ...(open ? (["separator", ...assemblies.menu(sel)] satisfies MenuItem[]) : []),
         "separator",
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(everything()) },
@@ -785,7 +787,7 @@ export function SketchEditor(props: SketchEditorProps) {
       drawing,
       { label: n > 1 ? `Sačuvaj kao moj deo (${n})…` : "Sačuvaj kao moj deo…", title: SAVE_PART_TITLE, onClick: () => setSavePartFor(sel) },
       "separator",
-      { label: "Dodaj deo ovde…", onClick: () => openAddDialog(m.p) },
+      { label: "Dodaj šipku po merama…", title: "Početak, dužina i ugao ukucani umesto crtanja", onClick: () => openAddDialog(m.p) },
       { label: "Ubaci moj deo…", onClick: () => openParts(m.p) },
       { label: n > 1 ? `Ukloni (${n})` : "Ukloni", shortcut: "Del", danger: true, onClick: deleteSelected },
     ];
@@ -1010,8 +1012,19 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     if (editing && tool === "stretch" && memberAttr != null) {
       const i = Number(memberAttr);
-      props.onSelect([i]);
-      drag.current = { kind: "stretch", ...base, i, startP: toSvg(e.clientX, e.clientY), start: members, key: nextKey() };
+      const startP = toSvg(e.clientX, e.clientY);
+      // Ctrl turns "Ceo model" the other way for this pull, as in 3D.
+      if (pullWhole !== (e.ctrlKey || e.metaKey)) {
+        props.onSelect([i]);
+        drag.current = { kind: "stretch", ...base, i, startP, start: members, key: nextKey() };
+        return;
+      }
+      const m = members[i];
+      const [a2, b2] = [project(view, m.a), project(view, m.b)];
+      const end = (startP[0] - a2[0]) ** 2 + (startP[1] - a2[1]) ** 2 <= (startP[0] - b2[0]) ** 2 + (startP[1] - b2[1]) ** 2 ? "a" : "b";
+      const with_ = selSet.has(i) ? sel : [i];
+      if (!selSet.has(i)) props.onSelect([i]);
+      drag.current = { kind: "pullEnd", ...base, i, end, startP, start: members, startPanels: panels, sel: with_, key: nextKey() };
       return;
     }
     if (!drawing && memberAttr != null) {
@@ -1223,6 +1236,10 @@ export function SketchEditor(props: SketchEditorProps) {
       setLive({ p, text: `${countPieces(next.length)}${e.altKey ? " · samo ceo deo unutra (Alt)" : ""}` });
       return;
     }
+    if (d.kind === "pullEnd") {
+      pullEndDrag(d, p, free);
+      return;
+    }
     if (d.kind === "stretch") {
       stretchDrag(d, p, free);
       return;
@@ -1427,6 +1444,32 @@ export function SketchEditor(props: SketchEditorProps) {
       setLive({ p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t], text: `${slideText(m, { at: d.at, label: null })}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : ""}` });
     }
     return true;
+  }
+
+  /** The nearer end of a piece follows the pointer along the piece: it gets longer or shorter by whole 10 mm (Shift: by 1 mm). */
+  function pullEndDrag(d: Extract<Drag, { kind: "pullEnd" }>, p: P2, free: boolean) {
+    const m = d.start[d.i];
+    const [a2, b2] = [project(view, m.a), project(view, m.b)];
+    const seen = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
+    const length = distance(m.a, m.b);
+    if (seen < 1 || length < 1) {
+      setLive({ p, text: "Ova šipka se ovde vidi s kraja: povuci je u drugom pogledu" });
+      return;
+    }
+    const sign = d.end === "b" ? 1 : -1;
+    const dir: Vec3 = [0, 1, 2].map((k) => (sign * (m.b[k] - m.a[k])) / length) as Vec3;
+    const along: P2 = [(sign * (b2[0] - a2[0])) / seen, (sign * (b2[1] - a2[1])) / seen];
+    const raw = (((p[0] - d.startP[0]) * along[0] + (p[1] - d.startP[1]) * along[1]) * length) / seen;
+    const delta = free ? round1(raw) : Math.round(raw / STEP) * STEP;
+    const spot = { kind: "bar" as const, index: d.i, end: d.end, p: m[d.end], dir, length };
+    const r = pulled({ members: d.start, panels: d.startPanels }, pulledWith(d.start, d.sel, spot, false), dir, delta);
+    if ("error" in r) {
+      props.onDrawingChange(d.start, d.startPanels, d.key);
+      setLive({ p, text: r.error });
+      return;
+    }
+    props.onDrawingChange(r.members, r.panels, d.key);
+    setLive({ p, text: `${number(Math.round(length + delta))} mm (${delta >= 0 ? "+" : "−"}${number(Math.abs(delta), delta % 1 ? 1 : 0)})` });
   }
 
   /**
@@ -1699,7 +1742,7 @@ export function SketchEditor(props: SketchEditorProps) {
             { value: "select", label: "↖ Izbor" },
             ...(editing ? [{ value: "draw" as const, label: "✏ Crtaj" }] : []),
             ...(editing ? [{ value: "plate" as const, label: "▭ Ploča" }] : []),
-            ...(editing ? [{ value: "stretch" as const, label: "↔ Razvuci" }] : []),
+            ...(editing ? [{ value: "stretch" as const, label: "⇥ Povuci" }] : []),
             { value: "measure", label: "📏 Meri" },
             { value: "angle", label: "📐 Ugao" },
           ]}
@@ -1716,9 +1759,9 @@ export function SketchEditor(props: SketchEditorProps) {
             <button
               className="rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400"
               onClick={() => openAddDialog(null)}
-              title="Dodaj deo unosom mera (i desni klik na crtež → Dodaj deo ovde)"
+              title="Početak, dužina i ugao ukucani umesto crtanja (i desni klik na crtež)"
             >
-              + Dodaj deo
+              + Šipka po merama
             </button>
             <button
               className="rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400"
@@ -1839,9 +1882,21 @@ export function SketchEditor(props: SketchEditorProps) {
           )}
 
           {editing && tool === "stretch" && (
-            <div className="rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
-              Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju. Po
-              10 mm, Shift po 1 mm. Tačnu meru upiši klikom na kotu.
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
+              <button
+                className={`rounded border px-2 py-0.5 font-semibold ${pullWhole ? "border-spark-500 bg-spark-500/20 text-spark-200" : "border-steel-600 text-steel-300 hover:border-steel-400"}`}
+                aria-pressed={pullWhole}
+                title="Sve iza povučenog kraja ide zajedno, pa se ceo model razvlači (Ctrl)"
+                onClick={() => setPullWhole(!pullWhole)}
+              >
+                ↔ Ceo model
+              </button>
+              <span>
+                {pullWhole
+                  ? "Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju."
+                  : "Uhvati šipku bliže kraju koji povlačiš i vuci: produžava se ili skraćuje, a izabrane paralelne šipke idu zajedno. Ctrl razvlači ceo model."}{" "}
+                Po 10 mm, Shift po 1 mm. Tačnu meru upiši klikom na kotu.
+              </span>
             </div>
           )}
 

@@ -13,7 +13,7 @@ import { setClipboard } from "@/lib/sketch/clipboard";
 import { NEW_GROUP, touchedGroup } from "@/lib/sketch/draw";
 import { nextBarLabel } from "@/lib/sketch/labels";
 import { canTurn } from "@/lib/sketch/ops";
-import { barEndPlaces, type PlatePlace } from "@/lib/sketch/platePlaces";
+import type { PlatePlace } from "@/lib/sketch/platePlaces";
 import type { ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { boxOf, centreShift, distributeShifts, gapsAround, inMiddle, mirrorAcross, mirrorBeside, shifted, type Axis, type Sign } from "@/lib/viewer3d/arrange";
@@ -153,9 +153,6 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
           { label: "Do ivice šipke", title: "Kraj staje uz bližu stranu šipke u koju ulazi; tačna mera za sečenje", onClick: () => moveEnds(sel, "face") },
           { label: "Do sredine šipke", title: "Kraj na osi šipke u koju ulazi (mera od sredine do sredine)", onClick: () => moveEnds(sel, "centre") },
           { label: "Kroz, do spoljne ivice", title: "Kraj prolazi kroz šipku do njene dalje strane", onClick: () => moveEnds(sel, "outer") },
-          ...(n === 1
-            ? (["separator", { label: "Limeni deo na kraj šipke…", title: "Ankerska ili završna ploča preko kraja šipke: oblik i rupe po meri", onClick: () => newPlate(barEndPlaces(members[sel[0]]), members[sel[0]].group) }] satisfies MenuItem[])
-            : []),
         ],
       },
     ];

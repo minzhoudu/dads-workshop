@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { faceSize } from "@/lib/geometry";
-import { cutSummary, makeMiter, resolveCuts } from "@/lib/joints";
+import { cutSummary, resolveCuts } from "@/lib/joints";
 import { number, pieces } from "@/lib/format";
 import { MAX_COORD, MAX_LABEL } from "@/lib/limits";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
@@ -49,7 +48,6 @@ export function MembersEditor({
   onSelect: (sel: number[]) => void;
 }) {
   const defaultCode = profiles.find((p) => p.code === "KV-40x40x1.8")?.code ?? profiles[0]?.code ?? "";
-  const [frame, setFrame] = useState({ w: 1000, h: 1000, profile: defaultCode, x: 0, y: 0, z: 0, miter: false });
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   const selSet = new Set(selected);
   const [showPos, setShowPos] = useState(false);
@@ -107,35 +105,6 @@ export function MembersEditor({
         : { group: "Delovi", label: "Nova šipka", profileCode: defaultCode, a: [0, 0, 0], b: [1000, 0, 0] },
     ]);
     onSelect([members.length]);
-  }
-
-  function addFrame() {
-    const p = profiles.find((x) => x.code === frame.profile);
-    if (!p) return;
-    const f = faceSize(p);
-    const { w, h, x, y, z } = frame;
-    const group = `Ram ${w}×${h}`;
-    const n = members.length;
-    let next: MemberDraft[] = [
-      ...members,
-      { group, label: "Levi stub", profileCode: p.code, a: [x + f / 2, y, z], b: [x + f / 2, y + h, z] },
-      { group, label: "Desni stub", profileCode: p.code, a: [x + w - f / 2, y, z], b: [x + w - f / 2, y + h, z] },
-      { group, label: "Donja prečka", profileCode: p.code, a: [x + f, y + f / 2, z], b: [x + w - f, y + f / 2, z] },
-      { group, label: "Gornja prečka", profileCode: p.code, a: [x + f, y + h - f / 2, z], b: [x + w - f, y + h - f / 2, z] },
-    ];
-    if (frame.miter) {
-      for (const [i, j] of [
-        [n, n + 2],
-        [n, n + 3],
-        [n + 1, n + 2],
-        [n + 1, n + 3],
-      ]) {
-        const r = makeMiter(next, i, j, byCode);
-        if (!("error" in r)) next = r;
-      }
-    }
-    onChange(next);
-    onSelect([0, 1, 2, 3].map((k) => members.length + k));
   }
 
   const rowClass = (i: number) => `${selSet.has(i) ? "bg-spark-500/20" : "hover:bg-steel-850"} cursor-pointer select-none`;
@@ -204,44 +173,6 @@ export function MembersEditor({
           </InfoTip>
         </span>
       </div>
-
-      {!readOnly && (
-        <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg bg-steel-850 p-3 sm:grid-cols-4 lg:grid-cols-8">
-          <div className="col-span-2 text-xs font-semibold text-steel-300 sm:col-span-4 lg:col-span-8">Brzo dodavanje pravougaonog rama</div>
-          <label className="block">
-            <span className="label">Širina</span>
-            <NumberField value={frame.w} min={50} max={20000} unit="mm" onChange={(w) => setFrame({ ...frame, w })} />
-          </label>
-          <label className="block">
-            <span className="label">Visina</span>
-            <NumberField value={frame.h} min={50} max={20000} unit="mm" onChange={(h) => setFrame({ ...frame, h })} />
-          </label>
-          <label className="block col-span-2">
-            <span className="label">Profil</span>
-            <ProfileSelect profiles={profiles} value={frame.profile} onChange={(profile) => setFrame({ ...frame, profile })} />
-          </label>
-          <label className="block">
-            <span className="label">Početak ↔ desno</span>
-            <NumberField value={frame.x} min={-MAX_COORD} max={MAX_COORD} onChange={(x) => setFrame({ ...frame, x })} />
-          </label>
-          <label className="block">
-            <span className="label">Početak ⤢ dubina</span>
-            <NumberField value={frame.z} min={-MAX_COORD} max={MAX_COORD} onChange={(z) => setFrame({ ...frame, z })} />
-          </label>
-          <label className="block">
-            <span className="label">Uglovi</span>
-            <select className="input" value={frame.miter ? "miter" : "butt"} onChange={(e) => setFrame({ ...frame, miter: e.target.value === "miter" })}>
-              <option value="butt">Sučeono</option>
-              <option value="miter">Gerung 45°</option>
-            </select>
-          </label>
-          <div className="flex items-end">
-            <button className="btn btn-ghost w-full" onClick={addFrame}>
-              + Ram
-            </button>
-          </div>
-        </div>
-      )}
 
       <div ref={scrollRef} className="relative max-h-[min(60vh,520px)] overflow-auto rounded-md border border-steel-800">
         <table className={`table-base ${!readOnly ? "min-w-[1290px]" : showPos ? "min-w-[1100px]" : "min-w-[720px]"}`}>
