@@ -314,8 +314,22 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
   );
 }
 
+/** Which end of each chosen piece stays put when they all get one length. */
+type Keep = "top" | "bottom" | End;
+const KEEP_WORDS: Record<Keep, string> = { top: "gornji kraj", bottom: "donji kraj", a: "kraj A", b: "kraj B" };
+
+/** The end of `m` that stays: by height, or A for a piece that lies level. */
+function keptEnd(m: MemberDraft, keep: Keep): End {
+  if (keep === "a" || keep === "b") return keep;
+  if (Math.abs(m.a[1] - m.b[1]) < 1) return "a";
+  return m.a[1] > m.b[1] === (keep === "top") ? "a" : "b";
+}
+
 function Multi({ members, selected, profiles, byCode, editing, onChange }: Props) {
   const list = selected.map((i) => members[i]);
+  const [keep, setKeep] = useState<Keep>("top");
+  const lengths = list.map((m) => round1(distance(m.a, m.b)));
+  const sameLength = lengths.every((l) => l === lengths[0]);
   const total = list.reduce((s, m) => s + distance(m.a, m.b), 0);
   const codes = new Set(list.map((m) => m.profileCode));
   const sameCode = codes.size === 1 ? list[0].profileCode : null;
@@ -348,6 +362,42 @@ function Multi({ members, selected, profiles, byCode, editing, onChange }: Props
         <div>
           <div className="label">Profil</div>
           <div className="text-sm">{sameCode ? (byCode.get(sameCode)?.name ?? sameCode) : "različiti"}</div>
+        </div>
+      )}
+      {editing && (
+        <div className="flex items-end gap-2">
+          <label className="block w-36">
+            <span className="label">Dužina za sve</span>
+            <NumberField
+              key={selected.join(",")}
+              late
+              label="Dužina za sve izabrane"
+              value={lengths[0]}
+              mixed={!sameLength}
+              min={1}
+              max={30000}
+              unit="mm"
+              onChange={(v) => {
+                const set = new Set(selected);
+                onChange(members.map((m, i) => (set.has(i) ? setLength(m, v, keptEnd(m, keep)) : m)));
+              }}
+            />
+          </label>
+          <label className="block">
+            <span className="label">U mestu stoji</span>
+            <select
+              className="input"
+              value={keep}
+              onChange={(e) => setKeep(e.target.value as Keep)}
+              title="Koji kraj svake izabrane šipke ostaje gde jeste; pomera se drugi. Kod vodoravnih šipki „gornji“ i „donji“ znače kraj A."
+            >
+              {(Object.keys(KEEP_WORDS) as Keep[]).map((k) => (
+                <option key={k} value={k}>
+                  {KEEP_WORDS[k]}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       )}
       {turnable.length > 0 && (

@@ -649,6 +649,14 @@ export default function Viewer3D({
       setPickedFace({ face: f, at });
     };
     const places = f.end ? barEndPlaces(m).filter((x) => x.key === f.end) : platesOnFace(m, p, f, at);
+    // On a side of one of several chosen pieces, holes and hardware go on that side of all of them.
+    const all = selected.length > 1 && selSet.has(f.index) ? selected : [f.index];
+    const takeAll = () => {
+      if (all.length === 1) return take();
+      setSelPlate(null);
+      setPickedFace({ face: f, at });
+    };
+    const many = all.length > 1 ? ` (${all.length})` : "";
     return [
       ...(edit
         ? ([
@@ -656,16 +664,16 @@ export default function Viewer3D({
               ? []
               : [
                   {
-                    label: "Rupe na ovoj strani…",
-                    title: "Jedna ili više rupa odavde, na meru; po želji i kroz deo ispod",
-                    onClick: () => (take(), setHolesFor({ indices: [f.index], side: sideWord(m, f) })),
+                    label: `Rupe na ovoj strani…${many}`,
+                    title: all.length > 1 ? "Iste rupe na ovoj strani svih izabranih delova" : "Jedna ili više rupa odavde, na meru; po želji i kroz deo ispod",
+                    onClick: () => (takeAll(), setHolesFor({ indices: all, side: sideWord(m, f) })),
                   },
                   { label: "Buši klikom", shortcut: "H", title: "Rupa ide baš tamo gde klikneš", onClick: () => void chooseTool("hole") },
                 ]),
             {
-              label: f.end ? "Okov na ovaj kraj…" : "Okov na ovu stranu…",
+              label: `${f.end ? "Okov na ovaj kraj…" : "Okov na ovu stranu…"}${many}`,
               title: "Šarka, reza, točak, kapa…",
-              onClick: () => (take(), setFitFor({ indices: [f.index], side: f.end ? undefined : sideWord(m, f), end: f.end })),
+              onClick: () => (takeAll(), setFitFor({ indices: all, side: f.end ? undefined : sideWord(m, f), end: f.end })),
             },
             {
               label: f.end ? "Limeni deo na ovaj kraj…" : "Limeni deo na ovu stranu…",
