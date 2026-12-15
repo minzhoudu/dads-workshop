@@ -2,20 +2,19 @@ import { useState } from "react";
 import { AddPieceDialog } from "@/components/sketch/AddPieceDialog";
 import type { MenuItem } from "@/components/sketch/ContextMenu";
 import { FillDialog, type FillField } from "@/components/sketch/FillDialog";
-import { GroupDialog } from "@/components/sketch/GroupDialog";
 import { PlateEditor } from "@/components/sketch/PlateEditor";
+import { RowDialog, type RowDir, type RowSettings } from "@/components/sketch/RowDialog";
 import { showMessage } from "@/components/ui/dialogs";
-import { outOf, plateAssembly, within } from "@/lib/assembly";
+import { plateAssembly, within } from "@/lib/assembly";
 import { endsTo, type EndTo } from "@/lib/joints";
 import { barsOf, nextPanelLabel, PANEL_MATERIALS, panelCentre, placeOf, planFill, type FillPlan } from "@/lib/panels";
-import { addCopies, platesWith } from "@/lib/parts";
-import { setClipboard } from "@/lib/sketch/clipboard";
-import { NEW_GROUP, touchedGroup } from "@/lib/sketch/draw";
+import { addCopies } from "@/lib/parts";
 import { nextBarLabel } from "@/lib/sketch/labels";
 import { canTurn } from "@/lib/sketch/ops";
-import { barEndPlaces, type PlatePlace } from "@/lib/sketch/platePlaces";
-import type { ViewDef } from "@/lib/sketch/views";
+import type { PlatePlace } from "@/lib/sketch/platePlaces";
+import { worldDelta, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { copied } from "@/lib/viewer3d/change";
 import { boxOf, centreShift, distributeShifts, gapsAround, inMiddle, mirrorAcross, mirrorBeside, shifted, type Axis, type Sign } from "@/lib/viewer3d/arrange";
 
 /** The axes as the menus name them. */
@@ -30,14 +29,33 @@ const BESIDE: { axis: Axis; sign: Sign; label: string }[] = [
 ];
 const AXES3 = [0, 1, 2] as const;
 
+/** The ways a row of copies goes in the 3D view: along the model's axes. */
+const MODEL_DIRS: RowDir[] = [
+  { key: "x+", label: "→ desno", d: [1, 0, 0] },
+  { key: "x-", label: "← levo", d: [-1, 0, 0] },
+  { key: "y+", label: "↑ gore", d: [0, 1, 0] },
+  { key: "y-", label: "↓ dole", d: [0, -1, 0] },
+  { key: "z+", label: "napred", d: [0, 0, 1] },
+  { key: "z-", label: "nazad", d: [0, 0, -1] },
+];
+
+/** The ways a row of copies goes in a 2D view: across and up the screen. */
+function screenDirs(view: ViewDef): RowDir[] {
+  const at = (x: number, y: number) => worldDelta(view, [x, y]);
+  return [
+    { key: "right", label: "→ desno", d: at(1, 0) },
+    { key: "left", label: "← levo", d: at(-1, 0) },
+    { key: "up", label: "↑ gore", d: at(0, -1) },
+    { key: "down", label: "↓ dole", d: at(0, 1) },
+  ];
+}
+
 interface Args {
   members: MemberDraft[];
   panels: PanelDraft[];
   byCode: Map<string, ProfileLite>;
   profiles: ProfileLite[];
   open: string | null;
-  /** The piece can't be changed now (it stands outside the open assembly). */
-  isLocked: (i: number) => boolean;
   selected: number[];
   onSelect: (indices: number[]) => void;
   onSelectPlate: (k: number | null) => void;
@@ -52,12 +70,15 @@ interface Args {
  * on bar ends, bar ends and turned profiles, groups, laying pieces out evenly and mirrored, and a
  * piece typed in. Gives the menu entries for them and the dialogs they open.
  */
-export function useEditActions({ members, panels, byCode, profiles, open, isLocked, selected, onSelect, onSelectPlate, apply, applyDrawing, onDone }: Args) {
+export function useEditActions({ members, panels, byCode, profiles, open, selected, onSelect, onSelectPlate, apply, applyDrawing, onDone }: Args) {
   const [fillFor, setFillFor] = useState<{ plan: FillPlan; count: number; edit?: number; fromClick?: boolean; fields?: FillField[] } | null>(null);
   /** The sheet-metal part editor: plate `edit`, or a new one at one of `places`. */
   const [plateFor, setPlateFor] = useState<{ initial: PanelDraft; edit?: number; places?: PlatePlace[] } | null>(null);
-  const [groupFor, setGroupFor] = useState<number[] | null>(null);
   const [addFrom, setAddFrom] = useState<{ at: Vec3; seen?: ViewDef } | null>(null);
+  /** The row-of-copies dialog for pieces `sel`, with the ways the view offers. */
+  const [rowFor, setRowFor] = useState<{ sel: number[]; dirs: RowDir[] } | null>(null);
+  /** What the row dialog was last filled in with, offered again. */
+  const [lastRow, setLastRow] = useState<RowSettings>({ count: 4, spacing: 120, dir: "" });
 
   const close = (put: (v: null) => void) => {
     put(null);
@@ -75,7 +96,6 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
       onSelectPlate(edit ?? panels.length);
     });
   }
-
 
   /** The fill dialog again for plate `k`, for the bars it lies on. */
   function editFill(k: number) {
@@ -96,8 +116,9 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
   const editShape = (k: number) => panels[k] && setPlateFor({ initial: panels[k], edit: k });
 
   /** A new sheet-metal part at one of `places`. */
-  function newPlate(places: PlatePlace[], group: string) {
-    if (places.length) setPlateFor({ initial: { group, label: nextPanelLabel(panels), material: "LIM_3_1250x2500", ...places[0].frame(200, 200) }, places });
+  function newPlate(places: PlatePlace[]) {
+    if (places.length)
+      setPlateFor({ initial: { group: "", label: nextPanelLabel(panels), material: "LIM_3_1250x2500", ...places[0].frame(200, 200) }, places });
   }
 
   const setMaterial = (k: number, material: string) =>
@@ -109,9 +130,14 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
   function plateMenu(k: number): MenuItem[] {
     const p = panels[k];
     return [
-      ...(p.cut ? [] : [{ label: "Izmeni…", title: "Gde stoji (preko šipki ili u otvoru), sa koje strane, uvlačenje ivica i materijal", onClick: () => editFill(k) }]),
+      ...(p.cut
+        ? []
+        : [{ label: "Izmeni…", title: "Gde stoji (preko šipki ili u otvoru), sa koje strane, uvlačenje ivica i materijal", onClick: () => editFill(k) }]),
       { label: p.cut ? "Izmeni oblik i rupe…" : "Oblik i rupe…", title: "Mere, materijal, zaobljeni uglovi i rupe", onClick: () => editShape(k) },
-      { label: "Materijal", items: PANEL_MATERIALS.map((mat) => ({ label: `${mat.code === p.material ? "✓ " : ""}${mat.label}`, onClick: () => setMaterial(k, mat.code) })) },
+      {
+        label: "Materijal",
+        items: PANEL_MATERIALS.map((mat) => ({ label: `${mat.code === p.material ? "✓ " : ""}${mat.label}`, onClick: () => setMaterial(k, mat.code) })),
+      },
     ];
   }
 
@@ -153,9 +179,6 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
           { label: "Do ivice šipke", title: "Kraj staje uz bližu stranu šipke u koju ulazi; tačna mera za sečenje", onClick: () => moveEnds(sel, "face") },
           { label: "Do sredine šipke", title: "Kraj na osi šipke u koju ulazi (mera od sredine do sredine)", onClick: () => moveEnds(sel, "centre") },
           { label: "Kroz, do spoljne ivice", title: "Kraj prolazi kroz šipku do njene dalje strane", onClick: () => moveEnds(sel, "outer") },
-          ...(n === 1
-            ? (["separator", { label: "Limeni deo na kraj šipke…", title: "Ankerska ili završna ploča preko kraja šipke: oblik i rupe po meri", onClick: () => newPlate(barEndPlaces(members[sel[0]]), members[sel[0]].group) }] satisfies MenuItem[])
-            : []),
         ],
       },
     ];
@@ -169,6 +192,19 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
     applyDrawing(next.members, next.panels, undefined, () => onSelect(next.added));
   }
 
+  /** Asks for a row of copies of pieces `sel`: in a 2D view `seen` the ways go across and up its screen. */
+  function startRow(sel: number[], seen?: ViewDef) {
+    if (sel.length) setRowFor({ sel, dirs: seen ? screenDirs(seen) : MODEL_DIRS });
+  }
+
+  /** `count` more copies of pieces `sel` with the plates on them, each `spacing` mm further along `d`; all of them stay selected. */
+  function makeRow(sel: number[], { count, spacing }: RowSettings, d: Vec3) {
+    const step: Vec3 = [d[0] * spacing, d[1] * spacing, d[2] * spacing];
+    const r = copied({ members, panels }, byCode, { members: sel, plate: null }, { kind: "shift", d: step }, { n: count, divide: false }, open);
+    if ("error" in r) void showMessage({ title: "Kopije nisu napravljene", message: r.error });
+    else applyDrawing(r.members, r.panels, undefined, () => onSelect([...sel, ...r.target.members]));
+  }
+
   function toOtherSide(sel: number[], axis: Axis) {
     const r = mirrorAcross({ members, panels }, sel, axis, open);
     const at = new Map(sel.map((i, k) => [i, r.pieces[k]]));
@@ -179,7 +215,8 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
     );
   }
 
-  function arrangeMenu(sel: number[]): MenuItem[] {
+  /** Laying out and copying the selection; `seen` is the 2D view the menu is opened in, for the ways a row goes. */
+  function arrangeMenu(sel: number[], seen?: ViewDef): MenuItem[] {
     const gaps = gapsAround(members, sel, byCode);
     const spread = AXES3.map((axis) => distributeShifts(members, sel, byCode, axis, open));
     const centre = AXES3.map((axis) => centreShift(gaps, axis));
@@ -204,13 +241,23 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
         ],
       },
       {
-        label: "Ogledalo",
+        label: "Kopije i nizovi",
         items: [
-          ...BESIDE.map((b) => ({ label: b.label, title: "Kopija u ogledalu tik uz izabrano", onClick: () => addMirrored(mirrorBeside({ members, panels }, sel, byCode, b.axis, b.sign, open)) })),
+          { label: "Niz kopija…", title: "Npr. letvice ograde: koliko još komada, na kom razmaku i u kom pravcu", onClick: () => startRow(sel, seen) },
+          "separator",
+          ...BESIDE.map((b) => ({
+            label: `Ogledalo ${b.label.toLowerCase()}`,
+            title: "Kopija u ogledalu tik uz izabrano",
+            onClick: () => addMirrored(mirrorBeside({ members, panels }, sel, byCode, b.axis, b.sign, open)),
+          })),
           ...(across.length
             ? ([
                 "separator",
-                ...across.map((axis) => ({ label: `Kopiraj na drugu stranu ${ALONG[axis]}`, title: "Na isto mesto sa druge strane celog modela, npr. noga sa leve na desnu stranu", onClick: () => addMirrored(mirrorAcross({ members, panels }, sel, axis, open)) })),
+                ...across.map((axis) => ({
+                  label: `Kopiraj na drugu stranu ${ALONG[axis]}`,
+                  title: "Na isto mesto sa druge strane celog modela, npr. noga sa leve na desnu stranu",
+                  onClick: () => addMirrored(mirrorAcross({ members, panels }, sel, axis, open)),
+                })),
                 ...across.map((axis) => ({ label: `Prebaci na drugu stranu ${ALONG[axis]}`, onClick: () => toOtherSide(sel, axis) })),
               ] satisfies MenuItem[])
             : []),
@@ -219,48 +266,14 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
     ];
   }
 
-  // ---- groups ----
-
-  const groupNames = [...new Set(members.map((m) => m.group))];
-  const groupPieces = (group: string) => members.flatMap((m, i) => (m.group === group && !isLocked(i) ? [i] : []));
-  const platesFor = (indices: number[]) => platesWith(members, panels, indices).map((k) => panels[k]);
-
-  function newGroupName() {
-    for (let n = groupNames.length + 1; ; n++) if (!groupNames.includes(`Grupa ${n}`)) return `Grupa ${n}`;
-  }
-
-  /** The entries for a group; without `editing` only those that change nothing. */
-  function groupMenu(sel: number[], group: string, editing: boolean, duplicate: (indices: number[]) => void): MenuItem {
-    const n = sel.length;
-    return {
-      label: `Grupa „${group || "Bez grupe"}“`,
-      items: [
-        { label: "Izaberi celu grupu", onClick: () => onSelect(groupPieces(group)) },
-        {
-          label: "Kopiraj celu grupu",
-          onClick: () => {
-            const all = groupPieces(group);
-            setClipboard(
-              outOf(all.map((i) => members[i]), open),
-              outOf(platesFor(all), open),
-            );
-          },
-        },
-        ...(editing
-          ? ([
-              { label: "Dupliraj celu grupu", onClick: () => duplicate(groupPieces(group)) },
-              "separator",
-              { label: n > 1 ? `Nova grupa od izabranih (${n})…` : "Nova grupa od izabranog…", onClick: () => setGroupFor(sel) },
-            ] satisfies MenuItem[])
-          : []),
-      ],
-    };
-  }
-
   /** A piece typed in by its measures, from the end of the selected one, or beside the model. */
   function addTyped() {
     if (selected.length === 1) return setAddFrom({ at: members[selected[0]].b });
-    const box = boxOf(members, members.flatMap((m, i) => (open === null || within(m.assembly, open) ? [i] : [])), byCode);
+    const box = boxOf(
+      members,
+      members.flatMap((m, i) => (open === null || within(m.assembly, open) ? [i] : [])),
+      byCode,
+    );
     setAddFrom({ at: box ? [box.min[0], box.min[1], box.max[2] + 100] : [0, 0, 0] });
   }
 
@@ -273,7 +286,11 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
           fields={fillFor.fields}
           fromClick={fillFor.fromClick}
           initialLabel={fillFor.edit !== undefined ? panels[fillFor.edit].label : nextPanelLabel(panels)}
-          editing={fillFor.edit !== undefined ? { place: placeOf(panels[fillFor.edit]), material: panels[fillFor.edit].material, inset: panels[fillFor.edit].inset ?? 0 } : undefined}
+          editing={
+            fillFor.edit !== undefined
+              ? { place: placeOf(panels[fillFor.edit]), material: panels[fillFor.edit].material, inset: panels[fillFor.edit].inset ?? 0 }
+              : undefined
+          }
           onClose={() => close(setFillFor)}
           onSubmit={(panel) => {
             const k = fillFor.edit;
@@ -293,16 +310,17 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
           onClose={() => close(setPlateFor)}
         />
       )}
-      {groupFor && (
-        <GroupDialog
-          count={groupFor.length}
-          groups={groupNames}
-          initial={newGroupName()}
-          onClose={() => close(setGroupFor)}
-          onSubmit={(group) => {
-            const set = new Set(groupFor);
-            apply(members.map((m, i) => (set.has(i) ? { ...m, group } : m)));
-            close(setGroupFor);
+      {rowFor && (
+        <RowDialog
+          pieces={rowFor.sel.length}
+          dirs={rowFor.dirs}
+          initial={lastRow}
+          onClose={() => close(setRowFor)}
+          onSubmit={(s) => {
+            const way = rowFor.dirs.find((d) => d.key === s.dir) ?? rowFor.dirs[0];
+            setLastRow(s);
+            close(setRowFor);
+            if (way) makeRow(rowFor.sel, s, way.d);
           }}
         />
       )}
@@ -312,7 +330,6 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
           from={addFrom.seen}
           profiles={profiles}
           defaultProfile={members[selected[0]]?.profileCode ?? members[members.length - 1]?.profileCode ?? profiles[0]?.code ?? ""}
-          defaultGroup={touchedGroup(members, byCode, addFrom.at) ?? NEW_GROUP}
           nextLabel={nextBarLabel(members)}
           onClose={() => close(setAddFrom)}
           onAdd={(m) => {
@@ -324,5 +341,17 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
     </>
   );
 
-  return { barMenu, arrangeMenu, groupMenu, plateMenu, editFill, editShape, setMaterial, newPlate, newGroup: setGroupFor, addTyped, addAt: (at: Vec3, seen: ViewDef) => setAddFrom({ at, seen }), dialogs };
+  return {
+    barMenu,
+    arrangeMenu,
+    startRow,
+    plateMenu,
+    editFill,
+    editShape,
+    setMaterial,
+    newPlate,
+    addTyped,
+    addAt: (at: Vec3, seen: ViewDef) => setAddFrom({ at, seen }),
+    dialogs,
+  };
 }

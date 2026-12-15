@@ -20,7 +20,6 @@ const FROM: Record<string, string> = {
 
 const btn = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:opacity-40";
 
-
 interface Props {
   members: MemberDraft[];
   /** The pieces the panel is for: one, or several to drill alike. */
@@ -28,8 +27,6 @@ interface Props {
   byCode: Map<string, ProfileLite>;
   editing: boolean;
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
-  /** Without the rule above it, for a window of its own. */
-  bare?: boolean;
   /** A hole of the (single) piece to open for changing at once, by its index. */
   initialEdit?: number;
   /** The side offered first, "gore"…; the one picked in the 3D view. */
@@ -42,7 +39,7 @@ interface Props {
  * Holes in the selected piece: the list of them, and while editing a form that drills a row of holes
  * in every selected piece at once, from the side facing the chosen direction.
  */
-export function HolesPanel({ members, indices, byCode, editing, onChange, bare, initialEdit, initialSide, beyond }: Props) {
+export function HolesPanel({ members, indices, byCode, editing, onChange, initialEdit, initialSide, beyond }: Props) {
   const list = indices.map((i) => members[i]);
   const first = list[0];
   const single = indices.length === 1;
@@ -144,7 +141,7 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
   if (!editing && !total) return null;
 
   return (
-    <div className={bare ? "" : "mt-4 border-t border-steel-700 pt-3"}>
+    <div className="mt-4 border-t border-steel-700 pt-3">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Rupe</div>
         <div className="text-xs text-steel-400">
@@ -190,7 +187,13 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
                 )}
               </div>
               {editing && editK === k && (
-                <HoleEditor m={first} hole={h} profile={byCode.get(first.profileCode)} onChange={(patch) => changeHole(k, patch)} onDone={() => setEditK(null)} />
+                <HoleEditor
+                  m={first}
+                  hole={h}
+                  profile={byCode.get(first.profileCode)}
+                  onChange={(patch) => changeHole(k, patch)}
+                  onDone={() => setEditK(null)}
+                />
               )}
             </li>
           ))}
@@ -227,7 +230,10 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
               <NumberField value={step} min={1} max={30000} unit="mm" onChange={setStep} />
             </label>
           )}
-          <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Rupe raspoređene ravnomerno, sa istim razmakom od oba kraja (jedna rupa ide na sredinu)">
+          <label
+            className="flex items-center gap-1.5 pb-2 text-xs text-steel-300"
+            title="Rupe raspoređene ravnomerno, sa istim razmakom od oba kraja (jedna rupa ide na sredinu)"
+          >
             <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} />
             Ravnomerno, jednako od oba kraja
           </label>
@@ -244,7 +250,10 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
             </label>
           )}
           {beyond && (
-            <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Rupa ide kroz celu šipku i dalje kroz šipke i ploče koje leže uz nju, u istoj liniji (za zavrtanj kroz dva dela)">
+            <label
+              className="flex items-center gap-1.5 pb-2 text-xs text-steel-300"
+              title="Rupa ide kroz celu šipku i dalje kroz šipke i ploče koje leže uz nju, u istoj liniji (za zavrtanj kroz dva dela)"
+            >
               <input type="checkbox" checked={further} onChange={(e) => setFurther(e.target.checked)} />I kroz deo ispod
             </label>
           )}
@@ -288,7 +297,13 @@ function HoleEditor({
       </label>
       <label className="block w-28">
         <span className="label">Od kraja B</span>
-        <NumberField value={Math.round((len - hole.at) * 10) / 10} min={0} max={len} unit="mm" onChange={(v) => onChange({ at: Math.round((len - v) * 10) / 10 })} />
+        <NumberField
+          value={Math.round((len - hole.at) * 10) / 10}
+          min={0}
+          max={len}
+          unit="mm"
+          onChange={(v) => onChange({ at: Math.round((len - v) * 10) / 10 })}
+        />
       </label>
       <label className="block">
         <span className="label">Buši se</span>

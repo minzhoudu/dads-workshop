@@ -9,14 +9,12 @@ import { MAX_LABEL } from "@/lib/limits";
 import { partFromPieces, piecesWord, platesWord } from "@/lib/parts";
 import type { MemberDraft, PanelDraft } from "@/lib/types";
 
-/** The name a part is first offered: the pieces' group when they share one, else the first one's name. */
+/** The name a part is first offered: the assembly they are all in, else the first one's name. */
 function suggestedName(pieces: MemberDraft[]): string {
   // One assembly saved whole is named after it.
   const first = pieces[0]?.assembly;
   const around = first && levels(first).findLast((path) => pieces.every((m) => within(m.assembly, path)));
   if (around) return titleOf(around);
-  const groups = new Set(pieces.map((m) => m.group));
-  if (groups.size === 1 && pieces[0].group) return pieces[0].group;
   return pieces[0]?.label || "Moj deo";
 }
 
@@ -61,8 +59,8 @@ export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: Membe
       <h2 className="card-title">Sačuvaj kao moj deo</h2>
       {done ? (
         <p className="text-sm leading-relaxed text-steel-300">
-          Deo „{done}“ je sačuvan. U bilo kom projektu ga ubacuješ desnim klikom pored modela → <b>Ubaci moj deo…</b> (ili dugmetom{" "}
-          <b>Moji delovi</b> iznad modela), po želji i u ogledalu.
+          Deo „{done}“ je sačuvan. U bilo kom projektu ga ubacuješ desnim klikom pored modela → <b>Ubaci moj deo…</b> (ili dugmetom <b>Moji delovi</b> iznad
+          modela), po želji i u ogledalu.
         </p>
       ) : (
         <>

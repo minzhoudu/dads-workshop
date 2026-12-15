@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, isNull, ne, or, type Column } from "drizzle-orm";
 import type { CatalogItemLite, ItemDraft, MemberDraft, ProfileLite, SettingsLite } from "@/lib/types";
+import { groupsAsAssemblies } from "@/lib/generators";
 import { db } from "./index";
 import { provisionUser } from "./provision";
 import { catalogItems, profiles, projectItems, projectMembers, projects, settings } from "./schema";
@@ -105,7 +106,8 @@ export async function getProject(id: number, userId: string) {
     unitPrice: i.unitPrice,
     generated: i.generated,
   }));
-  return { ...project, members, items };
+  const drawing = groupsAsAssemblies(project.generator ?? "", members, project.panels);
+  return { ...project, members: drawing.members, panels: drawing.panels, items };
 }
 
 export type ProjectDetail = NonNullable<Awaited<ReturnType<typeof getProject>>>;

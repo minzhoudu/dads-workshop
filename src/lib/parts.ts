@@ -52,7 +52,7 @@ const r1 = (n: number) => Math.round(n * 10) / 10 || 0;
 
 /**
  * The pieces ready to keep as a part: moved so the lowest corner of their ends is at the origin, in
- * one group and one assembly named after the part, so an inserted part is picked with one click.
+ * one assembly named after the part, so an inserted part is picked with one click.
  * Assemblies inside it stay, with their links.
  */
 export function partFromPieces(pieces: MemberDraft[], name: string, panels: PanelDraft[] = []): { members: MemberDraft[]; panels: PanelDraft[] } {
@@ -60,12 +60,13 @@ export function partFromPieces(pieces: MemberDraft[], name: string, panels: Pane
   const all = [...pieces, ...panels];
   const around = all[0]?.assembly ? (levels(all[0].assembly).findLast((path) => all.every((x) => within(x.assembly, path))) ?? null) : null;
   const top = all.length > 1 ? pathIn(null, cleanName(name) || "Deo") : null;
-  const named = <T extends { assembly?: string }>(x: T): T => putIn(x, x.assembly && x.assembly !== around ? rebase(x.assembly, around, top) : (top ?? undefined));
+  const named = <T extends { assembly?: string }>(x: T): T =>
+    putIn(x, x.assembly && x.assembly !== around ? rebase(x.assembly, around, top) : (top ?? undefined));
   const min = [0, 1, 2].map((k) => Math.min(...pieces.flatMap((m) => [m.a[k], m.b[k]]), ...panels.flatMap((p) => panelCorners(p).map((c) => c[k]))));
   const shift = (p: Vec3): Vec3 => [r1(p[0] - min[0]), r1(p[1] - min[1]), r1(p[2] - min[2])];
   return {
-    members: pieces.map((m) => named({ ...m, group: name, a: shift(m.a), b: shift(m.b) })),
-    panels: panels.map((p) => named({ ...p, group: name, origin: shift(p.origin) })),
+    members: pieces.map((m) => named({ ...m, group: "", a: shift(m.a), b: shift(m.b) })),
+    panels: panels.map((p) => named({ ...p, group: "", origin: shift(p.origin) })),
   };
 }
 

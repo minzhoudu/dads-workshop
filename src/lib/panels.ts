@@ -224,14 +224,16 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
       const y0 = b0 + inset;
       const y1 = b1 - inset;
       if (x1 - x0 < 5 || y1 - y0 < 5) {
-        return { error: over ? "Polje je premalo za ploču." : "Između izabranih šipki nema otvora. Izaberi šipke sa svih strana polja ili stavi ploču preko rama." };
+        return {
+          error: over ? "Polje je premalo za ploču." : "Između izabranih šipki nema otvora. Izaberi šipke sa svih strana polja ili stavi ploču preko rama.",
+        };
       }
       const level = place === "over+" || place === "inside+" ? hi[2] : place === "over-" || place === "inside-" ? lo[2] : middle;
       // Over: the plate starts at the bars' face and grows outward. Inside: it lies flush with that face.
       const side: PanelDraft["side"] = place === "over+" || place === "inside-" ? 1 : place === "over-" || place === "inside+" ? -1 : 0;
       const origin = add(add(mul(e1, x0), mul(e2, y0)), mul(normal, level));
       return {
-        group: members[indices[0]]?.group ?? "Ploče",
+        group: "",
         label: "",
         material,
         origin: roundV(origin),
@@ -472,9 +474,7 @@ export function nestSheets(pieces: [number, number][], sheet: [number, number]):
       for (let y = 0; y < ny; y++) parts.push({ w: Math.min(SW, w - x * SW), h: Math.min(SH, h - y * SH), piece, split: nx * ny > 1, swap });
     }
   });
-  const oriented = parts
-    .map((p) => (p.h > p.w && p.h <= SW && p.w <= SH ? { ...p, w: p.h, h: p.w, swap: !p.swap } : p))
-    .sort((p, q) => q.h - p.h || q.w - p.w);
+  const oriented = parts.map((p) => (p.h > p.w && p.h <= SW && p.w <= SH ? { ...p, w: p.h, h: p.w, swap: !p.swap } : p)).sort((p, q) => q.h - p.h || q.w - p.w);
   const sheets: { rows: { y: number; used: number; h: number }[]; height: number; parts: SheetPart[] }[] = [];
   for (const p of oriented) {
     const part = (x: number, y: number): SheetPart => ({ x, y, w: p.w, h: p.h, piece: p.piece, turned: p.swap, split: p.split });
@@ -648,9 +648,7 @@ export function panelPolygon(view: ViewDef, p: PanelDraft): P2[] {
   const { w, h } = panelSize(p);
   if (p.cut && facesView(view, p)) return outlinePoints(p.cut, w, h).map((q) => project(view, panelPoint(p, q)));
   const corners = p.cut ? panelFaces(p).flatMap((z) => outlinePoints(p.cut, w, h).map((q) => panelPoint(p, q, z))) : panelCorners(p);
-  const pts = corners
-    .map((c) => project(view, c))
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const pts = corners.map((c) => project(view, c)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const turn = (o: P2, a: P2, b: P2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const half = (list: P2[]) => {
     const h: P2[] = [];

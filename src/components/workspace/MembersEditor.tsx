@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { faceSize } from "@/lib/geometry";
-import { cutSummary, makeMiter, resolveCuts } from "@/lib/joints";
+import { pathTitle } from "@/lib/assembly";
+import { cutSummary, resolveCuts } from "@/lib/joints";
 import { number, pieces } from "@/lib/format";
 import { MAX_COORD, MAX_LABEL } from "@/lib/limits";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
@@ -49,7 +49,6 @@ export function MembersEditor({
   onSelect: (sel: number[]) => void;
 }) {
   const defaultCode = profiles.find((p) => p.code === "KV-40x40x1.8")?.code ?? profiles[0]?.code ?? "";
-  const [frame, setFrame] = useState({ w: 1000, h: 1000, profile: defaultCode, x: 0, y: 0, z: 0, miter: false });
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   const selSet = new Set(selected);
   const [showPos, setShowPos] = useState(false);
@@ -91,7 +90,11 @@ export function MembersEditor({
     }
   }
 
-  const update = (i: number, patch: Partial<MemberDraft>, key?: string) => onChange(members.map((m, j) => (j === i ? { ...m, ...patch } : m)), key);
+  const update = (i: number, patch: Partial<MemberDraft>, key?: string) =>
+    onChange(
+      members.map((m, j) => (j === i ? { ...m, ...patch } : m)),
+      key,
+    );
   const setCoord = (i: number, end: "a" | "b", axis: number, v: number) => {
     const p = [...members[i][end]] as Vec3;
     p[axis] = v;
@@ -104,39 +107,13 @@ export function MembersEditor({
       ...members,
       last
         ? { ...last, label: "Nova šipka", a: [...last.a] as Vec3, b: [...last.b] as Vec3 }
-        : { group: "Delovi", label: "Nova šipka", profileCode: defaultCode, a: [0, 0, 0], b: [1000, 0, 0] },
+        : { group: "", label: "Nova šipka", profileCode: defaultCode, a: [0, 0, 0], b: [1000, 0, 0] },
     ]);
     onSelect([members.length]);
   }
 
-  function addFrame() {
-    const p = profiles.find((x) => x.code === frame.profile);
-    if (!p) return;
-    const f = faceSize(p);
-    const { w, h, x, y, z } = frame;
-    const group = `Ram ${w}×${h}`;
-    const n = members.length;
-    let next: MemberDraft[] = [
-      ...members,
-      { group, label: "Levi stub", profileCode: p.code, a: [x + f / 2, y, z], b: [x + f / 2, y + h, z] },
-      { group, label: "Desni stub", profileCode: p.code, a: [x + w - f / 2, y, z], b: [x + w - f / 2, y + h, z] },
-      { group, label: "Donja prečka", profileCode: p.code, a: [x + f, y + f / 2, z], b: [x + w - f, y + f / 2, z] },
-      { group, label: "Gornja prečka", profileCode: p.code, a: [x + f, y + h - f / 2, z], b: [x + w - f, y + h - f / 2, z] },
-    ];
-    if (frame.miter) {
-      for (const [i, j] of [
-        [n, n + 2],
-        [n, n + 3],
-        [n + 1, n + 2],
-        [n + 1, n + 3],
-      ]) {
-        const r = makeMiter(next, i, j, byCode);
-        if (!("error" in r)) next = r;
-      }
-    }
-    onChange(next);
-    onSelect([0, 1, 2, 3].map((k) => members.length + k));
-  }
+  /** The assembly the piece is in, for reading; a dash when it stands alone. */
+  const sklop = (m: MemberDraft) => (m.assembly ? pathTitle(m.assembly) : "—");
 
   const rowClass = (i: number) => `${selSet.has(i) ? "bg-spark-500/20" : "hover:bg-steel-850"} cursor-pointer select-none`;
   /** Row number; clicking it selects the row (also in edit mode, where the other cells are inputs). */
@@ -183,19 +160,21 @@ export function MembersEditor({
         </p>
         <span className="inline-flex items-center gap-2">
           {readOnly && (
-            <button className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 font-semibold text-steel-300 hover:border-steel-400" onClick={() => setShowPos((v) => !v)}>
+            <button
+              className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 font-semibold text-steel-300 hover:border-steel-400"
+              onClick={() => setShowPos((v) => !v)}
+            >
               {showPos ? "Sakrij položaj" : "Prikaži položaj"}
             </button>
           )}
           <span className="text-steel-400">Šta je položaj?</span>
           <InfoTip align="right" label="Šta je položaj šipke">
             <p>
-              Za sečenje ti treba samo <b>dužina</b>. Položaj služi programu da zna gde koja šipka stoji, pa da nacrta crtež, 3D i
-              spojeve.
+              Za sečenje ti treba samo <b>dužina</b>. Položaj služi programu da zna gde koja šipka stoji, pa da nacrta crtež, 3D i spojeve.
             </p>
             <p className="mt-2">
-              Za svaku šipku pišu dve tačke: <b>početak</b> i <b>kraj</b>, na sredini profila. Svaka tačka je data sa tri mere u mm,
-              od iste nulte tačke predmeta (obično donji levi ugao):
+              Za svaku šipku pišu dve tačke: <b>početak</b> i <b>kraj</b>, na sredini profila. Svaka tačka je data sa tri mere u mm, od iste nulte tačke
+              predmeta (obično donji levi ugao):
             </p>
             <p className="mt-1">
               <b>↔ desno</b> – koliko je udesno, <b>↕ gore</b> – koliko je iznad poda, <b>⤢ dubina</b> – koliko je napred ili nazad.
@@ -205,44 +184,6 @@ export function MembersEditor({
         </span>
       </div>
 
-      {!readOnly && (
-        <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg bg-steel-850 p-3 sm:grid-cols-4 lg:grid-cols-8">
-          <div className="col-span-2 text-xs font-semibold text-steel-300 sm:col-span-4 lg:col-span-8">Brzo dodavanje pravougaonog rama</div>
-          <label className="block">
-            <span className="label">Širina</span>
-            <NumberField value={frame.w} min={50} max={20000} unit="mm" onChange={(w) => setFrame({ ...frame, w })} />
-          </label>
-          <label className="block">
-            <span className="label">Visina</span>
-            <NumberField value={frame.h} min={50} max={20000} unit="mm" onChange={(h) => setFrame({ ...frame, h })} />
-          </label>
-          <label className="block col-span-2">
-            <span className="label">Profil</span>
-            <ProfileSelect profiles={profiles} value={frame.profile} onChange={(profile) => setFrame({ ...frame, profile })} />
-          </label>
-          <label className="block">
-            <span className="label">Početak ↔ desno</span>
-            <NumberField value={frame.x} min={-MAX_COORD} max={MAX_COORD} onChange={(x) => setFrame({ ...frame, x })} />
-          </label>
-          <label className="block">
-            <span className="label">Početak ⤢ dubina</span>
-            <NumberField value={frame.z} min={-MAX_COORD} max={MAX_COORD} onChange={(z) => setFrame({ ...frame, z })} />
-          </label>
-          <label className="block">
-            <span className="label">Uglovi</span>
-            <select className="input" value={frame.miter ? "miter" : "butt"} onChange={(e) => setFrame({ ...frame, miter: e.target.value === "miter" })}>
-              <option value="butt">Sučeono</option>
-              <option value="miter">Gerung 45°</option>
-            </select>
-          </label>
-          <div className="flex items-end">
-            <button className="btn btn-ghost w-full" onClick={addFrame}>
-              + Ram
-            </button>
-          </div>
-        </div>
-      )}
-
       <div ref={scrollRef} className="relative max-h-[min(60vh,520px)] overflow-auto rounded-md border border-steel-800">
         <table className={`table-base ${!readOnly ? "min-w-[1290px]" : showPos ? "min-w-[1100px]" : "min-w-[720px]"}`}>
           <thead className="sticky top-0 z-10 bg-steel-900">
@@ -251,7 +192,7 @@ export function MembersEditor({
                 #
               </th>
               <th rowSpan={withPos ? 2 : 1} className="w-36">
-                Grupa
+                Sklop
               </th>
               <th rowSpan={withPos ? 2 : 1} className="w-40">
                 Naziv
@@ -292,7 +233,7 @@ export function MembersEditor({
               readOnly ? (
                 <tr key={i} data-row={i} className={rowClass(i)} onClick={(e) => pick(i, e)}>
                   {rowNo(i)}
-                  <td className="text-steel-300">{m.group}</td>
+                  <td className="text-steel-300">{sklop(m)}</td>
                   <td>{m.label}</td>
                   <td className="text-steel-300">{byCode.get(m.profileCode)?.name ?? m.profileCode}</td>
                   {lengthCell(i)}
@@ -309,11 +250,17 @@ export function MembersEditor({
               ) : (
                 <tr key={i} data-row={i} className={selSet.has(i) ? "bg-spark-500/20" : ""} onFocusCapture={() => !selSet.has(i) && onSelect([i])}>
                   {rowNo(i)}
-                  <td>
-                    <input className="input" aria-label="Grupa" maxLength={MAX_LABEL} value={m.group} onChange={(e) => update(i, { group: e.target.value }, `row${i}:group`)} />
+                  <td className="text-steel-300" title="Sklop se pravi i menja u 3D prikazu (Ctrl+G)">
+                    {sklop(m)}
                   </td>
                   <td>
-                    <input className="input" aria-label="Naziv" maxLength={MAX_LABEL} value={m.label} onChange={(e) => update(i, { label: e.target.value }, `row${i}:label`)} />
+                    <input
+                      className="input"
+                      aria-label="Naziv"
+                      maxLength={MAX_LABEL}
+                      value={m.label}
+                      onChange={(e) => update(i, { label: e.target.value }, `row${i}:label`)}
+                    />
                   </td>
                   <td>
                     <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => update(i, { profileCode })} />
@@ -322,7 +269,14 @@ export function MembersEditor({
                   {(["a", "b"] as const).flatMap((end) =>
                     [0, 1, 2].map((axis) => (
                       <td key={`${end}${axis}`} className={axis === 0 ? "border-l border-steel-800" : ""}>
-                        <NumberField late label={`${end === "a" ? "Početak" : "Kraj"} ${"XYZ"[axis]}`} value={m[end][axis]} min={-MAX_COORD} max={MAX_COORD} onChange={(v) => setCoord(i, end, axis, v)} />
+                        <NumberField
+                          late
+                          label={`${end === "a" ? "Početak" : "Kraj"} ${"XYZ"[axis]}`}
+                          value={m[end][axis]}
+                          min={-MAX_COORD}
+                          max={MAX_COORD}
+                          onChange={(v) => setCoord(i, end, axis, v)}
+                        />
                       </td>
                     )),
                   )}

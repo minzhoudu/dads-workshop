@@ -27,7 +27,6 @@ export function AddPieceDialog({
   from = VIEWS[0],
   profiles,
   defaultProfile,
-  defaultGroup,
   nextLabel,
   onAdd,
   onClose,
@@ -38,7 +37,6 @@ export function AddPieceDialog({
   from?: ViewDef;
   profiles: ProfileLite[];
   defaultProfile: string;
-  defaultGroup: string;
   nextLabel: string;
   onAdd: (m: MemberDraft) => void;
   onClose: () => void;
@@ -46,7 +44,6 @@ export function AddPieceDialog({
   const startA = roundVec(start);
   const [view, setView] = useState(from);
   const [label, setLabel] = useState(nextLabel);
-  const [group, setGroup] = useState(defaultGroup);
   const [profileCode, setProfileCode] = useState(defaultProfile);
   const [mode, setMode] = useState<"polar" | "coords">("polar");
   const [a, setA] = useState<Vec3>(startA);
@@ -72,7 +69,7 @@ export function AddPieceDialog({
 
   function submit() {
     if (!valid) return;
-    onAdd({ group: group.trim() || "Delovi", label: label.trim() || nextLabel, profileCode, a: roundVec(a), b: roundVec(end) });
+    onAdd({ group: "", label: label.trim() || nextLabel, profileCode, a: roundVec(a), b: roundVec(end) });
   }
 
   const setCoord = (which: "a" | "b", axis: number, v: number) => {
@@ -87,17 +84,13 @@ export function AddPieceDialog({
   const fmt = (p: Vec3) => formatPoint(p, (v) => number(round1(v)));
 
   return (
-    <Modal label="Dodaj deo" className="max-w-xl" onClose={onClose} onSubmit={submit}>
-      <h2 className="card-title">Dodaj deo</h2>
+    <Modal label="Dodaj šipku po merama" className="max-w-xl" onClose={onClose} onSubmit={submit}>
+      <h2 className="card-title">Dodaj šipku po merama</h2>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">
+        <label className="block sm:col-span-2">
           <span className="label">Naziv</span>
           <input className="input" autoFocus maxLength={MAX_LABEL} value={label} onChange={(e) => setLabel(e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="label">Grupa</span>
-          <input className="input" maxLength={MAX_LABEL} value={group} onChange={(e) => setGroup(e.target.value)} />
         </label>
         <label className="block sm:col-span-2">
           <span className="label">Profil</span>
@@ -127,7 +120,15 @@ export function AddPieceDialog({
         <div className="label">Početak šipke (A), mm: ↔ desno · ↕ gore · ⤢ dubina</div>
         <div className="grid grid-cols-3 gap-2">
           {[0, 1, 2].map((axis) => (
-            <NumberField key={axis} label={`Početak, ${AXIS_WORDS[axis]}`} min={-MAX_COORD} max={MAX_COORD} value={a[axis]} unit={AXIS_ARROWS[axis]} onChange={(v) => setCoord("a", axis, v)} />
+            <NumberField
+              key={axis}
+              label={`Početak, ${AXIS_WORDS[axis]}`}
+              min={-MAX_COORD}
+              max={MAX_COORD}
+              value={a[axis]}
+              unit={AXIS_ARROWS[axis]}
+              onChange={(v) => setCoord("a", axis, v)}
+            />
           ))}
         </div>
       </div>
@@ -141,7 +142,12 @@ export function AddPieceDialog({
           <div>
             <label className="flex items-center justify-between gap-2">
               <span className="label">Ugao (0° desno, 90° gore)</span>
-              <select className="mb-1 rounded bg-steel-800 px-1 py-0.5 text-[11px] text-steel-200" aria-label="Gledano" value={view.key} onChange={(e) => setView(VIEWS.find((v) => v.key === e.target.value) ?? VIEWS[0])}>
+              <select
+                className="mb-1 rounded bg-steel-800 px-1 py-0.5 text-[11px] text-steel-200"
+                aria-label="Gledano"
+                value={view.key}
+                onChange={(e) => setView(VIEWS.find((v) => v.key === e.target.value) ?? VIEWS[0])}
+              >
                 {VIEWS.map((v) => (
                   <option key={v.key} value={v.key}>
                     gledano {v.short.toLowerCase()}
@@ -170,7 +176,15 @@ export function AddPieceDialog({
           <div className="label">Kraj šipke (B), mm: ↔ desno · ↕ gore · ⤢ dubina</div>
           <div className="grid grid-cols-3 gap-2">
             {[0, 1, 2].map((axis) => (
-              <NumberField key={axis} label={`Kraj, ${AXIS_WORDS[axis]}`} min={-MAX_COORD} max={MAX_COORD} value={b[axis]} unit={AXIS_ARROWS[axis]} onChange={(v) => setCoord("b", axis, v)} />
+              <NumberField
+                key={axis}
+                label={`Kraj, ${AXIS_WORDS[axis]}`}
+                min={-MAX_COORD}
+                max={MAX_COORD}
+                value={b[axis]}
+                unit={AXIS_ARROWS[axis]}
+                onChange={(v) => setCoord("b", axis, v)}
+              />
             ))}
           </div>
         </div>

@@ -14,8 +14,9 @@ import { trailerGenerator } from "./trailer";
 import { windowGrilleGenerator } from "./window-grille";
 import { wineRackGenerator } from "./wine-rack";
 import { barStoolGenerator, workbenchGenerator } from "./workbench";
+import { fromGroups } from "../assembly";
 import type { Generator, GeneratorContext, GeneratorResult } from "./types";
-import type { MemberDraft, Params, ProfileLite } from "../types";
+import type { Params, ProfileLite } from "../types";
 
 export const CUSTOM = "custom";
 
@@ -87,7 +88,7 @@ export function runGenerator(key: string, params: Params, profiles: ProfileLite[
   if (out.members.length > MAX_PIECES) {
     throw new Error(`Projekat bi imao ${out.members.length} delova, a najviše može ${MAX_PIECES}. Povećaj razmake ili podeli projekat na više manjih.`);
   }
-  return { ...out, members: withAssemblies(key, settleJoints(out.members, ctx)) };
+  return { ...out, members: groupsAsAssemblies(key, settleJoints(out.members, ctx), []).members };
 }
 
 /** The part of a template group before " – ": "Levo krilo – ispuna" → "Levo krilo". */
@@ -106,13 +107,27 @@ const ASSEMBLY_OF: Record<string, (group: string) => string | undefined> = {
   stairs: (g) => (/^Gazište \d+$/.test(g) ? g : undefined),
 };
 
-function withAssemblies(key: string, members: MemberDraft[]): MemberDraft[] {
+function withAssemblies<T extends { group: string; assembly?: string }>(key: string, list: T[]): T[] {
   const of = ASSEMBLY_OF[key];
-  if (!of) return members;
-  return members.map((m) => {
+  if (!of) return list;
+  return list.map((m) => {
     const name = of(m.group);
     return name ? { ...m, assembly: name } : m;
   });
+}
+
+/**
+ * The groups of a drawing made by template `key` turned into assemblies, as the template makes them
+ * now: a project saved from it before it had assemblies opens as a fresh one would. A drawing that
+ * already has assemblies only loses its group names (see `fromGroups`).
+ */
+export function groupsAsAssemblies<M extends { group: string; assembly?: string }, P extends { group: string; assembly?: string }>(
+  key: string,
+  members: M[],
+  panels: P[],
+): { members: M[]; panels: P[] } {
+  const fresh = !members.some((m) => m.assembly) && !panels.some((p) => p.assembly);
+  return fresh ? fromGroups(withAssemblies(key, members), withAssemblies(key, panels)) : fromGroups(members, panels);
 }
 
 export { defaultsOf };
