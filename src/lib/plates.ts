@@ -133,20 +133,34 @@ export function fitCut(cut: PlateCut, w: number, h: number): { cut: PlateCut; w:
 }
 
 /**
+ * How coordinates along one side go when it changes from `from` to `to`: the far half moves with its
+ * edge. Where the plate gets too small for that (the far half would slide over the near one, or out of
+ * the plate), all of them draw together in proportion.
+ */
+function stretched(all: number[], from: number, to: number): (v: number) => number {
+  const far = (v: number) => v > from / 2 + 1e-6;
+  const near = Math.max(0, ...all.filter((v) => !far(v)));
+  const next = Math.min(...all.filter(far), from) + to - from;
+  if (next > near || to >= from) return (v) => r1(far(v) ? v + to - from : v);
+  return (v) => r1((v * to) / (from || 1));
+}
+
+/**
  * Changes the plate's width and height the way the drawing stretches a bar: what lies in the right
  * (upper) half moves with the right (upper) edge, the rest stays, so corners and holes keep their
- * distance from the nearer edge.
+ * distance from the nearer edge as long as there is room.
  */
 export function resizeCut(cut: PlateCut, w0: number, h0: number, w1: number, h1: number): PlateCut {
   if (cut.shape === "circle") {
     const s = Math.min(w1, h1) / (Math.min(w0, h0) || 1);
     return { ...cut, holes: cut.holes.map((x) => ({ ...x, x: r1(w1 / 2 + (x.x - w0 / 2) * s), y: r1(h1 / 2 + (x.y - h0 / 2) * s) })) };
   }
-  const mx = (x: number) => r1(x > w0 / 2 + 1e-6 ? x + w1 - w0 : x);
-  const my = (y: number) => r1(y > h0 / 2 + 1e-6 ? y + h1 - h0 : y);
+  const points = cutPoints(cut, w0, h0);
+  const mx = stretched([...points, ...cut.holes].map((p) => p.x), w0, w1);
+  const my = stretched([...points, ...cut.holes].map((p) => p.y), h0, h1);
   return {
     ...cut,
-    points: cutPoints(cut, w0, h0).map((p) => ({ ...p, x: mx(p.x), y: my(p.y) })),
+    points: points.map((p) => ({ ...p, x: mx(p.x), y: my(p.y) })),
     holes: cut.holes.map((x) => ({ ...x, x: mx(x.x), y: my(x.y) })),
   };
 }

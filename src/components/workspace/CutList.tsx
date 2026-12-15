@@ -1,11 +1,12 @@
 "use client";
 
 import type { KeyboardEvent, MouseEvent } from "react";
-import { pickPosition, type Position, type StockPlan } from "@/lib/cutlist";
-import { money, number, plural } from "@/lib/format";
+import { pickPosition, twinNote, type Position, type StockPlan } from "@/lib/cutlist";
+import { isTextField } from "@/lib/textField";
+import { money, number, plural, quantity } from "@/lib/format";
 import { panelMaterial, panelPurchases, panelRows, panelSize } from "@/lib/panels";
 import type { MemberDraft, PanelDraft } from "@/lib/types";
-import { assemblyRows, type AssemblyRow } from "@/lib/assembly";
+import { assemblyRows, within, type AssemblyRow } from "@/lib/assembly";
 import { PlateDrawing } from "@/components/sketch/PlateDrawing";
 import { SheetLayouts } from "./SheetLayouts";
 
@@ -66,6 +67,7 @@ export function CutList({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>) {
+    if (isTextField(e.target)) return;
     if (e.key === "Escape") onSelect([]);
     else if ((e.key === "Backspace" || e.key === "Delete") && canDelete && selected.length) {
       e.preventDefault();
@@ -77,90 +79,97 @@ export function CutList({
     <section className="card outline-none" tabIndex={-1} onKeyDown={onKeyDown}>
       <h2 className="card-title">
         Krojna lista
-        <span className="font-normal normal-case tracking-normal text-steel-400">
-          · {totalPieces} kom · {number(totalKg, 1)} kg čelika
-          {totalHoles > 0 && ` · ${totalHoles} ${plural(totalHoles, "rupa", "rupe", "rupa")}`}
-        </span>
+        {positions.length > 0 && (
+          <span className="font-normal normal-case tracking-normal text-steel-400">
+            · {totalPieces} kom · {number(totalKg, 1)} kg čelika
+            {totalHoles > 0 && ` · ${totalHoles} ${plural(totalHoles, "rupa", "rupe", "rupa")}`}
+          </span>
+        )}
       </h2>
-      <p className="mb-3 text-xs text-steel-400">
-        Klik na poziciju označava njene delove na crtežu, Ctrl + klik dodaje još pozicija.{" "}
-        {selected.length > 0 &&
-          (canDelete ? (
-            <span className="text-steel-300">Backspace ili Delete briše izabrane delove ({selected.length}).</span>
-          ) : (
-            <span>Za brisanje uključi ✎ Uredi crtež.</span>
-          ))}
-      </p>
-      <div className="overflow-x-auto">
-        <table className="table-base">
-          <thead>
-            <tr>
-              <th className="w-12">Poz.</th>
-              <th>Deo</th>
-              <th className="max-sm:hidden">Profil</th>
-              <th className="text-right">Dužina</th>
-              <th className="text-right">Kom</th>
-              {/* On a phone the totals stay in the heading, so the table fits without scrolling sideways. */}
-              <th className="text-right max-sm:hidden">Ukupno</th>
-              <th className="text-right max-sm:hidden">Masa</th>
-            </tr>
-          </thead>
-          <tbody>
-            {positions.map((p) => (
-              <tr
-                key={p.no}
-                onMouseEnter={() => onHighlight(p.no)}
-                onMouseLeave={() => onHighlight(null)}
-                onClick={(e) => pick(p.no, e)}
-                className={`cursor-pointer select-none ${
-                  selCount.has(p.no) ? "bg-spark-500/25" : highlight === p.no ? "bg-spark-500/15" : "hover:bg-steel-850"
-                }`}
-              >
-                <td className={selCount.has(p.no) ? "shadow-[inset_3px_0_0_#ff8a3d]" : undefined}>
-                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-sky-300/50 bg-[#0c3a66] text-xs font-semibold text-sky-50">
-                    {p.no}
-                  </span>
-                </td>
-                <td className="text-steel-200">
-                  {p.labels.join(", ")}
-                  <div className="text-xs text-steel-400 sm:hidden">{p.profile.name}</div>
-                  {p.holes && (
-                    <div className="text-xs text-sky-300" title="Rupe u svakom komadu ove pozicije: broj × prečnik (mesta od kraja komada)">
-                      Rupe: {p.holes}
-                    </div>
-                  )}
-                </td>
-                <td className="text-steel-300 max-sm:hidden">{p.profile.name}</td>
-                <td className="text-right whitespace-nowrap">
-                  <div className="font-mono font-semibold tabular-nums">{number(p.lengthMm)} mm</div>
-                  {p.angles[0] > 0 && (
-                    <div className="text-xs text-spark-300" title="Ugao testere od pravog reza na svakom kraju; dužina gore je mera na dužoj (spoljnoj) ivici">
-                      {cutLabel(p)}
-                    </div>
-                  )}
-                </td>
-                <td className="text-right tabular-nums">
-                  {selCount.has(p.no) && selCount.get(p.no)! < p.quantity ? (
-                    <span title="Izabrano na crtežu / ukupno">
-                      <span className="text-spark-300">{selCount.get(p.no)}</span>/{p.quantity}
-                    </span>
-                  ) : (
-                    p.quantity
-                  )}
-                </td>
-                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number((p.lengthMm * p.quantity) / 1000, 2)} m</td>
-                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(p.weightKg, 1)} kg</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {positions.length > 0 && (
+        <>
+          <p className="mb-3 text-xs text-steel-400">
+            Klik na poziciju označava njene delove na modelu i na crtežu, Ctrl + klik dodaje još pozicija.{" "}
+            {selected.length > 0 &&
+              (canDelete ? (
+                <span className="text-steel-300">Backspace ili Delete briše izabrane delove ({selected.length}).</span>
+              ) : (
+                <span>Za brisanje uključi ✎ Uredi.</span>
+              ))}
+          </p>
+          <div className="overflow-x-auto">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th className="w-12">Poz.</th>
+                  <th>Deo</th>
+                  <th className="max-sm:hidden">Profil</th>
+                  <th className="text-right">Dužina</th>
+                  <th className="text-right">Kom</th>
+                  {/* On a phone the totals stay in the heading, so the table fits without scrolling sideways. */}
+                  <th className="text-right max-sm:hidden">Ukupno</th>
+                  <th className="text-right max-sm:hidden">Masa</th>
+                </tr>
+              </thead>
+              <tbody>
+                {positions.map((p) => (
+                  <tr
+                    key={p.no}
+                    onMouseEnter={() => onHighlight(p.no)}
+                    onMouseLeave={() => onHighlight(null)}
+                    onClick={(e) => pick(p.no, e)}
+                    className={`cursor-pointer select-none ${
+                      selCount.has(p.no) ? "bg-spark-500/25" : highlight === p.no ? "bg-spark-500/15" : "hover:bg-steel-850"
+                    }`}
+                  >
+                    <td className={selCount.has(p.no) ? "shadow-[inset_3px_0_0_#ff8a3d]" : undefined}>
+                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-sky-300/50 bg-[#0c3a66] text-xs font-semibold text-sky-50">
+                        {p.no}
+                      </span>
+                    </td>
+                    <td className="text-steel-200">
+                      {p.labels.join(", ")}
+                      <div className="text-xs text-steel-400 sm:hidden">{p.profile.name}</div>
+                      {p.twin && <div className="text-xs text-amber-300">{twinNote(p)}: isto, ali kao u ogledalu</div>}
+                      {p.holes && (
+                        <div className="text-xs text-sky-300" title="Rupe u svakom komadu ove pozicije: broj × prečnik (mesta od kraja komada)">
+                          Rupe: {p.holes}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-steel-300 max-sm:hidden">{p.profile.name}</td>
+                    <td className="text-right whitespace-nowrap">
+                      <div className="font-mono font-semibold tabular-nums">{number(p.lengthMm)} mm</div>
+                      {p.angles[0] > 0 && (
+                        <div className="text-xs text-spark-300" title="Ugao testere od pravog reza na svakom kraju; dužina gore je mera na dužoj (spoljnoj) ivici">
+                          {cutLabel(p)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-right tabular-nums">
+                      {selCount.has(p.no) && selCount.get(p.no)! < p.quantity ? (
+                        <span title="Izabrano / ukupno">
+                          <span className="text-spark-300">{selCount.get(p.no)}</span>/{p.quantity}
+                        </span>
+                      ) : (
+                        p.quantity
+                      )}
+                    </td>
+                    <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number((p.lengthMm * p.quantity) / 1000, 2)} m</td>
+                    <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(p.weightKg, 1)} kg</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       <AssemblyList members={members} panels={panels} positions={positions} memberPos={memberPos} selected={selected} onSelect={onSelect} />
 
       {panels.length > 0 && <PanelCutList panels={panels} />}
 
-      <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Nabavka šipki i plan sečenja</h3>
+      {stock.length > 0 && <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Nabavka šipki i plan sečenja</h3>}
       <div className="space-y-4">
         {stock.map((s) => {
           const barCost = (s.profile.stockLengthMm / 1000) * s.profile.weightKgPerM * s.profile.pricePerKg;
@@ -172,13 +181,13 @@ export function CutList({
                   <b className="text-spark-300">
                     {s.barsNeeded} {plural(s.barsNeeded, "šipka", "šipke", "šipki")}
                   </b>{" "}
-                  × {number(s.profile.stockLengthMm / 1000)} m · {money(barCost, currency)}/šipka · iskorišćenost {number(s.utilization * 100)}%
+                  × {quantity(s.profile.stockLengthMm / 1000)} m · {money(barCost, currency)}/šipka · iskorišćenost {number(s.utilization * 100)}%
                 </span>
               </div>
               <div className="space-y-1">
                 {s.bars.map((bar, i) => (
                   <div key={i} className="flex h-5 overflow-hidden rounded-sm bg-steel-800" title={`Šipka ${i + 1}`}>
-                    {bar.map(({ lengthMm: len, no }, j) => {
+                    {bar.map(({ lengthMm: len, no, spliced }, j) => {
                       const pos = positions.find((p) => p.no === no);
                       return (
                         <div
@@ -198,6 +207,7 @@ export function CutList({
                           style={{ width: `${(len / s.profile.stockLengthMm) * 100}%` }}
                         >
                           {len}
+                          {spliced && " (nastavak)"}
                         </div>
                       );
                     })}
@@ -328,7 +338,7 @@ function AssemblyList({
   });
   if (!rows.length) return null;
   const selSet = new Set(selected);
-  const piecesOf = (r: AssemblyRow) => members.flatMap((m, i) => (m.assembly && r.names.includes(m.assembly) ? [i] : []));
+  const piecesOf = (r: AssemblyRow) => members.flatMap((m, i) => (r.paths.some((path) => within(m.assembly, path)) ? [i] : []));
   return (
     <>
       <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Sklopovi (vare se kao celina)</h3>
@@ -347,7 +357,7 @@ function AssemblyList({
               const idx = piecesOf(r);
               const on = idx.length > 0 && idx.every((i) => selSet.has(i));
               return (
-                <tr key={r.names.join("|")} onClick={() => onSelect(idx)} className={`cursor-pointer select-none ${on ? "bg-spark-500/25" : "hover:bg-steel-850"}`}>
+                <tr key={r.paths[0]} onClick={() => onSelect(idx)} className={`cursor-pointer select-none ${on ? "bg-spark-500/25" : "hover:bg-steel-850"}`}>
                   <td className="font-semibold text-steel-100">{r.names.join(", ")}</td>
                   <td className="text-right tabular-nums">{r.quantity}</td>
                   <td className="text-steel-300">
@@ -356,6 +366,11 @@ function AssemblyList({
                         <span key={p.no} className="inline-flex items-center gap-1 whitespace-nowrap">
                           <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-sky-300/50 bg-[#0c3a66] text-[11px] font-semibold text-sky-50">{p.no}</span>
                           <span className="tabular-nums">× {p.quantity}</span>
+                        </span>
+                      ))}
+                      {r.subs.map((x) => (
+                        <span key={x.name} className="whitespace-nowrap">
+                          „{x.name}“ × {x.quantity}
                         </span>
                       ))}
                       {r.plates > 0 && <span className="whitespace-nowrap text-steel-400">+ {r.plates} {plural(r.plates, "ploča", "ploče", "ploča")}</span>}

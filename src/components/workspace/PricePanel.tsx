@@ -2,9 +2,9 @@
 
 import { useState, type ReactNode } from "react";
 import type { Position } from "@/lib/cutlist";
-import { money, number } from "@/lib/format";
-import type { CostSection, PriceBreakdown, SteelPricing } from "@/lib/pricing";
-import type { ItemDraft, SettingsLite } from "@/lib/types";
+import { money, number, quantity } from "@/lib/format";
+import type { CostSection, PriceBreakdown } from "@/lib/pricing";
+import type { ItemDraft, SettingsLite, SteelPricing } from "@/lib/types";
 import { InfoTip } from "@/components/InfoTip";
 import { customerLines } from "@/components/print/sheets";
 import { NumberField } from "./NumberField";
@@ -50,7 +50,7 @@ export function PricePanel(props: Props) {
       new Date().toLocaleDateString("sr-Latn-RS"),
       "",
       `Čelični profili (${number(price.steelWeightKg, 1)} kg)`,
-      ...props.items.map((i) => `${i.name}: ${number(i.quantity, Number.isInteger(i.quantity) ? 0 : 1)} ${i.unit}`),
+      ...props.items.map((i) => `${i.name}: ${quantity(i.quantity)} ${i.unit}`),
       "",
       `Materijal i oprema: ${money(c.material, cur)}`,
       `Izrada: ${money(c.work, cur)}`,
@@ -116,10 +116,10 @@ export function PricePanel(props: Props) {
             </>
           }
         />
-        <div className="col-span-2">
-          <label className="label">Dostava / montaža (fiksno)</label>
+        <label className="block col-span-2">
+          <span className="label">Dostava / montaža (fiksno)</span>
           <NumberField value={props.extraFee} min={0} unit="din" onChange={props.onExtraFee} />
-        </div>
+        </label>
       </div>
 
       <div className="mt-4">

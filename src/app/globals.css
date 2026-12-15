@@ -22,7 +22,7 @@
 
 body {
   background:
-    radial-gradient(1200px 500px at 10% -10%, rgba(255, 106, 26, 0.07), transparent 60%),
+    radial-gradient(1200px 500px at 10% -10%, rgba(255, 106, 26, 0.07), transparent 60%) no-repeat,
     var(--color-steel-950);
   color: var(--color-steel-100);
 }

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { catalogItems, profileKind, profiles, projectItems, projectMembers, projects } from "@/db/schema";
 import { dimsError, profileCode, storedSize } from "@/lib/prices/profileSpec";
-import { lookupPrices } from "@/lib/prices/shop";
+import { lookupPrices, type LookupResult } from "@/lib/prices/shop";
 import { requireUserId } from "@/lib/session";
 
 const kindSchema = z.enum(["profile", "catalog"]);
@@ -113,38 +113,39 @@ export async function saveProfile(input: ProfileInput, id?: number): Promise<Sav
   const bad = dimsError(d.kind, dims);
   if (bad) return { error: bad };
   const userId = await requireUserId();
-  const code = profileCode(d.kind, dims);
-  const [clash] = await db
-    .select({ id: profiles.id, name: profiles.name })
-    .from(profiles)
-    .where(and(eq(profiles.userId, userId), eq(profiles.code, code)));
-  if (clash && clash.id !== id) return { error: `Ovaj profil već postoji u cenovniku: ${clash.name}.` };
+  const size = storedSize(d.kind, dims);
+  const near = (x: number, y: number) => Math.abs(x - y) < 0.005;
+  const own = await db.select().from(profiles).where(eq(profiles.userId, userId));
+  const same = own.find(
+    (x) => x.id !== id && x.kind === d.kind && near(x.widthMm, size.widthMm) && near(x.heightMm, size.heightMm) && near(x.thicknessMm, size.thicknessMm),
+  );
+  if (same) return { error: `Ovaj profil već postoji u cenovniku: ${same.name}.` };
   const values = {
-    code,
     name: d.name,
     kind: d.kind,
-    ...storedSize(d.kind, dims),
+    ...size,
     weightKgPerM: r3(d.weightKgPerM),
     stockLengthMm: d.stockLengthMm,
     pricePerKg: r3(d.pricePerKg),
     sourceUrl: d.sourceUrl || null,
   };
   if (id === undefined) {
+    // Another profile may still carry the code of these sizes from before its own were changed.
+    const plain = profileCode(d.kind, dims);
+    const code = own.some((x) => x.code === plain) ? `${plain}-${crypto.randomUUID().slice(0, 4).toUpperCase()}` : plain;
     const [row] = await db
       .insert(profiles)
-      .values({ ...values, ...manual(), userId, custom: true })
+      .values({ ...values, ...manual(), code, userId, custom: true })
       .returning({ id: profiles.id });
     refreshAll();
     return { ok: true, id: row.id };
   }
-  const [prev] = await db
-    .select({ price: profiles.pricePerKg })
-    .from(profiles)
-    .where(and(ownRow(profiles, id, userId), eq(profiles.custom, true)));
+  const prev = own.find((x) => x.id === id && x.custom);
   if (!prev) return { error: "Menjati se mogu samo profili koje ste sami dodali." };
   await db
     .update(profiles)
-    .set({ ...values, ...(prev.price !== values.pricePerKg ? manual() : {}) })
+    // The code stays: the drawings, also ones open right now, know the profile by it.
+    .set({ ...values, ...(prev.pricePerKg !== values.pricePerKg ? manual() : {}) })
     .where(ownRow(profiles, id, userId));
   refreshAll();
   return { ok: true, id };
@@ -247,6 +248,8 @@ export interface RefreshRow {
 export interface RefreshReport {
   checkedAt: string;
   rows: RefreshRow[];
+  /** Linked entries not reached in the time of one call; calling again with `done` goes on with them. */
+  left: number;
   /** Entries with no shop link, which the button cannot update. */
   withoutLink: number;
 }
@@ -254,7 +257,18 @@ export interface RefreshReport {
 /** A jump this large is more likely a wrong link or a misread page than a real price change. */
 const SUSPICIOUS_CHANGE = 0.4;
 
-export async function refreshPrices(): Promise<RefreshReport> {
+/** How long one call keeps asking the shops, well within the page's `maxDuration`. */
+const REFRESH_MS = 75_000;
+
+const doneSchema = z.array(z.string().max(40)).max(10_000).catch([]);
+
+/**
+ * Reads the shops and writes every price as it is found. One call works for a limited time; `done`
+ * names the entries ("profile-12") earlier calls of the same refresh have dealt with.
+ */
+export async function refreshPrices(done: string[] = []): Promise<RefreshReport> {
+  const until = Date.now() + REFRESH_MS;
+  const skip = new Set(doneSchema.parse(done));
   const userId = await requireUserId();
   const [profileRows, catalogRows] = await Promise.all([
     db.select().from(profiles).where(eq(profiles.userId, userId)),
@@ -294,21 +308,19 @@ export async function refreshPrices(): Promise<RefreshReport> {
   ];
 
   const linked = entries.filter((e) => e.url);
-  // Locked entries are not even looked up: the shop is asked only for what may change.
-  const lookups = await lookupPrices(linked.filter((e) => !e.locked).map((e) => e.url!));
+  const todo = linked.filter((e) => !skip.has(`${e.kind}-${e.id}`));
   const now = new Date();
-  const rows: RefreshRow[] = [];
+  // Locked entries are not even looked up: the shop is asked only for what may change.
+  const rows: RefreshRow[] = todo
+    .filter((e) => e.locked)
+    .map((e) => ({ kind: e.kind, id: e.id, name: e.name, oldPrice: e.price, status: "locked", newPrice: null }));
+  const open = todo.filter((e) => !e.locked);
 
-  for (const e of linked) {
+  async function apply(e: Entry, res: LookupResult) {
     const base = { kind: e.kind, id: e.id, name: e.name, oldPrice: e.price };
-    if (e.locked) {
-      rows.push({ ...base, status: "locked", newPrice: null });
-      continue;
-    }
-    const res = lookups.get(e.url!);
-    if (!res || !res.ok) {
-      rows.push({ ...base, status: "failed", newPrice: null, note: res?.ok === false ? res.reason : "nije provereno" });
-      continue;
+    if (!res.ok) {
+      rows.push({ ...base, status: "failed", newPrice: null, note: res.reason });
+      return;
     }
     const { item } = res;
     const kgPerBar = e.kgPerBar?.(item.barLengthM);
@@ -322,12 +334,12 @@ export async function refreshPrices(): Promise<RefreshReport> {
         .set({ priceSource: "shop", priceUpdatedAt: now })
         .where(ownRow(t, e.id, userId));
       rows.push({ ...base, ...shop, status: "unchanged", newPrice: e.price });
-      continue;
+      return;
     }
     const newPrice = kgPerBar ? r3(item.price / kgPerBar) : r2(item.price);
     if (!(newPrice > 0 && Number.isFinite(newPrice))) {
       rows.push({ ...base, ...shop, status: "failed", newPrice: null, note: "cena na stranici nije ispravna" });
-      continue;
+      return;
     }
     const change = Math.abs(newPrice / e.price - 1);
     // A rough estimate may be far off, so only real prices are guarded against big jumps.
@@ -335,16 +347,25 @@ export async function refreshPrices(): Promise<RefreshReport> {
     if (!(change <= SUSPICIOUS_CHANGE) && !e.wasEstimate) {
       const by = Number.isFinite(change) ? `promena ${Math.round(change * 100)} %` : "stara cena nije ispravna";
       rows.push({ ...base, ...shop, status: "suspicious", newPrice, note: `${by} – proveri link` });
-      continue;
+      return;
     }
     const set = e.kind === "profile" ? { pricePerKg: newPrice } : { unitPrice: newPrice };
     await db
       .update(t)
       .set({ ...set, priceSource: "shop", priceUpdatedAt: now })
-      .where(ownRow(t, e.id, userId));
+      // Locked by the user while the shops were being read: left as it is.
+      .where(and(ownRow(t, e.id, userId), eq(t.priceLocked, false)));
     rows.push({ ...base, ...shop, status: "updated", newPrice });
   }
 
+  for await (const { urls, result } of lookupPrices(
+    open.map((e) => e.url!),
+    until,
+  )) {
+    const links = new Set(urls);
+    for (const e of open) if (links.has(e.url!)) await apply(e, result);
+  }
+
   refreshAll();
-  return { checkedAt: now.toISOString(), rows, withoutLink: entries.length - linked.length };
+  return { checkedAt: now.toISOString(), rows, left: todo.length - rows.length, withoutLink: entries.length - linked.length };
 }

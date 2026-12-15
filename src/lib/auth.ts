@@ -1,4 +1,4 @@
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
@@ -52,7 +52,7 @@ async function limitAttempts(path: string, body: unknown, headers?: Headers) {
   }
 }
 
-export const auth = betterAuth({
+const options = {
   appName: "Ćaletova radionica",
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: process.env.BETTER_AUTH_URL,
@@ -99,6 +99,17 @@ export const auth = betterAuth({
       await logEvent("signed_in", { userId: signedIn.user.id, who: signedIn.user.email });
     }),
   },
+} satisfies BetterAuthOptions;
+
+export const auth = betterAuth({
+  ...options,
   // Must stay last: it lets server actions set the session cookie.
   plugins: [nextCookies()],
 });
+
+/**
+ * The same, but it never touches the visitor's cookies. `auth` takes the cookie away as soon as it
+ * finds the session ended, and Next then renders the page again: a save from an open editor would
+ * end on the sign-in page with the changes lost, instead of saying what is wrong.
+ */
+export const sessionReader = betterAuth(options);

@@ -2,14 +2,30 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { isAdminEmail } from "@/lib/admin";
-import { auth } from "@/lib/auth";
+import { auth, sessionReader } from "@/lib/auth";
 
-/** The signed-in user, or null; an account no longer approved counts as signed out. Read once per request however many components ask. */
-export const getSession = cache(async () => {
-  const s = await auth.api.getSession({ headers: await headers() });
+/**
+ * The signed-in user, or null; an account no longer approved counts as signed out. Read once per
+ * request however many components ask.
+ *
+ * The session is prolonged (once a day) only by server actions: a page cannot set the cookie, and the
+ * database would then run ahead of it.
+ */
+export const getSession = cache(async () => read(!!(await headers()).get("next-action")));
+
+/**
+ * The same without prolonging the session, for actions that run behind an open editor: setting a
+ * cookie makes Next render the page again, which would drop the editing mode and the undo history.
+ */
+export const getSessionQuietly = cache(async () => read(false));
+
+async function read(prolong: boolean) {
+  const request = { headers: await headers() };
+  const s = await sessionReader.api.getSession({ ...request, query: { disableRefresh: true } });
   if (!s || s.user.status !== "approved") return null;
+  if (prolong) await auth.api.getSession(request);
   return { id: s.user.id, name: s.user.name, email: s.user.email, admin: isAdminEmail(s.user.email) };
-});
+}
 
 export type SessionUser = NonNullable<Awaited<ReturnType<typeof getSession>>>;
 

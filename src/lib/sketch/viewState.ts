@@ -42,7 +42,7 @@ export function moveViewState(from: string, to: string) {
   if (tabState?.scene === from) tabState.scene = to;
 }
 
-/** Which of the drawing tabs (interactive, dimensioned, 3D) was open, so a save does not switch it. */
+/** Which of the drawing tabs (3D, 2D, dimensioned) was open, so a save does not switch it. */
 let tabState: { scene: string; tab: string } | null = null;
 
 export function recallTab(scene: string): string | null {
@@ -66,6 +66,8 @@ export interface View3D {
   pieceCount: number;
   explode: number;
   groupsOpen: boolean;
+  /** Construction lines laid in the view; they guide the drawing and are not saved with it. */
+  guides: { p: V3; dir: V3 }[];
 }
 
 /**
@@ -79,6 +81,6 @@ export function recall3D(scene: string): View3D | null {
 }
 
 export function remember3D(scene: string, view: Partial<View3D>) {
-  const base: View3D = state3d?.scene === scene ? state3d.view : { camera: null, preset: "iso", colorMode: "steel", hidden: [], hiddenPieces: [], pieceCount: 0, explode: 0, groupsOpen: false };
+  const base: View3D = state3d?.scene === scene ? state3d.view : { camera: null, preset: "iso", colorMode: "steel", hidden: [], hiddenPieces: [], pieceCount: 0, explode: 0, groupsOpen: false, guides: [] };
   state3d = { scene, view: { ...base, ...view } };
 }

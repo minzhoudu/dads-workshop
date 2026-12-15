@@ -1,6 +1,6 @@
 import { holesNote, holesOn, holesSignature } from "./holes";
-import { resolveCuts, type MemberCut } from "./joints";
-import type { MemberDraft, ProfileLite } from "./types";
+import { resolveCuts, sectionFrame, type MemberCut } from "./joints";
+import type { MemberDraft, ProfileLite, Vec3 } from "./types";
 
 export interface Position {
   no: number;
@@ -20,7 +20,14 @@ export interface Position {
   holes: string;
   /** Holes in each piece. */
   holeCount: number;
+  /** The position that is this one's mirror image (a left and a right piece), if there is one. */
+  twin?: number;
 }
+
+/** "levi/desni par sa poz. 3": a piece that looks like another one but is its mirror image. */
+export const twinNote = (p: Position) => (p.twin ? `levi/desni par sa poz. ${p.twin}` : "");
+
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 const angle = (deg: number) => Math.round(deg * 10) / 10;
 
@@ -36,12 +43,15 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
   const byCode = new Map(profiles.map((p) => [p.code, p]));
   const cuts = resolveCuts(members, byCode);
   const map = new Map<string, Omit<Position, "no">>();
-  const memberPos: number[] = [];
-  const keys: string[] = [];
+  const keys: (string | null)[] = [];
+  const mirrored = new Map<string, string>();
 
   members.forEach((m, i) => {
     const profile = byCode.get(m.profileCode);
-    if (!profile) return;
+    if (!profile) {
+      keys.push(null);
+      return;
+    }
     const cut = cuts[i];
     const len = Math.round(cut.longMm);
     const shortMm = Math.round(cut.shortMm);
@@ -50,7 +60,12 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
     const kg = (cut.centreMm / 1000) * profile.weightKgPerM;
     const kind = cutKind(cut);
     const holes = holesOn(m, cut.centreMm);
-    const key = `${m.profileCode}|${len}|${shortMm}|${angles.join("/")}|${kind}|${holesSignature(holes, cut.centreMm)}`;
+    const frame = holes.length ? sectionFrame(m.a, m.b, m) : null;
+    const slope = (k: Vec3): [number, number] => (frame ? [dot(k, frame.ex), dot(k, frame.ey)] : [0, 0]);
+    const drilled = holesSignature(holes, profile, cut.centreMm, { a: slope(cut.a.k), b: slope(cut.b.k) });
+    const base = `${m.profileCode}|${len}|${shortMm}|${angles.join("/")}|${kind}|`;
+    const key = base + drilled.key;
+    if (drilled.key !== drilled.mirror) mirrored.set(key, base + drilled.mirror);
     keys.push(key);
     const existing = map.get(key);
     if (existing) {
@@ -58,7 +73,7 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
       existing.weightKg += kg;
       if (!existing.labels.includes(m.label)) existing.labels.push(m.label);
     } else {
-      map.set(key, { profile, lengthMm: len, shortMm, angles, cutKind: kind, quantity: 1, labels: [m.label], weightKg: kg, holes: holesNote(holes, cut.centreMm), holeCount: holes.length });
+      map.set(key, { profile, lengthMm: len, shortMm, angles, cutKind: kind, quantity: 1, labels: [m.label], weightKg: kg, holes: holesNote(holes, profile, cut.centreMm), holeCount: holes.length });
     }
   });
 
@@ -66,9 +81,13 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
     ([, a], [, b]) => b.profile.widthMm * b.profile.heightMm - a.profile.widthMm * a.profile.heightMm || b.lengthMm - a.lengthMm,
   );
   const numberOf = new Map(ordered.map(([key], i) => [key, i + 1]));
-  for (const key of keys) memberPos.push(numberOf.get(key)!);
+  // A piece of a profile no longer in the price list has no position (0), so the rest keep their places.
+  const memberPos = keys.map((key) => (key === null ? 0 : numberOf.get(key)!));
 
-  const positions: Position[] = ordered.map(([, p], i) => ({ ...p, no: i + 1 }));
+  const positions: Position[] = ordered.map(([key, p], i) => {
+    const twin = numberOf.get(mirrored.get(key) ?? "");
+    return { ...p, no: i + 1, ...(twin && { twin }) };
+  });
   return { positions, memberPos };
 }
 
@@ -76,6 +95,8 @@ export interface StockPiece {
   lengthMm: number;
   /** Cut-list position the piece belongs to. */
   no: number;
+  /** One length of a piece longer than the bar, spliced out of several. */
+  spliced?: boolean;
 }
 
 export interface StockPlan {
@@ -100,7 +121,10 @@ export function pickPosition(memberPos: number[], selected: number[], pos: numbe
   return all ? selected.filter((i) => !pieces.includes(i)) : [...selected, ...pieces.filter((i) => !sel.has(i))];
 }
 
-/** First-fit decreasing: how many stock bars to buy per profile, accounting for saw kerf. */
+/**
+ * First-fit decreasing: how many stock bars to buy per profile, accounting for saw kerf. A piece longer
+ * than a bar takes whole bars and the rest of it out of one more, whose remainder serves other pieces.
+ */
 export function planStock(positions: Position[], kerfMm: number): StockPlan[] {
   const byProfile = new Map<string, { profile: ProfileLite; pieces: StockPiece[] }>();
   for (const pos of positions) {
@@ -115,12 +139,16 @@ export function planStock(positions: Position[], kerfMm: number): StockPlan[] {
     const bars: StockPiece[][] = [];
     const free: number[] = [];
     const oversize: number[] = [];
-    let extraBars = 0;
 
     for (const piece of sorted) {
       if (piece.lengthMm > stock) {
         oversize.push(piece.lengthMm);
-        extraBars += Math.ceil(piece.lengthMm / stock);
+        let rest = piece.lengthMm;
+        for (; rest > 0; rest -= stock) {
+          const lengthMm = Math.min(rest, stock);
+          bars.push([{ ...piece, lengthMm, spliced: true }]);
+          free.push(stock - lengthMm - kerfMm);
+        }
         continue;
       }
       const need = piece.lengthMm + kerfMm;
@@ -135,7 +163,7 @@ export function planStock(positions: Position[], kerfMm: number): StockPlan[] {
     }
 
     const totalLengthMm = pieces.reduce((s, p) => s + p.lengthMm, 0);
-    const barsNeeded = bars.length + extraBars;
+    const barsNeeded = bars.length;
     return {
       profile,
       totalLengthMm,

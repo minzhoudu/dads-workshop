@@ -1,82 +1,104 @@
 "use client";
 
-import { useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
+import { MAX_LABEL } from "@/lib/limits";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
 import { FittingsPanel } from "./FittingsPanel";
 import { HolesPanel } from "./HolesPanel";
 import { LEAN_NONE, LEAN_TITLE, buttNote, canLean, leanSelection } from "./jointMenu";
-import { arraySteps, canTurn, lieWord, rotate, setAngle, setLength, type End, type ScreenDir } from "@/lib/sketch/ops";
-import { angleOf, formatPoint, project, round1, worldDelta, type ViewDef } from "@/lib/sketch/views";
+import { MeasureRows } from "@/components/viewer3d/MeasureRows";
+import { canTurn, lieWord, setLength, type End } from "@/lib/sketch/ops";
+import { angleOf, formatPoint, project, round1, type ViewDef } from "@/lib/sketch/views";
 import { sectionPicture } from "@/lib/sketch/section2d";
-import type { CatalogItemLite, MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
+import type { CatalogItemLite, MemberDraft, ProfileLite } from "@/lib/types";
 
 interface Props {
   members: MemberDraft[];
   selected: number[];
-  view: ViewDef;
   profiles: ProfileLite[];
   byCode: Map<string, ProfileLite>;
   catalog: CatalogItemLite[];
   editing: boolean;
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
-  onSelect: (sel: number[]) => void;
   onDelete: () => void;
-  onDistribute: (axis: "h" | "v") => void;
-  /** Copy (true) or move (false) the selection to the opposite side along the view's depth axis. */
-  onOpposite: (copy: boolean) => void;
-  /** Adds a copy of the selection (with its plates) at each of these offsets; `keep` leaves the originals selected too. */
-  onCopy: (steps: Vec3[], keep: boolean) => void;
-  /** Adds a mirrored copy of the selection (with its plates) beside or above it. */
-  onMirror: (axis: "h" | "v") => void;
-  /** The open assembly: only its pieces can be selected. */
-  openAssembly?: string | null;
   onNewGroup: () => void;
-  depthAxis: string;
+  /** Opens the menu of everything that can be done with the selection, at a point of the window. */
+  onMenu?: (at: { x: number; y: number }) => void;
+  /** The side of the one selected bar that is picked, "gore"…: holes and hardware are offered there first. */
+  side?: string;
+  /** See HolesPanel. */
+  beyond: ComponentProps<typeof HolesPanel>["beyond"];
+  /** In 3D, the pieces measured with nothing selected: the whole model, or the open assembly. The 2D drawing has its measures on it. */
+  scope?: number[];
+  /** In 2D, the view the bar's angle is read in, and how to turn it there about the end that stays. */
+  turn?: { view: ViewDef; by: (index: number, deg: number, anchor: End) => void };
+  /** What else can be done with the selection, before the button that deletes it. */
+  tools?: ReactNode;
+  /** How to use the view, shown while nothing is selected. */
+  help?: ReactNode;
 }
 
+/** The panel under the 3D view and the 2D drawing: what is selected, its measures, joints, holes and hardware. */
 export function SelectionPanel(props: Props) {
-  const { selected, editing } = props;
+  const { members, selected, editing } = props;
+  const measures = props.scope && (
+    <MeasureRows members={members} selected={selected} byCode={props.byCode} editing={editing} scope={props.scope} onChange={props.onChange} />
+  );
 
   if (!selected.length) {
     return (
-      <div className="mt-3 rounded-lg border border-steel-700 bg-steel-900/80 px-4 py-3 text-xs leading-relaxed text-steel-400">
-        {editing ? (
-          <>
-            <b className="text-steel-200">Klik</b> na deo ga bira (Ctrl + klik dodaje još delova).{" "}
-            <b className="text-steel-200">Prevuci pravougaonik</b> preko praznog prostora da izabereš više delova odjednom (bira sve što dodirne; sa Alt
-            samo delove koji su ceo unutra). Crtež pomeraš srednjim točkićem ili sa Space + prevlačenje. <b className="text-steel-200">Povuci deo</b> da ga
-            pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu promeniš dužinu i ugao. Krajevi se sami lepe za krajeve,
-            sredine i stranice drugih delova. <b className="text-steel-200">Izaberi dve šipke</b> koje se sastaju u uglu (ili ceo ram) da im spoj
-            prebaciš u gerung ili sučeono. Pomoću <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju. <b className="text-steel-200">Strelice</b> pomeraju
-            izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo, <span className="text-pink-300">roze kote</span> pokazuju čist
-            razmak do susednih delova, a <span className="text-green-300">zelene</span> znače da su razmaci jednaki. Pri pomeranju deo se sam
-            „zalepi“ na jednak razmak. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Desni klik nudi raspoređivanje, grupe i
-            prebacivanje na suprotnu stranu. Ctrl+Z poništava, Delete briše.
-          </>
-        ) : (
-          <>
-            Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere i razmake do susednih delova, točkićem ili sa
-            dva prsta zumiraš. Prevlačenjem pravougaonika biraš više delova odjednom (sve što dodirne; sa Alt samo ceo deo unutra), a crtež
-            pomeraš srednjim točkićem ili sa Space + prevlačenje. Na telefonu jedan prst pomera stranu, a dva prsta pomeraju i zumiraju crtež.{" "}
-            <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Za
-            izmene klikni <b className="text-steel-200">✎ Uredi crtež</b>.
-          </>
+      <div className="rounded-lg border border-steel-700 bg-steel-900/80 px-4 py-3 text-xs leading-relaxed text-steel-400">
+        {measures}
+        {props.help ?? (
+          <p className={members.length ? "mt-2.5" : ""}>
+            <b className="text-steel-200">Klik</b> bira deo ili ceo sklop, <b className="text-steel-200">dupli klik</b> ulazi dublje: u sklop, pa na jednu stranu šipke.{" "}
+            <b className="text-steel-200">Ctrl + klik</b> dodaje još delova, a <b className="text-steel-200">Shift + prevlačenje</b> (ili alat Okvir) bira sve što pravougaonik dodirne.{" "}
+            <b className="text-steel-200">Desni klik</b> nudi sve što se sa delom može.
+            {!editing && (
+              <>
+                {" "}
+                Za izmene klikni <b className="text-steel-200">✎ Uredi</b>.
+              </>
+            )}
+          </p>
         )}
       </div>
     );
   }
 
   return (
-    <div className="mt-3 rounded-lg border border-steel-700 bg-steel-900/80 p-4">
+    <div className="rounded-lg border border-steel-700 bg-steel-900/80 p-4">
       {selected.length === 1 ? <Single {...props} index={selected[0]} /> : <Multi {...props} />}
+      {measures && <div className="mt-4 border-t border-steel-800 pt-3">{measures}</div>}
       {selected.length >= 2 && <Joints {...props} />}
-      <HolesPanel members={props.members} indices={selected} byCode={props.byCode} editing={editing} onChange={props.onChange} />
-      <FittingsPanel members={props.members} indices={selected} catalog={props.catalog} editing={editing} onChange={props.onChange} />
-      {editing && <CopyTools {...props} />}
+      <HolesPanel key={`holes-${props.side}`} initialSide={props.side} members={members} indices={selected} byCode={props.byCode} editing={editing} onChange={props.onChange} beyond={props.beyond} />
+      <FittingsPanel key={`fit-${props.side}`} initialSide={props.side} members={members} indices={selected} catalog={props.catalog} editing={editing} onChange={props.onChange} />
+      {(props.onMenu || editing) && (
+        <div className={`mt-4 flex flex-wrap border-t border-steel-700 pt-3 ${props.tools ? "items-end gap-x-5 gap-y-3" : "items-center gap-2"}`}>
+          {props.onMenu && (
+            <button
+              className="btn btn-ghost py-1.5 text-xs"
+              title="Isto što i desni klik na deo"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                props.onMenu?.({ x: r.left, y: r.top });
+              }}
+            >
+              ☰ Sve radnje…
+            </button>
+          )}
+          {props.tools}
+          {editing && (
+            <button className="btn btn-danger ml-auto py-1.5 text-xs" onClick={props.onDelete}>
+              Obriši ({selected.length})
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -93,20 +115,20 @@ function withRoll(m: MemberDraft, deg: number): MemberDraft {
   return next;
 }
 
-function Single({ members, index, view, profiles, byCode, editing, onChange }: Props & { index: number }) {
+function Single({ members, index, profiles, byCode, editing, onChange, turn }: Props & { index: number }) {
   const [anchor, setAnchor] = useState<End>("a");
   const m = members[index];
   const len = distance(m.a, m.b);
   const cut = resolveCuts(members, byCode)[index];
   const cutText = cutSummary(cut);
-  const pa = project(view, m.a);
-  const pb = project(view, m.b);
-  const flat = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) < 0.5;
-  const ang = angleOf(pa, pb);
   const replace = (next: MemberDraft, key?: string) => onChange(members.map((x, j) => (j === index ? next : x)), key);
   const coords = (p: MemberDraft["a"]) => formatPoint(p, (v) => number(round1(v)));
   const turnable = canTurn(byCode.get(m.profileCode));
   const rollable = canRoll(byCode.get(m.profileCode));
+  const pa = turn && project(turn.view, m.a);
+  const pb = turn && project(turn.view, m.b);
+  /** The bar's angle in the 2D view; null when it is seen end-on. */
+  const angle = pa && pb && Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) >= 0.5 ? angleOf(pa, pb) : null;
 
   if (!editing) {
     return (
@@ -117,7 +139,7 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
         {(turnable || (rollable && !!m.roll)) && <Info label="Profil stoji" value={lieWord(m)} />}
         <Info label="Dužina sečenja" value={`${number(Math.round(cut.longMm))} mm`} strong />
         {cutText && <Info label="Krajevi" value={cutText} />}
-        <Info label="Ugao u ovom pogledu" value={flat ? "upravan na pogled" : `${number(ang)}°`} />
+        {turn && <Info label="Ugao u ovom pogledu" value={angle === null ? "upravan na pogled" : `${number(angle, angle % 1 ? 1 : 0)}°`} />}
         <Info label="Početak (A), mm" value={coords(m.a)} mono />
         <Info label="Kraj (B), mm" value={coords(m.b)} mono />
       </dl>
@@ -126,17 +148,19 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <div>
-        <label className="label">Naziv</label>
-        <input className="input" value={m.label} onChange={(e) => replace({ ...m, label: e.target.value }, `label${index}`)} />
-      </div>
-      <div>
-        <label className="label">Grupa</label>
-        <input className="input" value={m.group} onChange={(e) => replace({ ...m, group: e.target.value }, `group${index}`)} />
-      </div>
+      <label className="block">
+        <span className="label">Naziv</span>
+        <input className="input" maxLength={MAX_LABEL} value={m.label} onChange={(e) => replace({ ...m, label: e.target.value }, `label${index}`)} />
+      </label>
+      <label className="block">
+        <span className="label">Grupa</span>
+        <input className="input" maxLength={MAX_LABEL} value={m.group} onChange={(e) => replace({ ...m, group: e.target.value }, `group${index}`)} />
+      </label>
       <div className="sm:col-span-2">
-        <label className="label">Profil</label>
-        <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => replace({ ...m, profileCode })} />
+        <label className="block">
+          <span className="label">Profil</span>
+          <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => replace({ ...m, profileCode })} />
+        </label>
         {rollable && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-steel-300">
             {turnable && (
@@ -154,7 +178,7 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
             <span className="flex items-center gap-1.5" title="Nagib profila oko njegove ose, u stepenima (podrožnica nagnuta kao krov)">
               Nagib
               <span className="w-24">
-                <NumberField value={m.roll ?? 0} min={-180} max={180} unit="°" onChange={(v) => replace(withRoll(m, v), `roll${index}`)} />
+                <NumberField label="Nagib profila" value={m.roll ?? 0} min={-180} max={180} unit="°" onChange={(v) => replace(withRoll(m, v), `roll${index}`)} />
               </span>
             </span>
             <button
@@ -171,21 +195,23 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
       </div>
       <div>
         <label className="label">{cutText ? "Dužina po sredini profila" : "Dužina sečenja"}</label>
-        <NumberField value={round1(len)} min={1} max={30000} unit="mm" onChange={(v) => replace(setLength(m, v, anchor), `len${index}`)} />
+        <NumberField key={index} late label="Dužina" value={round1(len)} min={1} max={30000} unit="mm" onChange={(v) => replace(setLength(m, v, anchor), `len${index}`)} />
         {cutText && (
           <div className="mt-1 text-xs text-spark-300">
             Seče se {number(Math.round(cut.longMm))} mm · {cutText}
           </div>
         )}
       </div>
-      <div>
-        <label className="label">Ugao (0° desno, 90° gore)</label>
-        {flat ? (
-          <div className="py-1.5 text-xs text-steel-400">Deo je upravan na ovaj pogled.</div>
-        ) : (
-          <NumberField value={ang} min={-360} max={360} unit="°" onChange={(v) => replace(setAngle(m, view, v, anchor), `ang${index}`)} />
-        )}
-      </div>
+      {turn && (
+        <div>
+          <span className="label">Ugao (0° desno, 90° gore)</span>
+          {angle === null ? (
+            <div className="py-1.5 text-xs text-steel-400">Deo je upravan na ovaj pogled.</div>
+          ) : (
+            <NumberField key={`${index}${turn.view.key}`} late label="Ugao" value={angle} min={-360} max={360} unit="°" onChange={(v) => turn.by(index, v - angle, anchor)} />
+          )}
+        </div>
+      )}
       <div>
         <label className="label">Kraj koji stoji u mestu</label>
         <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
@@ -200,26 +226,23 @@ function Single({ members, index, view, profiles, byCode, editing, onChange }: P
           ))}
         </div>
       </div>
-      <div>
-        <label className="label">Okreni oko kraja {anchor.toUpperCase()}</label>
-        <div className="flex flex-wrap gap-1">
-          {[
-            [90, "⟲ 90°"],
-            [-90, "⟳ 90°"],
-            [45, "⟲ 45°"],
-            [-45, "⟳ 45°"],
-          ].map(([deg, label]) => (
-            <button
-              key={label}
-              disabled={flat}
-              className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs hover:border-steel-400 disabled:opacity-40"
-              onClick={() => replace(rotate(m, view, Number(deg), anchor))}
-            >
-              {label}
-            </button>
-          ))}
+      {turn && (
+        <div>
+          <span className="label">Okreni oko kraja {anchor.toUpperCase()}</span>
+          <div className="flex flex-wrap gap-1">
+            {[90, -90, 45, -45].map((deg) => (
+              <button
+                key={deg}
+                disabled={angle === null}
+                className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs hover:border-steel-400 disabled:opacity-40"
+                onClick={() => turn.by(index, deg, anchor)}
+              >
+                {deg > 0 ? "⟲" : "⟳"} {Math.abs(deg)}°
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       <div className="text-xs text-steel-500 sm:col-span-2 lg:col-span-4">
         Početak A: <span className="font-mono">{coords(m.a)}</span> &nbsp;·&nbsp; Kraj B: <span className="font-mono">{coords(m.b)}</span> &nbsp;(mm: ↔ desno, ↕ gore, ⤢ dubina)
       </div>
@@ -247,8 +270,8 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
         </div>
       </div>
       {editing ? (
-        <div className="w-64">
-          <label className="label">Profil za sve izabrane</label>
+        <label className="block w-64">
+          <span className="label">Profil za sve izabrane</span>
           <ProfileSelect
             profiles={profiles}
             value={sameCode ?? ""}
@@ -258,7 +281,7 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
               onChange(members.map((m, i) => (set.has(i) ? { ...m, profileCode: code } : m)));
             }}
           />
-        </div>
+        </label>
       ) : (
         <div>
           <div className="label">Profil</div>
@@ -309,81 +332,6 @@ function Multi({ members, selected, profiles, byCode, editing, onChange, onNewGr
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function CopyTools({ members, selected, view, onCopy, onMirror, onSelect, onDelete, onDistribute, onOpposite, depthAxis, openAssembly = null }: Props) {
-  const [count, setCount] = useState(4);
-  const [spacing, setSpacing] = useState(120);
-  const [dir, setDir] = useState<ScreenDir>("right");
-  const group = members[selected[0]]?.group;
-
-  const btn = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400";
-
-  return (
-    <div className="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3 border-t border-steel-700 pt-3">
-      <div className="flex flex-wrap gap-1.5">
-        <button className={btn} title="Kopija pomerena 100 mm udesno" onClick={() => onCopy([worldDelta(view, [100, 0])], false)}>
-          ⧉ Kopiraj
-        </button>
-        <button className={btn} title="Kopija u ogledalu, desno od izabranog" onClick={() => onMirror("h")}>
-          ⇋ Ogledalo levo-desno
-        </button>
-        <button className={btn} title="Kopija u ogledalu, iznad izabranog" onClick={() => onMirror("v")}>
-          ⇅ Ogledalo gore-dole
-        </button>
-        {group && (
-          <button className={btn} onClick={() => onSelect(members.flatMap((m, i) => (m.group === group && (!openAssembly || m.assembly === openAssembly) ? [i] : [])))}>
-            Izaberi celu grupu „{group}“
-          </button>
-        )}
-        <button
-          className={btn}
-          title={`Kopija na istom mestu sa suprotne strane predmeta (po pravcu: ${depthAxis}), npr. noga sa leve na desnu stranu stola`}
-          onClick={() => onOpposite(true)}
-        >
-          ⇄ Kopiraj na suprotnu stranu
-        </button>
-      </div>
-
-      {selected.length >= 3 && (
-        <div className="flex flex-wrap gap-1.5">
-          <button className={btn} title="Krajnji delovi ostaju, srednji se raspoređuju na jednake razmake" onClick={() => onDistribute("h")}>
-            ⇹ Rasporedi ravnomerno ↔
-          </button>
-          <button className={btn} title="Krajnji delovi ostaju, srednji se raspoređuju na jednake razmake" onClick={() => onDistribute("v")}>
-            ⇕ Rasporedi ravnomerno ↕
-          </button>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-end gap-1.5">
-        <div className="w-20">
-          <label className="label">Još kom.</label>
-          <NumberField value={count} min={1} max={200} onChange={setCount} />
-        </div>
-        <div className="w-28">
-          <label className="label">Razmak</label>
-          <NumberField value={spacing} min={1} max={20000} unit="mm" onChange={setSpacing} />
-        </div>
-        <div>
-          <label className="label">Pravac</label>
-          <select className="input" value={dir} onChange={(e) => setDir(e.target.value as ScreenDir)}>
-            <option value="right">→ desno</option>
-            <option value="left">← levo</option>
-            <option value="up">↑ gore</option>
-            <option value="down">↓ dole</option>
-          </select>
-        </div>
-        <button className={btn} title="Npr. letvice ograde: izaberi jednu, pa napravi niz" onClick={() => onCopy(arraySteps(view, count, spacing, dir), true)}>
-          Napravi niz
-        </button>
-      </div>
-
-      <button className="btn btn-danger ml-auto py-1.5 text-xs" onClick={onDelete}>
-        Obriši ({selected.length})
-      </button>
     </div>
   );
 }

@@ -7,6 +7,9 @@ import { PriceList, type CatalogRow, type ProfileRow } from "@/components/prices
 
 export const metadata = { title: "Cenovnik · Ćaletova radionica" };
 
+/** "Povuci cene" reads the shops slowly, as they ask for; its action runs within this page's limit (seconds). */
+export const maxDuration = 120;
+
 export default function PricesPage() {
   return (
     <div className="space-y-4">

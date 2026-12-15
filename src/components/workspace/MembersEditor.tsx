@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import { faceSize } from "@/lib/geometry";
 import { cutSummary, makeMiter, resolveCuts } from "@/lib/joints";
 import { number, pieces } from "@/lib/format";
+import { MAX_COORD, MAX_LABEL } from "@/lib/limits";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { InfoTip } from "@/components/InfoTip";
 import { NumberField } from "./NumberField";
@@ -33,6 +34,7 @@ export function MembersEditor({
   members,
   profiles,
   onChange,
+  onDelete,
   readOnly,
   selected,
   onSelect,
@@ -40,6 +42,8 @@ export function MembersEditor({
   members: MemberDraft[];
   profiles: ProfileLite[];
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
+  /** Takes pieces away, with the plates of an assembly that goes whole. */
+  onDelete: (indices: number[]) => void;
   readOnly: boolean;
   selected: number[];
   onSelect: (sel: number[]) => void;
@@ -73,7 +77,7 @@ export function MembersEditor({
   }
 
   function deleteSelected() {
-    onChange(members.filter((_, i) => !selSet.has(i)));
+    onDelete(selected);
     onSelect([]);
   }
 
@@ -174,8 +178,8 @@ export function MembersEditor({
         <p className="min-w-0 flex-1">
           Svaka šipka u predmetu, sa dužinom za sečenje.
           {readOnly
-            ? " Klik na red je označava na crtežu (Ctrl + klik dodaje još). Za izmene klikni „Uredi crtež“ iznad."
-            : " Klik na broj reda bira šipku (Ctrl + klik dodaje još), Backspace ili Delete briše izabrane. Izmene se odmah vide na crtežu."}
+            ? " Klik na red je označava na modelu (Ctrl + klik dodaje još). Za izmene klikni „✎ Uredi“ iznad."
+            : " Klik na broj reda bira šipku (Ctrl + klik dodaje još), Backspace ili Delete briše izabrane. Izmene se odmah vide na modelu."}
         </p>
         <span className="inline-flex items-center gap-2">
           {readOnly && (
@@ -204,33 +208,33 @@ export function MembersEditor({
       {!readOnly && (
         <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg bg-steel-850 p-3 sm:grid-cols-4 lg:grid-cols-8">
           <div className="col-span-2 text-xs font-semibold text-steel-300 sm:col-span-4 lg:col-span-8">Brzo dodavanje pravougaonog rama</div>
-          <div>
-            <label className="label">Širina</label>
+          <label className="block">
+            <span className="label">Širina</span>
             <NumberField value={frame.w} min={50} max={20000} unit="mm" onChange={(w) => setFrame({ ...frame, w })} />
-          </div>
-          <div>
-            <label className="label">Visina</label>
+          </label>
+          <label className="block">
+            <span className="label">Visina</span>
             <NumberField value={frame.h} min={50} max={20000} unit="mm" onChange={(h) => setFrame({ ...frame, h })} />
-          </div>
-          <div className="col-span-2">
-            <label className="label">Profil</label>
+          </label>
+          <label className="block col-span-2">
+            <span className="label">Profil</span>
             <ProfileSelect profiles={profiles} value={frame.profile} onChange={(profile) => setFrame({ ...frame, profile })} />
-          </div>
-          <div>
-            <label className="label">Početak ↔ desno</label>
-            <NumberField value={frame.x} onChange={(x) => setFrame({ ...frame, x })} />
-          </div>
-          <div>
-            <label className="label">Početak ⤢ dubina</label>
-            <NumberField value={frame.z} onChange={(z) => setFrame({ ...frame, z })} />
-          </div>
-          <div>
-            <label className="label">Uglovi</label>
+          </label>
+          <label className="block">
+            <span className="label">Početak ↔ desno</span>
+            <NumberField value={frame.x} min={-MAX_COORD} max={MAX_COORD} onChange={(x) => setFrame({ ...frame, x })} />
+          </label>
+          <label className="block">
+            <span className="label">Početak ⤢ dubina</span>
+            <NumberField value={frame.z} min={-MAX_COORD} max={MAX_COORD} onChange={(z) => setFrame({ ...frame, z })} />
+          </label>
+          <label className="block">
+            <span className="label">Uglovi</span>
             <select className="input" value={frame.miter ? "miter" : "butt"} onChange={(e) => setFrame({ ...frame, miter: e.target.value === "miter" })}>
               <option value="butt">Sučeono</option>
               <option value="miter">Gerung 45°</option>
             </select>
-          </div>
+          </label>
           <div className="flex items-end">
             <button className="btn btn-ghost w-full" onClick={addFrame}>
               + Ram
@@ -306,10 +310,10 @@ export function MembersEditor({
                 <tr key={i} data-row={i} className={selSet.has(i) ? "bg-spark-500/20" : ""} onFocusCapture={() => !selSet.has(i) && onSelect([i])}>
                   {rowNo(i)}
                   <td>
-                    <input className="input" value={m.group} onChange={(e) => update(i, { group: e.target.value }, `row${i}:group`)} />
+                    <input className="input" aria-label="Grupa" maxLength={MAX_LABEL} value={m.group} onChange={(e) => update(i, { group: e.target.value }, `row${i}:group`)} />
                   </td>
                   <td>
-                    <input className="input" value={m.label} onChange={(e) => update(i, { label: e.target.value }, `row${i}:label`)} />
+                    <input className="input" aria-label="Naziv" maxLength={MAX_LABEL} value={m.label} onChange={(e) => update(i, { label: e.target.value }, `row${i}:label`)} />
                   </td>
                   <td>
                     <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => update(i, { profileCode })} />
@@ -318,7 +322,7 @@ export function MembersEditor({
                   {(["a", "b"] as const).flatMap((end) =>
                     [0, 1, 2].map((axis) => (
                       <td key={`${end}${axis}`} className={axis === 0 ? "border-l border-steel-800" : ""}>
-                        <NumberField value={m[end][axis]} onChange={(v) => setCoord(i, end, axis, v)} />
+                        <NumberField late label={`${end === "a" ? "Početak" : "Kraj"} ${"XYZ"[axis]}`} value={m[end][axis]} min={-MAX_COORD} max={MAX_COORD} onChange={(v) => setCoord(i, end, axis, v)} />
                       </td>
                     )),
                   )}
@@ -334,7 +338,7 @@ export function MembersEditor({
                       className="text-steel-500 hover:text-red-400"
                       title="Ukloni"
                       onClick={() => {
-                        onChange(members.filter((_, j) => j !== i));
+                        onDelete([i]);
                         onSelect([]);
                       }}
                     >

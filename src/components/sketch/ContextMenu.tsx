@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 export type MenuItem =
   | { label: string; shortcut?: string; onClick: () => void; disabled?: boolean; danger?: boolean; title?: string }
@@ -13,23 +13,82 @@ function viewport() {
   return { w: d.clientWidth || window.innerWidth, h: d.clientHeight || window.innerHeight };
 }
 
+/** The rows of a menu that can be picked, without those of its submenus. */
+const rowsOf = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>(":scope > [role=menuitem]:not(:disabled), :scope > div > [role=menuitem]:not(:disabled)")];
+
 const PANEL = "z-50 min-w-56 rounded-lg border border-steel-600 bg-steel-850 py-1 text-sm shadow-2xl shadow-black/60";
 
 /**
  * A small menu at a screen position; closes on outside click, Escape, scroll or resize. An item
- * with `items` opens a submenu beside it on hover or click (click for touch).
+ * with `items` opens a submenu beside it on hover or click (click for touch). It has the keyboard
+ * while open: the arrows go through it and into submenus, Enter picks.
  */
 export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   /** What had the keyboard when the menu opened (the drawing): an item clicked gives it back, so shortcuts go on working. */
-  const before = useRef<Element | null>(null);
-  useEffect(() => {
-    before.current = document.activeElement;
-  }, []);
+  const [before] = useState(() => document.activeElement);
   const onPick = () => {
-    if (before.current instanceof HTMLElement && before.current.isConnected) before.current.focus({ preventScroll: true });
+    if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     onClose();
   };
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+
+  function onKeys(e: ReactKeyboardEvent) {
+    const focus = document.activeElement as HTMLElement;
+    const menu = focus.closest<HTMLElement>("[role=menu]") ?? ref.current;
+    if (!menu) return;
+    const row = focus.getAttribute("role") === "menuitem" ? focus : null;
+    const step = (d: number) => {
+      const list = rowsOf(menu);
+      const at = row ? list.indexOf(row) : d > 0 ? -1 : list.length;
+      list[(at + d + list.length) % list.length]?.focus();
+    };
+    switch (e.key) {
+      case "ArrowDown":
+        step(1);
+        break;
+      case "ArrowUp":
+        step(-1);
+        break;
+      case "Home":
+        rowsOf(menu)[0]?.focus();
+        break;
+      case "End":
+        rowsOf(menu).at(-1)?.focus();
+        break;
+      case "ArrowRight":
+      case "Enter":
+      case " ": {
+        if (!row) break;
+        if (!row.hasAttribute("aria-haspopup")) {
+          if (e.key !== "ArrowRight") row.click();
+          break;
+        }
+        if (row.getAttribute("aria-expanded") !== "true") row.click();
+        // The submenu is drawn by now or on the next frame.
+        requestAnimationFrame(() => {
+          const sub = row.parentElement?.querySelector<HTMLElement>("[role=menu]");
+          if (sub) rowsOf(sub)[0]?.focus();
+        });
+        break;
+      }
+      case "ArrowLeft": {
+        const parent = menu.parentElement?.querySelector<HTMLElement>(":scope > [aria-haspopup]");
+        if (menu === ref.current || !parent) break;
+        parent.focus();
+        parent.click();
+        break;
+      }
+      case "Tab":
+      case "Escape":
+        onPick();
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
 
   // Keep the menu inside the window.
   useLayoutEffect(() => {
@@ -61,7 +120,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   }, [onClose]);
 
   return (
-    <div ref={ref} role="menu" className={`fixed ${PANEL}`} style={{ left: x, top: y }} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={ref} role="menu" tabIndex={-1} className={`fixed outline-none ${PANEL}`} style={{ left: x, top: y }} onKeyDown={onKeys} onContextMenu={(e) => e.preventDefault()}>
       <Items items={items} onPick={onPick} />
     </div>
   );
@@ -72,7 +131,7 @@ function Items({ items, onPick }: { items: MenuItem[]; onPick: () => void }) {
   const [open, setOpen] = useState<number | null>(null);
   return items.map((item, i) => {
     if (item === "separator") return <div key={i} className="my-1 border-t border-steel-700" onPointerEnter={() => setOpen(null)} />;
-    const row = "flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left disabled:opacity-35 disabled:hover:bg-transparent";
+    const row = "flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left outline-none disabled:opacity-35 disabled:hover:bg-transparent";
     if ("items" in item) {
       const isOpen = open === i && !item.disabled;
       return (
@@ -82,7 +141,7 @@ function Items({ items, onPick }: { items: MenuItem[]; onPick: () => void }) {
             aria-haspopup="menu"
             aria-expanded={isOpen}
             disabled={item.disabled}
-            className={`${row} text-steel-100 hover:bg-steel-700 ${isOpen ? "bg-steel-700" : ""}`}
+            className={`${row} text-steel-100 hover:bg-steel-700 focus-visible:bg-steel-700 ${isOpen ? "bg-steel-700" : ""}`}
             onClick={() => setOpen(isOpen ? null : i)}
           >
             <span>{item.label}</span>
@@ -98,7 +157,7 @@ function Items({ items, onPick }: { items: MenuItem[]; onPick: () => void }) {
         role="menuitem"
         disabled={item.disabled}
         title={item.title}
-        className={`${row} ${item.danger ? "text-red-300 hover:bg-red-950/60" : "text-steel-100 hover:bg-steel-700"}`}
+        className={`${row} ${item.danger ? "text-red-300 hover:bg-red-950/60 focus-visible:bg-red-950/60" : "text-steel-100 hover:bg-steel-700 focus-visible:bg-steel-700"}`}
         onPointerEnter={() => setOpen(null)}
         onClick={() => {
           onPick();

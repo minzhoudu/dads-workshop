@@ -87,9 +87,9 @@ export function PanelPanel({
       </div>
       <p className="mt-2 text-xs text-steel-400">
         {cut
-          ? "Isečena ploča zadržava meru: pomera se sa šipkom uz koju stoji, a mišem je vučeš po crtežu."
+          ? "Isečena ploča zadržava meru: pomera se sa šipkom uz koju stoji, a samu je pomeraš strelicama (u 3D i alatom Pomeri, u 2D i mišem)."
           : "Ploča prati ram: kad pomeriš ili razvučeš šipke na kojima leži, i ona se pomeri ili promeni meru."}
-        {!editing && " Za izmene uključi ✎ Uredi crtež."}
+        {!editing && " Za izmene uključi ✎ Uredi."}
       </p>
     </div>
   );

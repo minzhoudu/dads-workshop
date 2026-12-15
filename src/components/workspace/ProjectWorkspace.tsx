@@ -2,25 +2,29 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
-import { deleteProject, revalidateProject, saveProject, type SavePayload } from "@/app/actions";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { deleteProject, saveProject, type SavePayload } from "@/app/actions";
 import { BusyLabel, BusyOverlay } from "@/components/ui/Spinner";
-import { Blueprint } from "@/components/blueprint/Blueprint";
+import { DrawingTab } from "@/components/blueprint/DrawingTab";
 import { PrintDialog, type PrintKind } from "@/components/print/PrintDialog";
-import { SketchEditor } from "@/components/sketch/SketchEditor";
-import { askConfirm } from "@/components/ui/dialogs";
-
+import { askConfirm, showMessage } from "@/components/ui/dialogs";
 import { moveViewState, recallTab, rememberTab } from "@/lib/sketch/viewState";
 import { buildPositions, planStock } from "@/lib/cutlist";
-import { statusLabels } from "@/lib/format";
+import { tidyBars } from "@/lib/holes";
+import { plural, statusLabels } from "@/lib/format";
 import { CUSTOM, getGenerator, runGenerator, withDefaults } from "@/lib/generators";
 import { generatedItems } from "@/lib/materialize";
-import { computePrice, costSections, type PricingInput, type SteelPricing } from "@/lib/pricing";
+import { computePrice, costSections, type PricingInput } from "@/lib/pricing";
+import { IDLE, saverOf, type SaveState } from "@/lib/projectSaver";
+import { reach } from "@/lib/reach";
 import { fittingItems } from "@/lib/fittings";
-import { withoutPieces } from "@/lib/assembly";
+import { assemblyRows, withoutPieces } from "@/lib/assembly";
+import { WHOLE, scopeOf, type DrawingScope } from "@/lib/sketch/drawingScope";
+import { syncLinked } from "@/lib/linked";
 import { followPanels, panelItems } from "@/lib/panels";
-import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite } from "@/lib/types";
-import { useHistory } from "@/lib/useHistory";
+import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite, SteelPricing } from "@/lib/types";
+import { DRAG_KEY, useHistory } from "@/lib/useHistory";
+import { MAX_FITTINGS, MAX_HOLES, MAX_NAME, MAX_NOTES, MAX_PANELS, MAX_PIECES, MAX_PLATE_HOLES } from "@/lib/limits";
 import { CutList } from "./CutList";
 import { ItemsEditor } from "./ItemsEditor";
 import { MembersEditor } from "./MembersEditor";
@@ -32,6 +36,19 @@ const Viewer3D = dynamic(() => import("@/components/viewer3d/Viewer3D"), {
   ssr: false,
   loading: () => <div className="drawing-area animate-pulse rounded-lg bg-steel-850" />,
 });
+
+const SketchEditor = dynamic(() => import("@/components/sketch/SketchEditor").then((m) => m.SketchEditor), {
+  ssr: false,
+  loading: () => <div className="drawing-area animate-pulse rounded-lg bg-steel-850" />,
+});
+
+/** The ways to see the project over its tables. */
+const SKETCH_TABS = [
+  ["3d", "3D"],
+  ["2d", "2D"],
+  ["drawing", "Crtež sa merama"],
+] as const;
+type SketchTab = (typeof SKETCH_TABS)[number][0];
 
 export interface WorkspaceProject {
   id: number;
@@ -47,7 +64,10 @@ export interface WorkspaceProject {
   overheadPct: number | null;
   markupPct: number | null;
   extraFee: number;
+  steelPricing: SteelPricing;
   notes: string;
+  /** The mark of the save this was loaded with (see lib/projectSaver). */
+  saveId: string | null;
   members: MemberDraft[];
   panels: PanelDraft[];
   items: ItemDraft[];
@@ -63,12 +83,25 @@ const NO_PANELS: PanelDraft[] = [];
 
 type EditableStatus = SavePayload["status"];
 
-/** Wait after the last change before autosaving, so a drag or typing saves once. */
-const AUTOSAVE_DELAY_MS = 1000;
+/** Why a drawing has more on one piece or plate than can be saved, or null. */
+function overLimit({ members, panels }: Drawing): string | null {
+  const name = (x: { label: string }) => (x.label ? ` („${x.label}“)` : "");
+  const bar = members.find((m) => (m.holes?.length ?? 0) > MAX_HOLES || (m.fittings?.length ?? 0) > MAX_FITTINGS);
+  if (bar) return `Na jednoj šipci${name(bar)} može biti najviše ${MAX_HOLES} rupa i ${MAX_FITTINGS} komada okova.`;
+  const plate = panels.find((p) => (p.cut?.holes.length ?? 0) > MAX_PLATE_HOLES);
+  if (plate) return `U jednoj ploči${name(plate)} može biti najviše ${MAX_PLATE_HOLES} rupa.`;
+  return panels.length > MAX_PANELS ? `Projekat može imati najviše ${MAX_PANELS} ploča.` : null;
+}
 
-type AutosaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; at: Date } | { kind: "error"; message: string };
+/** The project as it was left here unsaved (the connection was down), in place of the older one from the server. */
+function withUnsaved(project: WorkspaceProject, p: SavePayload | null): WorkspaceProject {
+  if (!p) return project;
+  const { name, customerName, status, notes, generator, params, members, panels, laborHours, laborRate, overheadPct, markupPct, extraFee, steelPricing } = p;
+  const items = p.manualItems.map((i) => ({ ...i, generated: false }));
+  return { ...project, name, customerName, status, notes, generator, params, members, panels, items, laborHours, laborRate, overheadPct, markupPct, extraFee, steelPricing };
+}
 
-/** State before "Uredi crtež", restored by "Otkaži". */
+/** State before "Uredi", restored by "Otkaži". */
 interface EditSnapshot {
   generator: string;
   drawing: Drawing;
@@ -77,7 +110,7 @@ interface EditSnapshot {
 }
 
 export function ProjectWorkspace({
-  project,
+  project: loaded,
   profiles,
   catalog,
   settings,
@@ -88,6 +121,8 @@ export function ProjectWorkspace({
   settings: SettingsLite;
 }) {
   const router = useRouter();
+  const saver = saverOf(loaded.id);
+  const [project] = useState(() => withUnsaved(loaded, saver.pending));
   const isTemplate = project.status === "template";
   const [generator, setGenerator] = useState(project.generator);
   const gen = getGenerator(generator);
@@ -97,9 +132,14 @@ export function ProjectWorkspace({
   const customPanels = history.value.panels;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  /** The assembly opened in the drawing or 3D to work on its single pieces ("Uđi u sklop"). */
+  /** The assembly opened (in 3D or 2D) to work on its single pieces ("Uđi u sklop"). */
   const [openAssembly, setOpenAssembly] = useState<string | null>(null);
-  const [sketchTab, setSketchTab] = useState<"editor" | "drawing" | "3d">(() => (recallTab(String(project.id)) as "editor" | "drawing" | "3d" | null) ?? "editor");
+  const [sketchTab, setSketchTab] = useState<SketchTab>(() => {
+    const last = recallTab(String(project.id));
+    return SKETCH_TABS.find(([key]) => key === last)?.[0] ?? "3d";
+  });
+  /** What the dimensioned drawing shows: everything, one assembly, or one piece of the cut list. */
+  const [drawingScope, setDrawingScope] = useState<DrawingScope>(WHOLE);
   useEffect(() => rememberTab(String(project.id), sketchTab), [project.id, sketchTab]);
   /** Cut list, parts table and hardware share one tabbed area under the drawing, so none of them needs long scrolling. */
   const [detailTab, setDetailTab] = useState<"cut" | "members" | "items">("cut");
@@ -116,26 +156,21 @@ export function ProjectWorkspace({
   const [overheadPct, setOverheadPct] = useState<number | null>(project.overheadPct);
   const [markupPct, setMarkupPct] = useState<number | null>(project.markupPct);
   const [extraFee, setExtraFee] = useState(project.extraFee);
-  const [steelPricing, setSteelPricing] = useState<SteelPricing>("bars");
+  const [steelPricing, setSteelPricing] = useState<SteelPricing>(project.steelPricing);
   const [highlight, setHighlight] = useState<number | null>(null);
   /** Which printed sheet the print dialog is preparing, or null when it is closed. */
   const [printing, setPrinting] = useState<PrintKind | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Something the program did by itself that the user should know of. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
   // Deleting ends on the list of projects; until it gets there the page is covered.
   const [deleting, startDeleting] = useTransition();
   // Own projects save themselves; templates keep the explicit "Sačuvaj kao moj projekat".
   const autosave = !isTemplate;
-  const [autoState, setAutoState] = useState<AutosaveState>({ kind: "idle" });
-  const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Payload waiting for the timer; saved on unmount so leaving the page right after a change keeps it. */
-  const autoWaiting = useRef<SavePayload | null>(null);
-  const autoInFlight = useRef(false);
-  const autoQueued = useRef<SavePayload | null>(null);
-  const latestPayload = useRef<SavePayload | null>(null);
-  const autoSavedQuietly = useRef(false);
+  const autoState = useSyncExternalStore(saver.subscribe, saver.snapshot, () => IDLE);
 
   const touch = <T,>(setter: (v: T) => void) => (v: T) => {
     setter(v);
@@ -159,9 +194,14 @@ export function ProjectWorkspace({
     }
   }, [generator, params, profiles, catalog, customMembers]);
 
+  const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
   const { positions, memberPos } = useMemo(() => buildPositions(generated.members, profiles), [generated.members, profiles]);
-  const stock = useMemo(() => planStock(positions, settings.kerfMm), [positions, settings.kerfMm]);
   const panels = generator === CUSTOM ? customPanels : NO_PANELS;
+  const assemblies = useMemo(() => {
+    const kg = new Map(positions.map((p) => [p.no, p.weightKg / p.quantity]));
+    return assemblyRows(generated.members, panels, memberPos, (no) => kg.get(no) ?? 0);
+  }, [generated.members, panels, memberPos, positions]);
+  const stock = useMemo(() => planStock(positions, settings.kerfMm), [positions, settings.kerfMm]);
   const plateItems = useMemo(() => panelItems(panels, catalog), [panels, catalog]);
   const fitItems = useMemo(() => fittingItems(generated.members, catalog), [generated.members, catalog]);
   const allItems = useMemo(() => [...generated.items, ...plateItems, ...fitItems, ...manualItems], [generated.items, plateItems, fitItems, manualItems]);
@@ -181,11 +221,15 @@ export function ProjectWorkspace({
   const price = computePrice(pricingInput);
   const costing = costSections(pricingInput, settings.currency);
 
+  // An emptied name does not hold up saving the rest: the last one stands until a new one is typed.
+  const [lastName, setLastName] = useState(project.name);
+  if (name.trim() && name !== lastName) setLastName(name);
+  const savedName = name.trim() ? name : lastName;
   const payload = useMemo<SavePayload>(
     () => ({
       id: project.id,
       asNew: false,
-      name,
+      name: savedName,
       customerName,
       status,
       notes,
@@ -195,7 +239,7 @@ export function ProjectWorkspace({
       panels: generator === CUSTOM ? customPanels : [],
       manualItems: manualItems.map(({ catalogCode, name, quantity, unit, unitPrice }) => ({
         catalogCode,
-        name,
+        name: name.trim() ? name : "Stavka",
         quantity,
         unit,
         unitPrice,
@@ -205,10 +249,10 @@ export function ProjectWorkspace({
       overheadPct,
       markupPct,
       extraFee,
+      steelPricing,
     }),
-    [project.id, name, customerName, status, notes, generator, params, customMembers, customPanels, manualItems, laborHours, laborRate, overheadPct, markupPct, extraFee],
+    [project.id, savedName, customerName, status, notes, generator, params, customMembers, customPanels, manualItems, laborHours, laborRate, overheadPct, markupPct, extraFee, steelPricing],
   );
-  const nameMissing = !name.trim();
 
   // Selecting a row changes the selection panel above the drawing, which would push the tables down
   // under the pointer (and the next click would land on another row). While working in the tables,
@@ -231,94 +275,66 @@ export function ProjectWorkspace({
     detailsPin.current = el?.contains(target as Node) ? { top: el.getBoundingClientRect().top, until: performance.now() + 700 } : null;
   }
 
-  // Warn before closing or reloading the page while something is not saved yet. With autosave
-  // that is only the second or so between a change and its save.
+  // Warn before closing or reloading the page while a template's changes are not saved; an own
+  // project is watched over by its saver, also after the page is left.
   useEffect(() => {
-    if (autosave ? !dirty : !editing && !dirty) return;
+    if (autosave || (!editing && !dirty)) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [autosave, editing, dirty]);
 
+  // Every change (pieces added, moved, resized or deleted, and every form field) goes to the saver,
+  // which saves it a moment after the last one.
   useEffect(() => {
-    latestPayload.current = payload;
-  }, [payload]);
+    if (autosave && dirty) saver.change(payload);
+  }, [autosave, dirty, saver, payload]);
 
-  /** Saves without revalidating, so the editor keeps its state. One save at a time; the newest waiting payload goes next. */
-  function runAutosave(p: SavePayload) {
-    if (autoInFlight.current) {
-      autoQueued.current = p;
-      return;
-    }
-    autoInFlight.current = true;
-    setAutoState({ kind: "saving" });
-    saveProject(p, { quiet: true })
-      .then((res) => {
-        autoInFlight.current = false;
-        if (!("error" in res)) autoSavedQuietly.current = true;
-        const next = autoQueued.current;
-        autoQueued.current = null;
-        if ("error" in res) {
-          setAutoState({ kind: "error", message: res.error });
-          if (next) runAutosave(next);
-          return;
-        }
-        if (next) {
-          runAutosave(next);
-          return;
-        }
-        // Changes made while this save was running schedule their own save; stay dirty for them.
-        if (latestPayload.current === p) {
-          setDirty(false);
-          setSaved(true);
-        }
-        setAutoState({ kind: "saved", at: new Date() });
-      })
-      .catch(() => {
-        autoInFlight.current = false;
-        setAutoState({ kind: "error", message: "Server nije dostupan. Izmene nisu sačuvane." });
-      });
-  }
-
-  function flushAutosave() {
+  // Leaving the page inside the app saves what still waits. Coming back to a copy of the page that the
+  // browser kept from before the last save loads the project again.
+  const { saveId } = loaded;
+  useEffect(() => {
     if (!autosave) return;
-    if (autoTimer.current) clearTimeout(autoTimer.current);
-    autoTimer.current = null;
-    autoWaiting.current = null;
-    if (dirty && !nameMissing) runAutosave(payload);
-  }
-
-  // Autosave every change (pieces added, moved, resized or deleted, and every form field) a moment after the last one.
-  useEffect(() => {
-    autoWaiting.current = null;
-    if (!autosave || !dirty || nameMissing) return;
-    autoWaiting.current = payload;
-    const timer = setTimeout(() => {
-      autoTimer.current = null;
-      autoWaiting.current = null;
-      runAutosave(payload);
-    }, AUTOSAVE_DELAY_MS);
-    autoTimer.current = timer;
-    return () => clearTimeout(timer);
-    // runAutosave only reads refs and setters; the payload carries everything that is saved.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autosave, dirty, nameMissing, payload]);
-
-  // Leaving the page inside the app: save what is still waiting for the timer, and drop the
-  // router's cached copy of this page (quiet saves did not), so Back shows the saved drawing.
-  const projectId = project.id;
-  useEffect(
-    () => () => {
-      const waiting = autoWaiting.current;
-      if (waiting) void saveProject(waiting);
-      else if (autoSavedQuietly.current) void revalidateProject(projectId);
-    },
-    [projectId],
-  );
+    if (saver.attach(saveId)) router.refresh();
+    return () => saver.detach();
+  }, [autosave, saver, saveId, router]);
 
   const markDirty = () => {
     setDirty(true);
     setSaved(false);
+  };
+  /** What is to be said when the dragging in the 2D drawing is over. */
+  const dragNotice = useRef<{ text: string | null } | null>(null);
+  const endDrag = () => {
+    if (dragNotice.current) setNotice(dragNotice.current.text);
+    dragNotice.current = null;
+  };
+  /**
+   * Puts a changed drawing in place: every change goes through here, so one made to a linked assembly
+   * is made to all its copies. Null (and a message) when the project would get too big to save. `from`
+   * is the drawing `next` was made of, when that is not the one on screen.
+   */
+  const commit = (next: Drawing, mergeKey?: string, from: Drawing = { members: generated.members, panels }): Drawing | null => {
+    const linked = syncLinked(from, next, byCode, openAssembly);
+    const { members: onBars, dropped } = tidyBars(linked.members);
+    const synced = onBars === linked.members ? linked : { ...linked, members: onBars };
+    if (synced.members.length > MAX_PIECES && synced.members.length > generated.members.length) {
+      setError(`Projekat može imati najviše ${MAX_PIECES} delova, a ovom izmenom bi ih bilo ${synced.members.length}. Izmena nije urađena.`);
+      return null;
+    }
+    const full = overLimit(synced);
+    if (full) {
+      void showMessage({ title: "Izmena nije urađena", message: full });
+      return null;
+    }
+    setError(null);
+    const text = dropped ? `${plural(dropped, "Uklonjena je", "Uklonjene su", "Uklonjeno je")} ${dropped} ${plural(dropped, "rupa koja je ostala", "rupe koje su ostale", "rupa koje su ostale")} van šipke. Ako ti ${dropped === 1 ? "treba" : "trebaju"}, klikni „Poništi“.` : null;
+    // Said once the dragging is over: the message takes space, and would push the drawing from under the pointer.
+    dragNotice.current = mergeKey?.startsWith(DRAG_KEY) ? { text } : null;
+    if (!dragNotice.current) setNotice(text);
+    history.set(synced, mergeKey);
+    markDirty();
+    return synced;
   };
   /**
    * A run of changes under one merge key (a drag, repeated nudges) and the drawing before it: plates
@@ -326,62 +342,73 @@ export function ProjectWorkspace({
    * the way never pick it up.
    */
   const followRun = useRef<{ key: string; before: Drawing; made: WeakSet<object> } | null>(null);
-  /** New bars; plates on them move along with the bar ends they sit at (see followPanels). */
-  const setMembers = (members: MemberDraft[], mergeKey?: string) => {
+  /** New bars; plates on them move along with the bar ends they sit at (see followPanels). False when refused. */
+  const setMembers = (members: MemberDraft[], mergeKey?: string): boolean => {
     const run = followRun.current;
     // Still the same run while the drawing is one this run made (a render may lag behind a fast drag).
     const goingOn =
       !!mergeKey && !!run && run.key === mergeKey && run.made.has(customMembers) && run.made.has(customPanels) && run.before.members.length === members.length;
     const before = goingOn ? run!.before : { members: customMembers, panels: customPanels };
-    const next = { members, panels: followPanels(before.members, members, before.panels) };
+    // Every step of a drag starts from the drawing as it was when the drag began, and so do the linked copies.
+    const from = goingOn && mergeKey.startsWith(DRAG_KEY) ? before : undefined;
+    const next = commit({ members, panels: followPanels(before.members, members, before.panels) }, mergeKey, from);
+    if (!next) return false;
     if (mergeKey) {
       const made = goingOn ? run!.made : new WeakSet<object>([before.members, before.panels]);
       made.add(next.members);
       made.add(next.panels);
       followRun.current = { key: mergeKey, before, made };
     } else followRun.current = null;
-    history.set(next, mergeKey);
-    markDirty();
-  };
-  const setPanels = (next: PanelDraft[], mergeKey?: string) => {
-    history.set({ members: customMembers, panels: next }, mergeKey);
-    markDirty();
+    return true;
   };
 
-  /** Starts edit mode; it opens the interactive drawing unless `stay` (the 3D view edits too). False when the user declined. */
-  async function startEditing(opts: { stay?: boolean } = {}): Promise<boolean> {
+  /** A custom project may have fewer pieces than a generated one, and a bigger one could not be saved. */
+  function tooBigToConvert(): boolean {
+    if (generated.members.length <= MAX_PIECES) return false;
+    void showMessage({
+      title: "Projekat je prevelik",
+      message: `Ima ${generated.members.length} delova, a ručno može da se uređuje najviše ${MAX_PIECES}. Povećaj razmake ili smanji mere, pa probaj ponovo.`,
+    });
+    return true;
+  }
+
+  /** The generated pieces and items become ones drawn by hand. */
+  function takeApart() {
+    history.reset({ members: generated.members, panels: [] });
+    setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
+    setGenerator(CUSTOM);
+  }
+
+  /** Starts edit mode; false when the user declined. */
+  async function startEditing(): Promise<boolean> {
     const snapshot: EditSnapshot = { generator, drawing: history.value, manualItems, dirty };
+    if (generator !== CUSTOM && tooBigToConvert()) return false;
     if (generator !== CUSTOM) {
       const ok = await askConfirm({
         title: "Pretvoriti u ručni projekat?",
         message:
-          "Za slobodno uređivanje crteža svaki deo postaje nezavisan, a mere iz „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži u editoru, sve se vraća kako je bilo.",
+          "Za slobodno uređivanje svaki deo postaje nezavisan, a mere iz „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži, sve se vraća kako je bilo.",
         confirmLabel: "Nastavi",
       });
       if (!ok) return false;
-      history.reset({ members: generated.members, panels: [] });
-      setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
-      setGenerator(CUSTOM);
+      takeApart();
     } else {
       history.reset(history.value);
     }
     setEditing(snapshot);
-    if (!opts.stay) setSketchTab("editor");
     return true;
   }
 
   /** A change made in the 3D view (a joint, removing pieces): edit mode starts first when needed. */
   async function applyFrom3D(next: MemberDraft[], mergeKey?: string) {
-    if (!editing && !(await startEditing({ stay: true }))) return;
+    if (!editing && !(await startEditing())) return;
     setMembers(next, mergeKey);
   }
 
   /** Pieces and plates changed together in the 3D view (copies with their plates, a changed plate). `onDone` runs only if the user agreed. */
   async function drawingFrom3D(members: MemberDraft[], panels: PanelDraft[], mergeKey?: string, onDone?: () => void) {
-    if (!editing && !(await startEditing({ stay: true }))) return;
-    history.set({ members, panels }, mergeKey);
-    markDirty();
-    onDone?.();
+    if (!editing && !(await startEditing())) return;
+    if (commit({ members, panels }, mergeKey)) onDone?.();
   }
 
   function cancelEditing() {
@@ -397,7 +424,7 @@ export function ProjectWorkspace({
 
   function finishEditing() {
     if (autosave) {
-      flushAutosave();
+      saver.flush();
       setEditing(null);
       return;
     }
@@ -406,11 +433,12 @@ export function ProjectWorkspace({
 
   function save(asNew: boolean, onSaved?: () => void) {
     setError(null);
-    flushAutosave();
+    if (autosave) saver.flush();
     startTransition(async () => {
-      const res = await saveProject({ ...payload, asNew });
+      const res = await reach(() => saveProject({ ...payload, asNew }));
       if ("error" in res) {
-        setError(res.error);
+        const signedOut = "reason" in res && res.reason === "signedOut";
+        setError(signedOut ? `${res.error} Prijavi se u novoj kartici, pa ovde pokušaj ponovo.` : res.error);
         return;
       }
       setDirty(false);
@@ -426,24 +454,51 @@ export function ProjectWorkspace({
   /** Backspace/Delete in the cut list or the parts table: only while the drawing is being edited. */
   function deleteSelectedPieces() {
     if (!editing || generator !== CUSTOM || !selected.length) return;
-    history.set(withoutPieces(customMembers, customPanels, selected));
-    markDirty();
+    commit(withoutPieces(customMembers, customPanels, selected));
     setSelected([]);
   }
 
-  function convertToCustom() {
-    history.reset({ members: generated.members, panels: [] });
-    setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
-    setGenerator(CUSTOM);
-    setDirty(true);
+  async function convertToCustom() {
+    if (tooBigToConvert()) return;
+    const ok = await askConfirm({
+      title: "Pretvoriti u ručni projekat?",
+      message: "Svaki deo postaje nezavisan, a „Mere i opcije“ nestaju i ne mogu da se vrate. Ako ti trebaju i posle, prvo napravi kopiju projekta.",
+      confirmLabel: "Pretvori",
+    });
+    if (!ok) return;
+    takeApart();
+    markDirty();
   }
 
   // The parts table exists only for custom projects; a generated project shows the cut list instead.
   const shownDetail = detailTab === "members" && generator !== CUSTOM ? "cut" : detailTab;
 
-  const saveStatus = autosave ? (
-    <AutosaveStatus state={autoState} dirty={dirty} nameMissing={nameMissing} onRetry={flushAutosave} />
-  ) : null;
+  const saveStatus = autosave ? <AutosaveStatus state={autoState} nameMissing={!name.trim()} /> : null;
+
+  /** What the 3D view and the 2D drawing have in common around editing. */
+  const editBar = {
+    onSave: finishEditing,
+    onCancel: cancelEditing,
+    onUndo: () => {
+      history.undo();
+      setNotice(null);
+      markDirty();
+    },
+    onRedo: () => {
+      history.redo();
+      markDirty();
+    },
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
+    saving: pending,
+    saveLabel: isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo",
+    saveStatus,
+    editHint: generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined,
+    onOpenDrawing: (indices: number[]) => {
+      setDrawingScope(scopeOf(generated.members, memberPos, indices));
+      setSketchTab("drawing");
+    },
+  };
 
   return (
     <div
@@ -466,19 +521,21 @@ export function ProjectWorkspace({
             <input
               className="w-full max-w-xl rounded-md border border-transparent bg-transparent px-1 text-2xl font-semibold outline-none hover:border-steel-700 focus:border-spark-500"
               value={name}
+              maxLength={MAX_NAME}
+              aria-label="Naziv projekta"
               onChange={(e) => touch(setName)(e.target.value)}
             />
           )}
           <p className="mt-1 max-w-3xl text-sm text-steel-400">{project.description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button className="btn btn-ghost" disabled={!positions.length} onClick={() => setPrinting("shop")} title="Radionički list ili ponuda za kupca, za štampu ili kao PDF">
+          <button className="btn btn-ghost" disabled={!positions.length && !panels.length} onClick={() => setPrinting("shop")} title="Radionički list ili ponuda za kupca, za štampu ili kao PDF">
             🖨 Štampa / PDF
           </button>
           {isTemplate ? (
             <>
               {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
-              {editing && <span className="text-xs text-spark-300">Završi uređivanje crteža (Sačuvaj ili Otkaži)</span>}
+              {editing && <span className="text-xs text-spark-300">Završi uređivanje (Sačuvaj ili Otkaži)</span>}
               <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
                 <BusyLabel busy={pending} label="Čuvam…">
                   Sačuvaj kao moj projekat
@@ -488,7 +545,7 @@ export function ProjectWorkspace({
           ) : (
             <>
               {saveStatus}
-              <button className="btn btn-ghost" disabled={pending || !!editing || nameMissing} onClick={() => save(true)}>
+              <button className="btn btn-ghost" disabled={pending || !!editing || !name.trim()} onClick={() => save(true)}>
                 <BusyLabel busy={pending} label="Pravim kopiju…">
                   Napravi kopiju
                 </BusyLabel>
@@ -535,7 +592,30 @@ export function ProjectWorkspace({
           <b>Sačuvaj kao moj projekat</b>.
         </div>
       )}
-      {error && <div className="rounded-lg border border-red-800 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">{error}</div>}
+      {autosave && autoState.kind === "error" && (
+        <SaveProblem
+          state={autoState}
+          onRetry={() => saver.flush()}
+          onKeepMine={() => saver.keepMine()}
+          onLoadTheirs={() => {
+            saver.discard();
+            router.refresh();
+          }}
+        />
+      )}
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-800 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-amber-700/60 bg-amber-950/30 px-4 py-2.5 text-sm text-amber-200">
+          {notice}
+          <button className="text-amber-200/70 hover:text-amber-100" onClick={() => setNotice(null)} aria-label="Zatvori poruku">
+            ✕
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
         <aside className="space-y-5">
@@ -543,12 +623,16 @@ export function ProjectWorkspace({
             <h2 className="card-title">Projekat</h2>
             <div className="space-y-3">
               <div>
-                <label className="label">Kupac</label>
-                <input className="input" value={customerName} placeholder="Ime kupca / adresa" onChange={(e) => touch(setCustomerName)(e.target.value)} />
+                <label className="label" htmlFor="project-customer">
+                  Kupac
+                </label>
+                <input id="project-customer" maxLength={MAX_NAME} className="input" value={customerName} placeholder="Ime kupca / adresa" onChange={(e) => touch(setCustomerName)(e.target.value)} />
               </div>
               <div>
-                <label className="label">Status</label>
-                <select className="input" value={status} onChange={(e) => touch(setStatus)(e.target.value as EditableStatus)}>
+                <label className="label" htmlFor="project-status">
+                  Status
+                </label>
+                <select id="project-status" className="input" value={status} onChange={(e) => touch(setStatus)(e.target.value as EditableStatus)}>
                   {(["draft", "quoted", "in_progress", "done"] as const).map((s) => (
                     <option key={s} value={s}>
                       {statusLabels[s]}
@@ -592,7 +676,7 @@ export function ProjectWorkspace({
             extraFee={extraFee}
             onExtraFee={touch(setExtraFee)}
             steelPricing={steelPricing}
-            onSteelPricing={setSteelPricing}
+            onSteelPricing={touch(setSteelPricing)}
             quoteTitle={customerName ? `${name} – ${customerName}` : name}
             positions={positions}
             items={allItems}
@@ -608,18 +692,13 @@ export function ProjectWorkspace({
           ) : (
             <section>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">Skica (blueprint)</h2>
+                <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">Model i crtež</h2>
                 <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
-                  {(
-                    [
-                      ["editor", "Interaktivni crtež"],
-                      ["drawing", "Crtež sa merama"],
-                      ["3d", "3D"],
-                    ] as const
-                  ).map(([key, label]) => (
+                  {SKETCH_TABS.map(([key, label]) => (
                     <button
                       key={key}
                       className={`px-3 py-1.5 text-xs font-semibold ${sketchTab === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
+                      aria-pressed={sketchTab === key}
                       onClick={() => setSketchTab(key)}
                     >
                       {label}
@@ -627,46 +706,7 @@ export function ProjectWorkspace({
                   ))}
                 </div>
               </div>
-              {sketchTab === "editor" ? (
-                <SketchEditor
-                  scene={String(project.id)}
-                  members={generated.members}
-                  profiles={profiles}
-                  catalog={catalog}
-                  memberPos={memberPos}
-                  highlight={highlight}
-                  onHighlight={setHighlight}
-                  selected={selected}
-                  onSelect={setSelected}
-                  editing={!!editing}
-                  onChange={setMembers}
-                  panels={panels}
-                  onPanelsChange={setPanels}
-                  onDrawingChange={(members, panels) => {
-                    history.set({ members, panels });
-                    markDirty();
-                  }}
-                  onUndo={() => {
-                    history.undo();
-                    markDirty();
-                  }}
-                  onRedo={() => {
-                    history.redo();
-                    markDirty();
-                  }}
-                  canUndo={history.canUndo}
-                  canRedo={history.canRedo}
-                  onStartEdit={() => startEditing()}
-                  onSave={finishEditing}
-                  onCancel={cancelEditing}
-                  saving={pending}
-                  saveLabel={isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo"}
-                  saveStatus={saveStatus}
-                  editHint={generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined}
-                  openAssembly={openAssembly}
-                  onOpenAssembly={setOpenAssembly}
-                />
-              ) : sketchTab === "3d" ? (
+              {sketchTab === "3d" ? (
                 <Viewer3D
                   members={generated.members}
                   panels={panels}
@@ -684,32 +724,42 @@ export function ProjectWorkspace({
                     editing: !!editing,
                     apply: applyFrom3D,
                     applyDrawing: drawingFrom3D,
-                    onStartEdit: () => startEditing({ stay: true }),
-                    onSave: finishEditing,
-                    onCancel: cancelEditing,
-                    onUndo: () => {
-                      history.undo();
-                      markDirty();
-                    },
-                    onRedo: () => {
-                      history.redo();
-                      markDirty();
-                    },
-                    canUndo: history.canUndo,
-                    canRedo: history.canRedo,
-                    saving: pending,
-                    saveLabel: isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo",
-                    saveStatus,
-                    editHint: generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined,
-                    onOpenDrawing: () => setSketchTab("editor"),
+                    onStartEdit: () => startEditing(),
+                    ...editBar,
                   }}
                 />
-              ) : (
-                <Blueprint
+              ) : sketchTab === "2d" ? (
+                <SketchEditor
                   members={generated.members}
                   panels={panels}
                   profiles={profiles}
+                  catalog={catalog}
                   memberPos={memberPos}
+                  highlight={highlight}
+                  onHighlight={setHighlight}
+                  selected={selected}
+                  onSelect={setSelected}
+                  openAssembly={openAssembly}
+                  onOpenAssembly={setOpenAssembly}
+                  scene={String(project.id)}
+                  editing={!!editing}
+                  onStartEdit={() => void startEditing()}
+                  onChange={setMembers}
+                  onDrawingChange={(members, panels, mergeKey) => !!commit({ members, panels }, mergeKey)}
+                  onDragEnd={endDrag}
+                  {...editBar}
+                />
+              ) : (
+                <DrawingTab
+                  members={generated.members}
+                  panels={panels}
+                  profiles={profiles}
+                  catalog={catalog}
+                  memberPos={memberPos}
+                  positions={positions}
+                  rows={assemblies}
+                  scope={drawingScope}
+                  onScope={setDrawingScope}
                   highlight={highlight}
                   onHighlight={setHighlight}
                   selected={selected}
@@ -745,6 +795,7 @@ export function ProjectWorkspace({
                 members={customMembers}
                 profiles={profiles}
                 onChange={setMembers}
+                onDelete={(indices) => commit(withoutPieces(customMembers, customPanels, indices))}
                 readOnly={!editing}
                 selected={selected}
                 onSelect={setSelected}
@@ -783,6 +834,8 @@ export function ProjectWorkspace({
             <h2 className="card-title">Napomene</h2>
             <textarea
               className="input min-h-24"
+              aria-label="Napomene"
+              maxLength={MAX_NOTES}
               value={notes}
               placeholder="Napomene za izradu, dogovor sa kupcem…"
               onChange={(e) => touch(setNotes)(e.target.value)}
@@ -802,7 +855,12 @@ export function ProjectWorkspace({
                     confirmLabel: "Obriši",
                     danger: true,
                   });
-                  if (ok) startDeleting(() => deleteProject(project.id));
+                  if (!ok) return;
+                  saver.discard();
+                  startDeleting(async () => {
+                    const res = await reach(() => deleteProject(project.id));
+                    if (res && "error" in res) setError(`Projekat nije obrisan. ${res.error}`);
+                  });
                 }}
               >
                 <BusyLabel busy={deleting} label="Brišem…">
@@ -817,32 +875,57 @@ export function ProjectWorkspace({
   );
 }
 
-function AutosaveStatus({
-  state,
-  dirty,
-  nameMissing,
-  onRetry,
-}: {
-  state: AutosaveState;
-  dirty: boolean;
-  nameMissing: boolean;
-  onRetry: () => void;
-}) {
-  if (nameMissing) return <span className="text-xs text-amber-300">Upiši naziv projekta da bi se čuvalo</span>;
-  if (state.kind === "error") {
-    return (
-      <span className="flex items-center gap-1.5 text-xs text-red-300" title={state.message}>
-        ⚠ Nije sačuvano
-        <button className="underline hover:text-red-200" onClick={onRetry}>
-          Pokušaj ponovo
-        </button>
-      </span>
-    );
-  }
-  if (state.kind === "saving" || dirty) return <span className="text-xs text-steel-400">Čuvam…</span>;
+function AutosaveStatus({ state, nameMissing }: { state: SaveState; nameMissing: boolean }) {
+  if (state.kind === "error") return <span className="text-xs font-semibold text-red-300">⚠ Nije sačuvano</span>;
+  if (nameMissing) return <span className="text-xs text-amber-300">Upiši naziv projekta</span>;
+  if (state.kind === "saving") return <span className="text-xs text-steel-400">Čuvam…</span>;
   if (state.kind === "saved") {
     const time = state.at.toLocaleTimeString("sr-Latn-RS", { hour: "2-digit", minute: "2-digit" });
     return <span className="text-xs text-emerald-400">Sačuvano ✓ {time}</span>;
   }
-  return <span className="text-xs text-steel-500" title="Svaka izmena se čuva sama, sekund posle poslednje promene.">Automatsko čuvanje</span>;
+  return <span className="text-xs text-steel-400" title="Svaka izmena se čuva sama, sekund posle poslednje promene.">Automatsko čuvanje</span>;
+}
+
+/** Why the project is not saved, in plain sight, with what can be done about it. */
+function SaveProblem({
+  state,
+  onRetry,
+  onKeepMine,
+  onLoadTheirs,
+}: {
+  state: Extract<SaveState, { kind: "error" }>;
+  onRetry: () => void;
+  onKeepMine: () => void;
+  onLoadTheirs: () => void;
+}) {
+  const small = "btn px-3 py-1.5 text-xs";
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-red-800 bg-red-950/40 px-4 py-2.5 text-sm text-red-200">
+      <span className="min-w-0 flex-1 basis-60">
+        <b>Nije sačuvano.</b> {state.message}
+        {state.reason === "signedOut" && " Prijavi se u novoj kartici, pa se vrati ovde. Sve izmene su i dalje na ekranu."}
+      </span>
+      <span className="flex flex-wrap gap-2">
+        {state.reason === "signedOut" && (
+          <a className={`${small} btn-primary`} href="/prijava" target="_blank" rel="noreferrer">
+            Prijavi se ↗
+          </a>
+        )}
+        {state.reason === "conflict" ? (
+          <>
+            <button className={`${small} btn-ghost`} onClick={onLoadTheirs} title="Izmene sa ove stranice koje nisu sačuvane se gube">
+              Učitaj tu verziju
+            </button>
+            <button className={`${small} btn-ghost`} onClick={onKeepMine} title="Verzija sa drugog mesta se zamenjuje ovom">
+              Sačuvaj ovu preko nje
+            </button>
+          </>
+        ) : (
+          <button className={`${small} btn-ghost`} onClick={onRetry}>
+            Pokušaj ponovo
+          </button>
+        )}
+      </span>
+    </div>
+  );
 }

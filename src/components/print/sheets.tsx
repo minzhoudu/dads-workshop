@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
-import { assemblyRows } from "@/lib/assembly";
+import { assemblyRows, type AssemblyRow } from "@/lib/assembly";
+import { resolveCuts } from "@/lib/joints";
+import { assemblyCaption, assemblyDrawing } from "@/lib/sketch/drawingScope";
 import { Blueprint } from "@/components/blueprint/Blueprint";
-import type { Position, StockPlan } from "@/lib/cutlist";
-import { date, money, number, plural } from "@/lib/format";
+import { twinNote, type Position, type StockPiece, type StockPlan } from "@/lib/cutlist";
+import { date, money, number, plural, quantity } from "@/lib/format";
 import type { CostSection, PriceBreakdown } from "@/lib/pricing";
 import { panelRows, panelSize } from "@/lib/panels";
 import { PlateDrawing } from "@/components/sketch/PlateDrawing";
@@ -34,6 +36,8 @@ export interface SheetData {
 
 export interface ShopOptions {
   drawing: boolean;
+  /** A drawing of every assembly on its own. */
+  assemblies: boolean;
   plan: boolean;
   /** A 3D picture of the piece. */
   model: boolean;
@@ -101,13 +105,13 @@ const td = "border-b border-gray-200 px-1.5 py-1 align-top";
 function barGroups(s: StockPlan, kerfMm: number) {
   const groups: { first: number; count: number; cuts: string; left: number }[] = [];
   s.bars.forEach((bar, i) => {
-    const runs: { lengthMm: number; no: number; n: number }[] = [];
+    const runs: (StockPiece & { n: number })[] = [];
     for (const piece of bar) {
       const last = runs[runs.length - 1];
       if (last && last.lengthMm === piece.lengthMm && last.no === piece.no) last.n++;
       else runs.push({ ...piece, n: 1 });
     }
-    const cuts = runs.map((r) => `${r.n > 1 ? `${r.n} × ` : ""}${number(r.lengthMm)} (${r.no})`).join(" + ");
+    const cuts = runs.map((r) => `${r.n > 1 ? `${r.n} × ` : ""}${number(r.lengthMm)} (${r.no}${r.spliced ? ", nastavak" : ""})`).join(" + ");
     const used = bar.reduce((sum, piece) => sum + piece.lengthMm, 0) + bar.length * kerfMm;
     const left = Math.max(0, s.profile.stockLengthMm - used);
     const prev = groups[groups.length - 1];
@@ -132,7 +136,7 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
         <div className="text-right text-xs text-gray-600">
           <div>{date(data.today)}</div>
           <div>
-            {pieces} kom · {number(kg, 1)} kg čelika
+            {pieces > 0 && `${pieces} kom · ${number(kg, 1)} kg čelika`}
           </div>
         </div>
       </header>
@@ -143,50 +147,55 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
         <>
           <SheetTitle>Crtež sa merama</SheetTitle>
           <Blueprint members={data.members} panels={data.panels} profiles={data.profiles} memberPos={data.memberPos} paper />
-          <p className="mt-1 text-[11px] text-gray-500">Brojevi u krugovima su pozicije iz krojne liste.</p>
+          {data.positions.length > 0 && <p className="mt-1 text-[11px] text-gray-500">Brojevi u krugovima su pozicije iz krojne liste.</p>}
         </>
       )}
 
-      <SheetTitle>Krojna lista</SheetTitle>
-      <table className="w-full border-collapse">
-        <thead>
-          <tr>
-            <th className={th}>Poz.</th>
-            <th className={th}>Deo</th>
-            <th className={th}>Profil</th>
-            <th className={`${th} text-right`}>Dužina</th>
-            <th className={th}>Rez</th>
-            <th className={`${th} text-right`}>Unutra</th>
-            <th className={`${th} text-right`}>Kom</th>
-            <th className={`${th} w-8 text-center`}>✓</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.positions.map((p) => (
-            <tr key={p.no} className="break-inside-avoid">
-              <td className={`${td} font-bold`}>{p.no}</td>
-              <td className={td}>
-                {p.labels.join(", ")}
-                {p.holes && <div className="text-[11px] text-gray-600">Rupe: {p.holes}</div>}
-              </td>
-              <td className={td}>{p.profile.name}</td>
-              <td className={`${td} text-right font-mono font-bold whitespace-nowrap`}>{number(p.lengthMm)} mm</td>
-              <td className={`${td} whitespace-nowrap`}>{cutText(p)}</td>
-              <td className={`${td} text-right font-mono whitespace-nowrap`}>{p.shortMm < p.lengthMm ? `${number(p.shortMm)} mm` : ""}</td>
-              <td className={`${td} text-right font-bold`}>{p.quantity}</td>
-              <td className={`${td} text-center`}>
-                <span className="inline-block h-3.5 w-3.5 border border-gray-500" />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-1 text-[11px] text-gray-500">
-        Dužina je mera na dužoj (spoljnoj) ivici. Rez: ugao testere od pravog reza na svakom kraju; „unutra“ je dužina na unutrašnjoj ivici
-        dela sečenog u gerung ili koso.
-      </p>
+      {data.positions.length > 0 && (
+        <>
+          <SheetTitle>Krojna lista</SheetTitle>
+          <table className="w-full border-collapse">
+            <thead>
+              <tr>
+                <th className={th}>Poz.</th>
+                <th className={th}>Deo</th>
+                <th className={th}>Profil</th>
+                <th className={`${th} text-right`}>Dužina</th>
+                <th className={th}>Rez</th>
+                <th className={`${th} text-right`}>Unutra</th>
+                <th className={`${th} text-right`}>Kom</th>
+                <th className={`${th} w-8 text-center`}>✓</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.positions.map((p) => (
+                <tr key={p.no} className="break-inside-avoid">
+                  <td className={`${td} font-bold`}>{p.no}</td>
+                  <td className={td}>
+                    {p.labels.join(", ")}
+                    {p.twin && <div className="text-[11px] font-semibold text-gray-700">{twinNote(p)}: isto, ali kao u ogledalu</div>}
+                    {p.holes && <div className="text-[11px] text-gray-600">Rupe: {p.holes}</div>}
+                  </td>
+                  <td className={td}>{p.profile.name}</td>
+                  <td className={`${td} text-right font-mono font-bold whitespace-nowrap`}>{number(p.lengthMm)} mm</td>
+                  <td className={`${td} whitespace-nowrap`}>{cutText(p)}</td>
+                  <td className={`${td} text-right font-mono whitespace-nowrap`}>{p.shortMm < p.lengthMm ? `${number(p.shortMm)} mm` : ""}</td>
+                  <td className={`${td} text-right font-bold`}>{p.quantity}</td>
+                  <td className={`${td} text-center`}>
+                    <span className="inline-block h-3.5 w-3.5 border border-gray-500" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-1 text-[11px] text-gray-500">
+            Dužina je mera na dužoj (spoljnoj) ivici. Rez: ugao testere od pravog reza na svakom kraju; „unutra“ je dužina na unutrašnjoj ivici
+            dela sečenog u gerung ili koso.
+          </p>
+        </>
+      )}
 
-      <SheetAssemblies data={data} />
+      <SheetAssemblies data={data} drawings={options.assemblies} />
 
       {data.panels.length > 0 && (
         <>
@@ -251,14 +260,14 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
         </>
       )}
 
-      {options.plan && (
+      {options.plan && data.stock.length > 0 && (
         <>
           <SheetTitle>Nabavka i plan sečenja</SheetTitle>
           <div className="space-y-3">
             {data.stock.map((s) => (
               <section key={s.profile.code} className="break-inside-avoid">
                 <div className="font-semibold">
-                  {s.profile.name}: {s.barsNeeded} {plural(s.barsNeeded, "šipka", "šipke", "šipki")} × {number(s.profile.stockLengthMm / 1000)} m
+                  {s.profile.name}: {s.barsNeeded} {plural(s.barsNeeded, "šipka", "šipke", "šipki")} × {quantity(s.profile.stockLengthMm / 1000)} m
                 </div>
                 <ol className="mt-0.5 space-y-0.5 font-mono text-[12px]">
                   {barGroups(s, data.kerfMm).map((g) => (
@@ -290,7 +299,7 @@ export function ShopSheet({ data, options, image }: { data: SheetData; options: 
               <li key={i} className="flex justify-between gap-2 border-b border-gray-200 py-0.5">
                 <span>{item.name}</span>
                 <span className="whitespace-nowrap font-semibold">
-                  {number(item.quantity, Number.isInteger(item.quantity) ? 0 : 1)} {item.unit}
+                  {quantity(item.quantity)} {item.unit}
                 </span>
               </li>
             ))}
@@ -459,7 +468,7 @@ export function QuoteSheet({ data, options, image }: { data: SheetData; options:
         )}
         {data.items.map((item, i) => (
           <li key={i}>
-            {item.name} – {number(item.quantity, Number.isInteger(item.quantity) ? 0 : 1)} {item.unit}
+            {item.name} – {quantity(item.quantity)} {item.unit}
           </li>
         ))}
         <li>Sečenje, varenje i izrada{data.extraFee > 0 ? "; dostava i montaža" : ""}</li>
@@ -512,12 +521,46 @@ export function QuoteSheet({ data, options, image }: { data: SheetData; options:
 }
 
 /** The assemblies to weld, each with what one of them is made of, for the shop sheet. */
-function SheetAssemblies({ data }: { data: SheetData }) {
+/** The assemblies of the project, equal ones once. */
+function sheetAssemblies(data: SheetData): AssemblyRow[] {
   const byNo = new Map(data.positions.map((p) => [p.no, p]));
-  const rows = assemblyRows(data.members, data.panels, data.memberPos, (no) => {
+  return assemblyRows(data.members, data.panels, data.memberPos, (no) => {
     const p = byNo.get(no);
     return p ? p.weightKg / p.quantity : 0;
   });
+}
+
+/** Every assembly drawn on its own, square to the paper, with the numbers of the cut list. */
+function AssemblyDrawings({ data, rows }: { data: SheetData; rows: AssemblyRow[] }) {
+  const byCode = new Map(data.profiles.map((p) => [p.code, p]));
+  const cuts = resolveCuts(data.members, byCode);
+  return (
+    <>
+      <SheetTitle>Crteži sklopova</SheetTitle>
+      <div className="space-y-4">
+        {rows.map((r) => {
+          const d = assemblyDrawing(data.members, data.panels, byCode, cuts, r.paths[0]);
+          if (!d.members.length) return null;
+          return (
+            <section key={r.paths[0]} className="break-inside-avoid">
+              <h3 className="mb-1.5 text-sm font-bold">
+                {assemblyCaption(r)} · {r.quantity} kom
+                <span className="font-normal text-gray-600">
+                  {" "}
+                  · {number(r.weightKg, 1)} kg komad{d.turned && " · u projektu stoji pod uglom, ovde je ispravljen"}
+                </span>
+              </h3>
+              <Blueprint members={d.members} panels={d.panels} cuts={d.cuts} profiles={data.profiles} memberPos={d.indices.map((i) => data.memberPos[i])} paper />
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function SheetAssemblies({ data, drawings }: { data: SheetData; drawings: boolean }) {
+  const rows = sheetAssemblies(data);
   if (!rows.length) return null;
   return (
     <>
@@ -534,12 +577,15 @@ function SheetAssemblies({ data }: { data: SheetData }) {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.names.join("|")} className="break-inside-avoid">
+            <tr key={r.paths[0]} className="break-inside-avoid">
               <td className={`${td} font-bold`}>{r.names.join(", ")}</td>
               <td className={`${td} text-right font-bold`}>{r.quantity}</td>
               <td className={td}>
-                {r.parts.map((p) => `poz. ${p.no} × ${p.quantity}`).join(" · ")}
-                {r.plates > 0 && ` · ploča × ${r.plates}`}
+                {[
+                  ...r.parts.map((p) => `poz. ${p.no} × ${p.quantity}`),
+                  ...r.subs.map((x) => `„${x.name}“ × ${x.quantity}`),
+                  ...(r.plates ? [`ploča × ${r.plates}`] : []),
+                ].join(" · ")}
               </td>
               <td className={`${td} text-right whitespace-nowrap`}>{number(r.weightKg, 1)} kg</td>
               <td className={`${td} text-center`}>
@@ -549,6 +595,7 @@ function SheetAssemblies({ data }: { data: SheetData }) {
           ))}
         </tbody>
       </table>
+      {drawings && <AssemblyDrawings data={data} rows={rows} />}
     </>
   );
 }

@@ -1,3 +1,5 @@
+import { fittingsOnLength } from "@/lib/fittings";
+import { distance } from "@/lib/geometry";
 import type { MemberDraft, Vec3 } from "@/lib/types";
 import { roundVec } from "./views";
 
@@ -81,7 +83,14 @@ export function stretch(members: MemberDraft[], dir: Vec3, at: number, delta: nu
     if (a === m.a && b === m.b) return m;
     if (a !== m.a && b !== m.b) moved++;
     else stretched++;
-    return { ...m, a, b };
+    const out = { ...m, a, b };
+    if (a !== m.a && b === m.b) {
+      // Holes and hardware are measured from A: when A is the end that moves, they keep their place from B.
+      const [was, now] = [distance(m.a, m.b), distance(a, b)];
+      if (m.holes) out.holes = m.holes.map((h) => ({ ...h, at: Math.round((h.at + now - was) * 10) / 10 }));
+      if (m.fittings) out.fittings = fittingsOnLength(m.fittings, was, now, true);
+    }
+    return out;
   });
   return { members: next, moved, stretched };
 }

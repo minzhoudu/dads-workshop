@@ -1,6 +1,6 @@
 import type { MemberDraft, ProfileLite } from "@/lib/types";
-import { boundsOf, translate } from "./ops";
-import { round1, worldDelta, type P2, type ViewDef } from "./views";
+import { boundsOf } from "./ops";
+import type { P2, ViewDef } from "./views";
 
 /** Axis-aligned box in view coordinates (y down). */
 export interface Rect {
@@ -148,47 +148,6 @@ export function snapEqualGaps(t: Rect, others: Placed[], tol: number): { d: P2; 
     }
   }
   return { d, axes };
-}
-
-export type Axis2 = "h" | "v";
-
-/**
- * Spreads the pieces so the clear gaps between them are equal along one screen axis. The two
- * outermost pieces stay where they are. Returns all members, with the middle ones moved.
- */
-export function distribute(
-  view: ViewDef,
-  members: MemberDraft[],
-  indices: number[],
-  byCode: Map<string, ProfileLite>,
-  axis: Axis2,
-): MemberDraft[] {
-  if (indices.length < 3) return members;
-  const k = axis === "h" ? 0 : 1;
-  const lo = (r: Rect) => (k === 0 ? r.minX : r.minY);
-  const hi = (r: Rect) => (k === 0 ? r.maxX : r.maxY);
-  const items = indices
-    .map((i) => ({ i, r: rectOf(view, members[i], byCode) }))
-    .sort((p, q) => lo(p.r) + hi(p.r) - (lo(q.r) + hi(q.r)));
-  const first = items[0].r;
-  const last = items[items.length - 1].r;
-  const sizes = items.reduce((s, it) => s + hi(it.r) - lo(it.r), 0);
-  const gap = (hi(last) - lo(first) - sizes) / (items.length - 1);
-  const moved = new Map<number, MemberDraft>();
-  let cursor = hi(first) + gap;
-  for (const it of items.slice(1, -1)) {
-    const shift = round1(cursor - lo(it.r));
-    moved.set(it.i, translate(members[it.i], worldDelta(view, k === 0 ? [shift, 0] : [0, shift])));
-    cursor += hi(it.r) - lo(it.r) + gap;
-  }
-  return members.map((m, i) => moved.get(i) ?? m);
-}
-
-/** How far to move a box along one axis to centre it between its two neighbours, if it has both. */
-export function centerShift(t: Rect, others: Placed[], axis: Axis2): number | null {
-  const a = nearest(t, others, axis === "h" ? "left" : "up");
-  const b = nearest(t, others, axis === "h" ? "right" : "down");
-  return a && b ? round1((b.gap - a.gap) / 2) : null;
 }
 
 /**

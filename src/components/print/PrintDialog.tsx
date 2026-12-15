@@ -3,7 +3,9 @@
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { saveBusinessInfo } from "@/app/actions";
+import { useModal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
+import { reach } from "@/lib/reach";
 import { recall3D } from "@/lib/sketch/viewState";
 import type { Vec3 } from "@/lib/types";
 import { renderModelImage } from "@/lib/viewer3d/snapshot";
@@ -35,7 +37,7 @@ export function PrintDialog({
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<PrintKind>(initialKind);
-  const [shop, setShop] = useState<ShopOptions>({ drawing: true, plan: true, model: false });
+  const [shop, setShop] = useState<ShopOptions>({ drawing: true, assemblies: true, plan: true, model: false });
   const [quote, setQuote] = useState<QuoteOptions>({
     quoteNo,
     business: savedBusiness,
@@ -74,7 +76,7 @@ export function PrintDialog({
     const next = quote.business;
     if (next.name === infoSaved.name && next.details === infoSaved.details) return;
     startSaving(async () => {
-      const r = await saveBusinessInfo(next);
+      const r = await reach(() => saveBusinessInfo(next));
       if ("error" in r) setInfoState("error");
       else {
         setInfoSaved(next);
@@ -93,15 +95,7 @@ export function PrintDialog({
     onClose();
   }
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      (document.activeElement as HTMLElement | null)?.blur();
-      onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const { card, onKeyDown } = useModal<HTMLDivElement>(close);
 
   const sheet =
     kind === "shop" ? (
@@ -120,8 +114,8 @@ export function PrintDialog({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 p-2 sm:p-4" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-        <div role="dialog" aria-modal="true" aria-label="Štampa i PDF" className="card mx-auto max-w-6xl !bg-steel-900 p-3 shadow-2xl sm:p-5">
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 p-2 sm:p-4" onPointerDown={(e) => e.target === e.currentTarget && close()} onKeyDown={onKeyDown}>
+        <div ref={card} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Štampa i PDF" className="card outline-none mx-auto max-w-6xl !bg-steel-900 p-3 shadow-2xl sm:p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
               {(
@@ -159,6 +153,7 @@ export function PrintDialog({
                   </p>
                   {check("3D izgled", shop.model, (model) => setShop({ ...shop, model }))}
                   {check("Crtež sa merama", shop.drawing, (drawing) => setShop({ ...shop, drawing }))}
+                  {data.members.some((m) => m.assembly) && check("Crteži sklopova", shop.assemblies, (assemblies) => setShop({ ...shop, assemblies }))}
                   {check("Nabavka i plan sečenja", shop.plan, (plan) => setShop({ ...shop, plan }))}
                 </>
               ) : kind === "costing" ? (
@@ -172,8 +167,8 @@ export function PrintDialog({
                     Za kupca: šta se radi, šta je uključeno i cena. Režija i marža se ne vide – ugrađene su u cenu materijala i izrade.
                   </p>
                   <div className="space-y-2">
-                    <div>
-                      <label className="label">Naziv radionice</label>
+                    <label className="block">
+                      <span className="label">Naziv radionice</span>
                       <input
                         className="input"
                         value={quote.business.name}
@@ -181,9 +176,9 @@ export function PrintDialog({
                         onChange={(e) => setBusiness({ name: e.target.value })}
                         onBlur={saveInfo}
                       />
-                    </div>
-                    <div>
-                      <label className="label">Podaci radionice</label>
+                    </label>
+                    <label className="block">
+                      <span className="label">Podaci radionice</span>
                       <textarea
                         className="input min-h-16"
                         value={quote.business.details}
@@ -191,7 +186,7 @@ export function PrintDialog({
                         onChange={(e) => setBusiness({ details: e.target.value })}
                         onBlur={saveInfo}
                       />
-                    </div>
+                    </label>
                     <div className="text-[11px] text-steel-500">
                       {saving
                         ? "Čuvam…"
@@ -202,36 +197,36 @@ export function PrintDialog({
                             : "Pamti se za sve buduće ponude."}
                     </div>
                   </div>
-                  <div>
-                    <label className="label">Opis posla</label>
+                  <label className="block">
+                    <span className="label">Opis posla</span>
                     <textarea className="input min-h-16" value={quote.description} onChange={(e) => setQuote({ ...quote, description: e.target.value })} />
-                  </div>
+                  </label>
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="label">Ponuda važi</label>
+                    <label className="block">
+                      <span className="label">Ponuda važi</span>
                       <NumberField value={quote.validDays} min={1} max={365} unit="dana" onChange={(validDays) => setQuote({ ...quote, validDays })} />
-                    </div>
-                    <div>
-                      <label className="label">Rok izrade</label>
+                    </label>
+                    <label className="block">
+                      <span className="label">Rok izrade</span>
                       <input
                         className="input"
                         value={quote.leadTime}
                         placeholder="npr. 10 dana"
                         onChange={(e) => setQuote({ ...quote, leadTime: e.target.value })}
                       />
-                    </div>
+                    </label>
                   </div>
-                  <div>
-                    <label className="label">Napomena za kupca</label>
+                  <label className="block">
+                    <span className="label">Napomena za kupca</span>
                     <textarea
                       className="input min-h-16"
                       value={quote.customerNote}
                       placeholder="npr. Cena ne uključuje farbanje."
                       onChange={(e) => setQuote({ ...quote, customerNote: e.target.value })}
                     />
-                  </div>
-                  <div>
-                    <label className="label">Cena u ponudi</label>
+                  </label>
+                  <div role="group" aria-label="Cena u ponudi">
+                    <span className="label">Cena u ponudi</span>
                     <div className="flex rounded-md border border-steel-700 p-0.5 text-xs">
                       {(
                         [
@@ -241,6 +236,7 @@ export function PrintDialog({
                       ).map(([key, label]) => (
                         <button
                           key={key}
+                          aria-pressed={quote.priceMode === key}
                           onClick={() => setQuote({ ...quote, priceMode: key })}
                           className={`flex-1 rounded px-2 py-1 ${quote.priceMode === key ? "bg-steel-700 text-steel-100" : "text-steel-400"}`}
                         >

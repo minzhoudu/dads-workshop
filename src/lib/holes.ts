@@ -1,3 +1,5 @@
+import { measure } from "./format";
+import { distance } from "./geometry";
 import { sectionFrame, type SectionFrame } from "./joints";
 import type { Hole, MemberDraft, ProfileLite, Vec3 } from "./types";
 
@@ -135,22 +137,68 @@ export function drillSides(m: MemberDraft): { axis: Hole["axis"]; side: Hole["si
   );
 }
 
-/** A hole at the same place seen from the other end of the bar: what a piece turned end for end has. */
-function fromOtherEnd(hole: Hole, length: number): Hole {
-  return { ...hole, at: length - hole.at };
+/** A way of turning a piece in the hand that leaves its bar looking the same: where a section point goes, and whether the ends swap. */
+interface Turn {
+  to: (q: Pt) => Pt;
+  swap: boolean;
 }
 
-const holeKey = (h: Hole) => `${Math.round(h.at)}:${h.d}:${h.axis}${h.side}:${Math.round(h.off ?? 0)}:${h.through ? 1 : 0}`;
+/**
+ * The turns that leave a bar of this section as it was. A turn about the bar's axis keeps its ends; one
+ * that swaps them flips the section over as well, so a U or an angle fits its own place only with its
+ * ends swapped, and an angle with unequal legs not at all.
+ */
+function turnsOf(p: Section): Turn[] {
+  const same = Math.abs(p.widthMm - p.heightMm) < 0.01;
+  const self: Turn = { to: (q) => q, swap: false };
+  if (p.kind === "u_channel") return [self, { to: ([x, y]) => [-x, y], swap: true }];
+  if (p.kind === "angle") return same ? [self, { to: ([x, y]) => [y, x], swap: true }] : [self];
+  const turns: Turn[] = [self, { to: ([x, y]) => [-x, -y], swap: false }, { to: ([x, y]) => [-x, y], swap: true }, { to: ([x, y]) => [x, -y], swap: true }];
+  if (!same && p.kind !== "round_tube" && p.kind !== "round_bar") return turns;
+  return [
+    ...turns,
+    { to: ([x, y]) => [-y, x], swap: false },
+    { to: ([x, y]) => [y, -x], swap: false },
+    { to: ([x, y]) => [y, x], swap: true },
+    { to: ([x, y]) => [-y, -x], swap: true },
+  ];
+}
+
+/** Rounded so that the noise of computing never puts two equal values on two sides of a half. */
+const steady = (v: number, step: number) => Math.round((Math.round(v * 100) / 100 + 1e-4) / step) * step;
+const fixed = (v: number, step: number) => (steady(v, step) || 0).toFixed(step < 1 ? (step < 0.1 ? 2 : 1) : 0);
+
+/** How far each cut end reaches out per mm of the section's x and y (`EndCut.k` in the section's axes). */
+export interface EndSlopes {
+  a: Pt;
+  b: Pt;
+}
 
 /**
- * The holes of a piece as a key for grouping identical pieces in the cut list: the same holes read
- * from either end, so a piece turned end for end still matches. Empty for a piece without holes.
+ * The holes of a piece as a key for grouping identical pieces in the cut list: the metal taken out of
+ * its walls, and the slant of its ends next to it, read the same however the piece is turned in the
+ * hand. `mirror` is the key of its mirror image: a piece with the other piece's `mirror` key is its
+ * left (or right) twin, which no turning makes the same. Both empty for a piece without holes.
  */
-export function holesSignature(holes: Hole[] | undefined, length: number): string {
-  if (!holes?.length) return "";
-  const one = holes.map(holeKey).sort().join(",");
-  const other = holes.map((h) => holeKey(fromOtherEnd(h, length))).sort().join(",");
-  return one < other ? one : other;
+export function holesSignature(holes: Hole[], p: Section, length: number, ends: EndSlopes): { key: string; mirror: string } {
+  const walls = holes.flatMap((h) =>
+    holeSpans(p, h).map((span) => ({
+      at: h.at,
+      d: h.d,
+      ends: span.map((s): Pt => (h.axis === "x" ? [s, h.off ?? 0] : [h.off ?? 0, s])),
+    })),
+  );
+  if (!walls.length) return { key: "", mirror: "" };
+  const read = ({ to, swap }: Turn) => {
+    const point = (q: Pt) => to(q).map((v) => fixed(v, 0.1)).join(",");
+    const slope = (q: Pt) => to(q).map((v) => fixed(v, 0.01)).join(",");
+    const list = walls.map((w) => `${fixed(swap ? length - w.at : w.at, 1)}:${w.d}:${w.ends.map(point).sort().join("/")}`);
+    return `${(swap ? [ends.b, ends.a] : [ends.a, ends.b]).map(slope).join("/")};${list.sort().join(" ")}`;
+  };
+  const first = (turns: Turn[]) => turns.map(read).sort()[0];
+  const turns = turnsOf(p);
+  // Any bar is its own mirror image end for end, so swapping the ends alone mirrors what is drilled in it.
+  return { key: first(turns), mirror: first(turns.map((t) => ({ ...t, swap: !t.swap }))) };
 }
 
 /** Minutes to drill one wall, by diameter: above 10 mm a pilot hole first, then the full bit. */
@@ -179,21 +227,64 @@ export function holesOn(m: MemberDraft, length: number): Hole[] {
   return (m.holes ?? []).filter((h) => h.at >= 0 && h.at <= length);
 }
 
-/** The cut list's note for a piece's holes: "2 × Ø9 (60 · 210 mm), prolazne". */
-export function holesNote(holes: Hole[] | undefined, length: number): string {
-  if (!holes?.length) return "";
-  const byD = new Map<number, Hole[]>();
-  for (const h of holes) byD.set(h.d, [...(byD.get(h.d) ?? []), h]);
-  return [...byD.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([d, hs]) => {
-      // Measured from the end nearer the first hole, as one would mark them.
-      const near = Math.min(...hs.map((h) => h.at)) <= length - Math.max(...hs.map((h) => h.at));
-      const at = [...new Set(hs.map((h) => Math.round(near ? h.at : length - h.at)))].sort((x, y) => x - y);
-      const through = hs.every((h) => h.through) ? ", prolazne" : "";
-      return `${hs.length} × Ø${d} (${at.join(" · ")} mm)${through}`;
-    })
-    .join("; ");
+/**
+ * The cut list's note for a piece's holes: "2 × Ø9 (60 · 210 mm), prolazne". All measures are from one
+ * end, the one nearer its first hole; holes on another side of the piece, or off its middle, say so.
+ */
+export function holesNote(holes: Hole[], p: Section, length: number): string {
+  if (!holes.length) return "";
+  const near = Math.min(...holes.map((h) => h.at)) <= length - Math.max(...holes.map((h) => h.at));
+  // Where the drill meets one wall only, or goes through them all, it does not matter from which side.
+  const sideOf = (h: Hole) => (h.through || wallsOnLine(p, h) < 2 ? 0 : h.side);
+  const faces = new Map<string, number>();
+  const faceOf = (h: Hole) => `${h.axis}${sideOf(h)}`;
+  for (const h of holes) faces.set(faceOf(h), (faces.get(faceOf(h)) ?? 0) + 1);
+  const [main] = [...faces].sort(([, a], [, b]) => b - a)[0];
+  const sides = [...faces.keys()].filter((f) => f[0] !== main[0]);
+  const place = (face: string): string => {
+    if (face === main) return "";
+    if (face[0] === main[0]) return face.slice(1) === "0" || main.slice(1) === "0" ? "" : ", sa naspramne strane";
+    if (p.kind === "angle") return ", na drugom kraku";
+    return sides.indexOf(face) === 0 ? ", sa bočne strane" : ", sa druge bočne strane";
+  };
+
+  const groups = new Map<string, Hole[]>();
+  for (const h of holes) {
+    const key = `${h.d}|${!!h.through}|${faceOf(h)}|${h.off ?? 0}`;
+    groups.set(key, [...(groups.get(key) ?? []), h]);
+  }
+  const order = [main, ...[...faces.keys()].filter((f) => f !== main)];
+  const notes = [...groups.values()]
+    .sort(([a], [b]) => order.indexOf(faceOf(a)) - order.indexOf(faceOf(b)) || a.d - b.d || Number(!!a.through) - Number(!!b.through))
+    .map((hs) => {
+      const [h] = hs;
+      const at = [...new Set(hs.map((x) => Math.round(near ? x.at : length - x.at)))].sort((x, y) => x - y);
+      const off = Math.abs(h.off ?? 0) > 0.05 ? `, ${measure(Math.abs(h.off!))} mm od sredine` : "";
+      return `${hs.length} × Ø${measure(h.d)} (${at.join(" · ")} mm)${h.through ? ", prolazne" : ""}${off}${place(faceOf(h))}`;
+    });
+  return notes.join("; ") + (notes.length > 1 ? "; sve mere od istog kraja" : "");
+}
+
+/**
+ * The pieces with what is on them kept on them: holes past an end of a bar made shorter are dropped
+ * (`dropped` of them), hardware past it stops at the end. The same list when there is nothing to do.
+ */
+export function tidyBars(members: MemberDraft[]): { members: MemberDraft[]; dropped: number } {
+  let dropped = 0;
+  let changed = false;
+  const next = members.map((m) => {
+    if (!m.holes?.length && !m.fittings?.length) return m;
+    const length = distance(m.a, m.b);
+    const on = (at: number) => at >= -0.05 && at <= length + 0.05;
+    const inside = (at: number) => Math.min(Math.max(at, 0), Math.round(length * 10) / 10);
+    const fits = (x: { at: number }) => x.at >= 0 && x.at <= length;
+    if ((m.holes ?? []).every(fits) && (m.fittings ?? []).every(fits)) return m;
+    changed = true;
+    const holes = m.holes?.filter((h) => on(h.at)).map((h) => ({ ...h, at: inside(h.at) }));
+    dropped += (m.holes?.length ?? 0) - (holes?.length ?? 0);
+    return { ...m, ...(holes && { holes }), ...(m.fittings && { fittings: m.fittings.map((x) => ({ ...x, at: inside(x.at) })) }) };
+  });
+  return { members: changed ? next : members, dropped };
 }
 
 /** The sides of a piece in the order they are offered: top and bottom first. */
