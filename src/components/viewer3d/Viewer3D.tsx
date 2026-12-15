@@ -351,6 +351,35 @@ export default function Viewer3D({
     const back = new Set(indices ?? hiddenSet);
     setHiddenPieces({ of: members, set: new Set([...hiddenSet].filter((i) => !back.has(i))) });
   };
+  // Plates hidden one by one, kept the same way as the pieces.
+  const [hiddenOwn, setHiddenOwn] = useState<{ of: PanelDraft[]; set: ReadonlySet<number> }>(() => ({
+    of: panels,
+    set: recalled?.plateCount === panels.length ? new Set(recalled.hiddenPlates ?? []) : EMPTY,
+  }));
+  if (hiddenOwn.of !== panels) {
+    const at = new Map(hiddenOwn.set.size ? panels.map((p, k) => [p, k]) : []);
+    const same = hiddenOwn.of.length === panels.length;
+    setHiddenOwn({
+      of: panels,
+      set: hiddenOwn.set.size ? new Set([...hiddenOwn.set].flatMap((k) => at.get(hiddenOwn.of[k]) ?? (same ? k : []))) : EMPTY,
+    });
+  }
+  const hiddenOwnSet = hiddenOwn.of === panels ? hiddenOwn.set : EMPTY;
+  const hidePlates = (ks: Iterable<number>) => {
+    const next = new Set([...hiddenOwnSet, ...ks]);
+    setHiddenOwn({ of: panels, set: next });
+    if (selPlate !== null && next.has(selPlate)) setSelPlate(null);
+  };
+  const showPlates = (ks?: Iterable<number>) => {
+    const back = new Set(ks ?? hiddenOwnSet);
+    setHiddenOwn({ of: panels, set: new Set([...hiddenOwnSet].filter((k) => !back.has(k))) });
+  };
+  /** Everything hidden shown again: pieces and plates. */
+  const showEverything = () => {
+    showPieces();
+    showPlates();
+  };
+  const hiddenCount = hiddenSet.size + hiddenOwnSet.size;
   /** The list over the right edge: all the pieces by assembly. */
   const [groupsOpen, setGroupsOpen] = useState(recalled?.groupsOpen ?? false);
   const [colorMode, setColorMode] = useState<ColorMode>(() => (recalled?.colorMode === "group" ? "assembly" : (recalled?.colorMode as ColorMode)) ?? "steel");
@@ -377,8 +406,18 @@ export default function Viewer3D({
   const rightDown = useRef<{ x: number; y: number; index: number | null; hole?: number; fitting?: number; plate?: number; face?: PickedFace } | null>(null);
 
   useEffect(() => {
-    remember3D(scene, { preset, colorMode, hiddenPieces: [...hiddenSet], pieceCount: members.length, explode, groupsOpen, guides });
-  }, [scene, preset, colorMode, hiddenSet, members.length, explode, groupsOpen, guides]);
+    remember3D(scene, {
+      preset,
+      colorMode,
+      hiddenPieces: [...hiddenSet],
+      pieceCount: members.length,
+      hiddenPlates: [...hiddenOwnSet],
+      plateCount: panels.length,
+      explode,
+      groupsOpen,
+      guides,
+    });
+  }, [scene, preset, colorMode, hiddenSet, members.length, hiddenOwnSet, panels.length, explode, groupsOpen, guides]);
   const rememberCamera = useCallback(
     (camera: { position: Vec3; target: Vec3; up: Vec3 }) => {
       camRef.current = camera;
@@ -662,7 +701,7 @@ export default function Viewer3D({
   /** The right-click menu: for the piece under the pointer (and the rest of the selection), or for the view. */
   function menuItems(index: number | null, hole?: number, fitting?: number, plate?: number, side?: PickedFace): MenuItem[] {
     const sel = index === null ? selected : selSet.has(index) ? selected : [index];
-    const showAll = { label: "Prikaži sve", disabled: hiddenSet.size === 0, onClick: () => showPieces() };
+    const showAll = { label: "Prikaži sve", disabled: hiddenCount === 0, onClick: showEverything };
     const editing = !!edit?.editing;
     if (index === null && plate !== undefined && panels[plate]) {
       const p = panels[plate];
@@ -677,8 +716,11 @@ export default function Viewer3D({
               { label: "Iseci", shortcut: editing ? "Ctrl+X" : undefined, onClick: () => cutPlate(plate) },
               "separator",
               { label: "Ukloni ploču", shortcut: editing ? "Del" : undefined, danger: true, onClick: () => removePlate(plate) },
+              "separator",
             ] satisfies MenuItem[])
           : []),
+        { label: "Sakrij ovu ploču", onClick: () => hidePlates([plate]) },
+        showAll,
       ];
     }
     if (index === null) {
@@ -779,7 +821,10 @@ export default function Viewer3D({
           { label: n > 1 ? `Sakrij izabrane (${n})` : "Sakrij ovaj deo", onClick: () => (hidePieces(sel), onSelect([])) },
           {
             label: n > 1 ? `Prikaži samo izabrane (${n})` : "Prikaži samo ovaj deo",
-            onClick: () => hidePieces(members.flatMap((_, i) => (sel.includes(i) ? [] : [i]))),
+            onClick: () => {
+              hidePieces(members.flatMap((_, i) => (sel.includes(i) ? [] : [i])));
+              hidePlates(panels.map((_, k) => k));
+            },
           },
           "separator",
           showAll,
@@ -1243,8 +1288,8 @@ export default function Viewer3D({
   /** The plates not shown: those of assemblies hidden whole. */
   const hiddenPlates = useMemo(() => {
     const gone = new Set(wholeAssemblies(members, [...hiddenSet]));
-    return new Set(panels.flatMap((p, k) => ([...gone].some((path) => within(p.assembly, path)) ? [k] : [])));
-  }, [members, panels, hiddenSet]);
+    return new Set(panels.flatMap((p, k) => (hiddenOwnSet.has(k) || [...gone].some((path) => within(p.assembly, path)) ? [k] : [])));
+  }, [members, panels, hiddenSet, hiddenOwnSet]);
   const visiblePlates = useMemo(() => panels.flatMap((_, k) => (hiddenPlates.has(k) ? [] : [k])), [panels, hiddenPlates]);
 
   return (
@@ -1272,7 +1317,7 @@ export default function Viewer3D({
           onClick={() => setGroupsOpen(!groupsOpen)}
           aria-pressed={groupsOpen}
         >
-          ☰ Lista delova{hiddenSet.size > 0 && <span className="ml-1 text-spark-300">({hiddenSet.size} skriveno)</span>}
+          ☰ Lista delova{hiddenCount > 0 && <span className="ml-1 text-spark-300">({hiddenCount} skriveno)</span>}
         </button>
         {edit && (
           <button
@@ -1305,13 +1350,13 @@ export default function Viewer3D({
             className="w-28 accent-spark-500"
           />
         </label>
-        {hiddenSet.size > 0 && (
+        {hiddenCount > 0 && (
           <button
             className="rounded-md border border-spark-500/50 bg-spark-500/10 px-2.5 py-1.5 text-xs font-semibold text-spark-200 hover:bg-spark-500/20"
-            onClick={() => showPieces()}
-            title="Vrati delove sakrivene desnim klikom"
+            onClick={showEverything}
+            title="Vrati delove i ploče sakrivene desnim klikom ili u listi"
           >
-            Prikaži skrivene delove ({hiddenSet.size})
+            Prikaži skrivene delove ({hiddenCount})
           </button>
         )}
         {edit && (
@@ -1812,7 +1857,7 @@ export default function Viewer3D({
             <div className="flex items-center justify-between border-b border-steel-800 px-2.5 py-1.5">
               <span className="font-semibold text-steel-100">Delovi i sklopovi</span>
               <span className="flex gap-2">
-                <button className="text-sky-300 hover:underline" title="Prikaži sve skriveno" onClick={() => showPieces()}>
+                <button className="text-sky-300 hover:underline" title="Prikaži sve skriveno" onClick={showEverything}>
                   prikaži sve
                 </button>
                 <button className="text-steel-400 hover:text-steel-200" onClick={() => setGroupsOpen(false)} aria-label="Zatvori">
@@ -1828,6 +1873,7 @@ export default function Viewer3D({
               selPlate={selected.length ? null : selPlate}
               open={open}
               hidden={hiddenSet}
+              hiddenPlates={hiddenOwnSet}
               onAssembly={assemblies.choose}
               onEnter={(path) => assemblies.enter(path)}
               onPiece={(i, additive) => {
@@ -1846,6 +1892,7 @@ export default function Viewer3D({
                 setSelPlate(k);
               }}
               onShow={(indices, show) => (show ? showPieces(indices) : hidePieces(indices))}
+              onShowPlates={(ks, show) => (show ? showPlates(ks) : hidePlates(ks))}
               onMenu={(e, at) => setMenu({ x: e.clientX, y: e.clientY, index: null, ...at })}
               onHover={setHover}
             />
