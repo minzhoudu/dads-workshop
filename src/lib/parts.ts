@@ -60,7 +60,8 @@ export function partFromPieces(pieces: MemberDraft[], name: string, panels: Pane
   const all = [...pieces, ...panels];
   const around = all[0]?.assembly ? (levels(all[0].assembly).findLast((path) => all.every((x) => within(x.assembly, path))) ?? null) : null;
   const top = all.length > 1 ? pathIn(null, cleanName(name) || "Deo") : null;
-  const named = <T extends { assembly?: string }>(x: T): T => putIn(x, x.assembly && x.assembly !== around ? rebase(x.assembly, around, top) : (top ?? undefined));
+  const named = <T extends { assembly?: string }>(x: T): T =>
+    putIn(x, x.assembly && x.assembly !== around ? rebase(x.assembly, around, top) : (top ?? undefined));
   const min = [0, 1, 2].map((k) => Math.min(...pieces.flatMap((m) => [m.a[k], m.b[k]]), ...panels.flatMap((p) => panelCorners(p).map((c) => c[k]))));
   const shift = (p: Vec3): Vec3 => [r1(p[0] - min[0]), r1(p[1] - min[1]), r1(p[2] - min[2])];
   return {

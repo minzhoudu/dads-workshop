@@ -77,7 +77,12 @@ export function PartsDialog({
   }
 
   async function remove(r: PartRow) {
-    const ok = await askConfirm({ title: `Obrisati deo „${r.name}“?`, message: "Projekti u koje je ubačen ostaju kakvi jesu.", confirmLabel: "Obriši", danger: true });
+    const ok = await askConfirm({
+      title: `Obrisati deo „${r.name}“?`,
+      message: "Projekti u koje je ubačen ostaju kakvi jesu.",
+      confirmLabel: "Obriši",
+      danger: true,
+    });
     if (!ok) return;
     const res = await reach(() => deletePart(r.id));
     if (res && "error" in res) {
@@ -118,8 +123,7 @@ export function PartsDialog({
         </p>
       ) : rows.length === 0 ? (
         <p className="py-4 text-sm leading-relaxed text-steel-300">
-          Još nemaš sačuvanih delova. Izaberi delove koje želiš da sačuvaš (npr. nosač sa rupama), pa desni klik →{" "}
-          <b>Sačuvaj kao moj deo…</b>
+          Još nemaš sačuvanih delova. Izaberi delove koje želiš da sačuvaš (npr. nosač sa rupama), pa desni klik → <b>Sačuvaj kao moj deo…</b>
         </p>
       ) : (
         <div className="grid min-h-0 gap-4 sm:grid-cols-[minmax(0,15rem)_1fr]">
@@ -163,11 +167,14 @@ export function PartsDialog({
                     <PartPreview members={r.members} panels={r.panels} view={view} byCode={byCode} className="h-10 w-12 shrink-0 rounded bg-steel-950/70" />
                     <button type="button" className="min-w-0 flex-1 text-left" aria-pressed={r.id === pick}>
                       <span className="block truncate text-sm text-steel-100">{r.name}</span>
-                      <span className="block text-xs text-steel-400">{[piecesWord(r.members.length), platesWord(r.panels?.length ?? 0)].filter(Boolean).join(" i ")}</span>
+                      <span className="block text-xs text-steel-400">
+                        {[piecesWord(r.members.length), platesWord(r.panels?.length ?? 0)].filter(Boolean).join(" i ")}
+                      </span>
                     </button>
                     <button
                       className="rounded px-1 text-steel-400 hover:bg-steel-800 hover:text-steel-100"
-                      title="Preimenuj" aria-label={`Preimenuj: ${r.name}`}
+                      title="Preimenuj"
+                      aria-label={`Preimenuj: ${r.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setRenaming({ id: r.id, name: r.name });
@@ -177,7 +184,8 @@ export function PartsDialog({
                     </button>
                     <button
                       className="rounded px-1 text-steel-400 hover:bg-steel-800 hover:text-red-300"
-                      title="Obriši deo" aria-label={`Obriši: ${r.name}`}
+                      title="Obriši deo"
+                      aria-label={`Obriši: ${r.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         void remove(r);
@@ -204,7 +212,13 @@ export function PartsDialog({
                   </button>
                 ))}
               </div>
-              <PartPreview members={pieces} panels={plates} view={shown} byCode={byCode} className="h-56 w-full rounded-md bg-steel-950/70 ring-1 ring-steel-700" />
+              <PartPreview
+                members={pieces}
+                panels={plates}
+                view={shown}
+                byCode={byCode}
+                className="h-56 w-full rounded-md bg-steel-950/70 ring-1 ring-steel-700"
+              />
               <div className="mt-3">
                 <div className="label">Ubaci u ogledalu</div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -219,7 +233,9 @@ export function PartsDialog({
                     </label>
                   ))}
                 </div>
-                <p className="mt-1 text-xs text-steel-400">Levi nosač u ogledalu postaje desni: krakovi ugaonika, rupe i kosi rezovi prelaze na suprotnu stranu.</p>
+                <p className="mt-1 text-xs text-steel-400">
+                  Levi nosač u ogledalu postaje desni: krakovi ugaonika, rupe i kosi rezovi prelaze na suprotnu stranu.
+                </p>
               </div>
               {missing.length > 0 && (
                 <p className="mt-2 text-sm text-red-300">

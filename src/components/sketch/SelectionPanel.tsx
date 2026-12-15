@@ -19,13 +19,23 @@ import type { CatalogItemLite, MemberDraft, ProfileLite } from "@/lib/types";
 
 /**
  * Holes or hardware asked for from a menu: the part of the panel is opened again and brought into view,
- * with one hole or fitting open for changing when one was right-clicked. `n` counts the asks, so the same one twice still opens.
+ * with one hole or fitting open for changing when one was right-clicked. `holes` and `fittings` count
+ * the asks for each part, so the same one twice still opens it; `used` once it has been brought into view.
  */
 export interface PanelFocus {
   what: "holes" | "fittings";
-  n: number;
+  holes: number;
+  fittings: number;
   hole?: number;
   fitting?: number;
+  used?: boolean;
+}
+
+/** The next ask for holes or hardware after `last`. */
+export function askFor(last: PanelFocus | null, what: PanelFocus["what"], one?: { hole?: number; fitting?: number }): PanelFocus {
+  const holes = (last?.holes ?? 0) + (what === "holes" ? 1 : 0);
+  const fittings = (last?.fittings ?? 0) + (what === "fittings" ? 1 : 0);
+  return { what, holes, fittings, ...one };
 }
 
 interface Props {
@@ -45,6 +55,8 @@ interface Props {
   end?: "a" | "b";
   /** Holes or hardware asked for from a menu. */
   focus?: PanelFocus | null;
+  /** The ask has been brought into view: a panel shown again later is not opened by it. */
+  onFocused?: () => void;
   /** See HolesPanel. */
   beyond: ComponentProps<typeof HolesPanel>["beyond"];
   /** In 3D, the pieces measured with nothing selected: the whole model, or the open assembly. The 2D drawing has its measures on it. */
@@ -62,14 +74,17 @@ export function SelectionPanel(props: Props) {
   const { members, selected, editing } = props;
   const holesRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<HTMLDivElement>(null);
-  const holesAsk = props.focus?.what === "holes" ? props.focus : null;
-  const fitAsk = props.focus?.what === "fittings" ? props.focus : null;
-  const asked = props.focus?.n;
-  const askedWhat = props.focus?.what;
+  const live = props.focus && !props.focus.used ? props.focus : null;
+  const askedWhat = live?.what;
+  const asked = live && (live.what === "holes" ? live.holes : live.fittings);
+  const { onFocused } = props;
   useEffect(() => {
-    if (asked === undefined) return;
-    (askedWhat === "holes" ? holesRef : fitRef).current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [asked, askedWhat]);
+    if (!asked) return;
+    const el = (askedWhat === "holes" ? holesRef : fitRef).current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    onFocused?.();
+  }, [asked, askedWhat, onFocused]);
 
   const measures = props.scope && (
     <MeasureRows members={members} selected={selected} byCode={props.byCode} editing={editing} scope={props.scope} onChange={props.onChange} />
@@ -81,9 +96,9 @@ export function SelectionPanel(props: Props) {
         {measures}
         {props.help ?? (
           <p className={members.length ? "mt-2.5" : ""}>
-            <b className="text-steel-200">Klik</b> bira deo ili ceo sklop, <b className="text-steel-200">dupli klik</b> ulazi dublje: u sklop, pa na jednu stranu šipke.{" "}
-            <b className="text-steel-200">Ctrl + klik</b> dodaje još delova, a <b className="text-steel-200">Shift + prevlačenje</b> (ili alat Okvir) bira sve što pravougaonik dodirne.{" "}
-            <b className="text-steel-200">Desni klik</b> nudi sve što se sa delom može.
+            <b className="text-steel-200">Klik</b> bira deo ili ceo sklop, <b className="text-steel-200">dupli klik</b> ulazi dublje: u sklop, pa na jednu
+            stranu šipke. <b className="text-steel-200">Ctrl + klik</b> dodaje još delova, a <b className="text-steel-200">Shift + prevlačenje</b> (ili alat
+            Okvir) bira sve što pravougaonik dodirne. <b className="text-steel-200">Desni klik</b> nudi sve što se sa delom može.
             {!editing && (
               <>
                 {" "}
@@ -103,9 +118,9 @@ export function SelectionPanel(props: Props) {
       {selected.length >= 2 && <Joints {...props} />}
       <div ref={holesRef} className="scroll-mt-20">
         <HolesPanel
-          key={`holes-${props.side}-${holesAsk?.n ?? 0}`}
+          key={`holes-${props.side}-${props.focus?.holes ?? 0}`}
           initialSide={props.side}
-          initialEdit={holesAsk?.hole}
+          initialEdit={live?.what === "holes" ? live.hole : undefined}
           members={members}
           indices={selected}
           byCode={props.byCode}
@@ -116,10 +131,10 @@ export function SelectionPanel(props: Props) {
       </div>
       <div ref={fitRef} className="scroll-mt-20">
         <FittingsPanel
-          key={`fit-${props.side}-${props.end}-${fitAsk?.n ?? 0}`}
+          key={`fit-${props.side}-${props.end}-${props.focus?.fittings ?? 0}`}
           initialSide={props.side}
           initialEnd={props.end}
-          initialEdit={fitAsk?.fitting}
+          initialEdit={live?.what === "fittings" ? live.fitting : undefined}
           members={members}
           indices={selected}
           catalog={props.catalog}
@@ -171,7 +186,11 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
   const len = distance(m.a, m.b);
   const cut = resolveCuts(members, byCode)[index];
   const cutText = cutSummary(cut);
-  const replace = (next: MemberDraft, key?: string) => onChange(members.map((x, j) => (j === index ? next : x)), key);
+  const replace = (next: MemberDraft, key?: string) =>
+    onChange(
+      members.map((x, j) => (j === index ? next : x)),
+      key,
+    );
   const coords = (p: MemberDraft["a"]) => formatPoint(p, (v) => number(round1(v)));
   const turnable = canTurn(byCode.get(m.profileCode));
   const rollable = canRoll(byCode.get(m.profileCode));
@@ -228,7 +247,14 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
             <span className="flex items-center gap-1.5" title="Nagib profila oko njegove ose, u stepenima (podrožnica nagnuta kao krov)">
               Nagib
               <span className="w-24">
-                <NumberField label="Nagib profila" value={m.roll ?? 0} min={-180} max={180} unit="°" onChange={(v) => replace(withRoll(m, v), `roll${index}`)} />
+                <NumberField
+                  label="Nagib profila"
+                  value={m.roll ?? 0}
+                  min={-180}
+                  max={180}
+                  unit="°"
+                  onChange={(v) => replace(withRoll(m, v), `roll${index}`)}
+                />
               </span>
             </span>
             <button
@@ -245,7 +271,16 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
       </div>
       <div>
         <label className="label">{cutText ? "Dužina po sredini profila" : "Dužina sečenja"}</label>
-        <NumberField key={index} late label="Dužina" value={round1(len)} min={1} max={30000} unit="mm" onChange={(v) => replace(setLength(m, v, anchor), `len${index}`)} />
+        <NumberField
+          key={index}
+          late
+          label="Dužina"
+          value={round1(len)}
+          min={1}
+          max={30000}
+          unit="mm"
+          onChange={(v) => replace(setLength(m, v, anchor), `len${index}`)}
+        />
         {cutText && (
           <div className="mt-1 text-xs text-spark-300">
             Seče se {number(Math.round(cut.longMm))} mm · {cutText}
@@ -258,7 +293,16 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
           {angle === null ? (
             <div className="py-1.5 text-xs text-steel-400">Deo je upravan na ovaj pogled.</div>
           ) : (
-            <NumberField key={`${index}${turn.view.key}`} late label="Ugao" value={angle} min={-360} max={360} unit="°" onChange={(v) => turn.by(index, v - angle, anchor)} />
+            <NumberField
+              key={`${index}${turn.view.key}`}
+              late
+              label="Ugao"
+              value={angle}
+              min={-360}
+              max={360}
+              unit="°"
+              onChange={(v) => turn.by(index, v - angle, anchor)}
+            />
           )}
         </div>
       )}
@@ -294,7 +338,8 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
         </div>
       )}
       <div className="text-xs text-steel-500 sm:col-span-2 lg:col-span-4">
-        Početak A: <span className="font-mono">{coords(m.a)}</span> &nbsp;·&nbsp; Kraj B: <span className="font-mono">{coords(m.b)}</span> &nbsp;(mm: ↔ desno, ↕ gore, ⤢ dubina)
+        Početak A: <span className="font-mono">{coords(m.a)}</span> &nbsp;·&nbsp; Kraj B: <span className="font-mono">{coords(m.b)}</span> &nbsp;(mm: ↔ desno, ↕
+        gore, ⤢ dubina)
       </div>
     </div>
   );

@@ -59,8 +59,8 @@ export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: Membe
       <h2 className="card-title">Sačuvaj kao moj deo</h2>
       {done ? (
         <p className="text-sm leading-relaxed text-steel-300">
-          Deo „{done}“ je sačuvan. U bilo kom projektu ga ubacuješ desnim klikom pored modela → <b>Ubaci moj deo…</b> (ili dugmetom{" "}
-          <b>Moji delovi</b> iznad modela), po želji i u ogledalu.
+          Deo „{done}“ je sačuvan. U bilo kom projektu ga ubacuješ desnim klikom pored modela → <b>Ubaci moj deo…</b> (ili dugmetom <b>Moji delovi</b> iznad
+          modela), po želji i u ogledalu.
         </p>
       ) : (
         <>

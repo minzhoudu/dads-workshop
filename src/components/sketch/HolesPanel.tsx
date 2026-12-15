@@ -20,7 +20,6 @@ const FROM: Record<string, string> = {
 
 const btn = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:opacity-40";
 
-
 interface Props {
   members: MemberDraft[];
   /** The pieces the panel is for: one, or several to drill alike. */
@@ -188,7 +187,13 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, initia
                 )}
               </div>
               {editing && editK === k && (
-                <HoleEditor m={first} hole={h} profile={byCode.get(first.profileCode)} onChange={(patch) => changeHole(k, patch)} onDone={() => setEditK(null)} />
+                <HoleEditor
+                  m={first}
+                  hole={h}
+                  profile={byCode.get(first.profileCode)}
+                  onChange={(patch) => changeHole(k, patch)}
+                  onDone={() => setEditK(null)}
+                />
               )}
             </li>
           ))}
@@ -225,7 +230,10 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, initia
               <NumberField value={step} min={1} max={30000} unit="mm" onChange={setStep} />
             </label>
           )}
-          <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Rupe raspoređene ravnomerno, sa istim razmakom od oba kraja (jedna rupa ide na sredinu)">
+          <label
+            className="flex items-center gap-1.5 pb-2 text-xs text-steel-300"
+            title="Rupe raspoređene ravnomerno, sa istim razmakom od oba kraja (jedna rupa ide na sredinu)"
+          >
             <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} />
             Ravnomerno, jednako od oba kraja
           </label>
@@ -242,7 +250,10 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, initia
             </label>
           )}
           {beyond && (
-            <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Rupa ide kroz celu šipku i dalje kroz šipke i ploče koje leže uz nju, u istoj liniji (za zavrtanj kroz dva dela)">
+            <label
+              className="flex items-center gap-1.5 pb-2 text-xs text-steel-300"
+              title="Rupa ide kroz celu šipku i dalje kroz šipke i ploče koje leže uz nju, u istoj liniji (za zavrtanj kroz dva dela)"
+            >
               <input type="checkbox" checked={further} onChange={(e) => setFurther(e.target.checked)} />I kroz deo ispod
             </label>
           )}
@@ -286,7 +297,13 @@ function HoleEditor({
       </label>
       <label className="block w-28">
         <span className="label">Od kraja B</span>
-        <NumberField value={Math.round((len - hole.at) * 10) / 10} min={0} max={len} unit="mm" onChange={(v) => onChange({ at: Math.round((len - v) * 10) / 10 })} />
+        <NumberField
+          value={Math.round((len - hole.at) * 10) / 10}
+          min={0}
+          max={len}
+          unit="mm"
+          onChange={(v) => onChange({ at: Math.round((len - v) * 10) / 10 })}
+        />
       </label>
       <label className="block">
         <span className="label">Buši se</span>

@@ -97,7 +97,6 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
     });
   }
 
-
   /** The fill dialog again for plate `k`, for the bars it lies on. */
   function editFill(k: number) {
     const p = panels[k];
@@ -118,7 +117,8 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
 
   /** A new sheet-metal part at one of `places`. */
   function newPlate(places: PlatePlace[]) {
-    if (places.length) setPlateFor({ initial: { group: "", label: nextPanelLabel(panels), material: "LIM_3_1250x2500", ...places[0].frame(200, 200) }, places });
+    if (places.length)
+      setPlateFor({ initial: { group: "", label: nextPanelLabel(panels), material: "LIM_3_1250x2500", ...places[0].frame(200, 200) }, places });
   }
 
   const setMaterial = (k: number, material: string) =>
@@ -130,9 +130,14 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
   function plateMenu(k: number): MenuItem[] {
     const p = panels[k];
     return [
-      ...(p.cut ? [] : [{ label: "Izmeni…", title: "Gde stoji (preko šipki ili u otvoru), sa koje strane, uvlačenje ivica i materijal", onClick: () => editFill(k) }]),
+      ...(p.cut
+        ? []
+        : [{ label: "Izmeni…", title: "Gde stoji (preko šipki ili u otvoru), sa koje strane, uvlačenje ivica i materijal", onClick: () => editFill(k) }]),
       { label: p.cut ? "Izmeni oblik i rupe…" : "Oblik i rupe…", title: "Mere, materijal, zaobljeni uglovi i rupe", onClick: () => editShape(k) },
-      { label: "Materijal", items: PANEL_MATERIALS.map((mat) => ({ label: `${mat.code === p.material ? "✓ " : ""}${mat.label}`, onClick: () => setMaterial(k, mat.code) })) },
+      {
+        label: "Materijal",
+        items: PANEL_MATERIALS.map((mat) => ({ label: `${mat.code === p.material ? "✓ " : ""}${mat.label}`, onClick: () => setMaterial(k, mat.code) })),
+      },
     ];
   }
 
@@ -240,11 +245,19 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
         items: [
           { label: "Niz kopija…", title: "Npr. letvice ograde: koliko još komada, na kom razmaku i u kom pravcu", onClick: () => startRow(sel, seen) },
           "separator",
-          ...BESIDE.map((b) => ({ label: `Ogledalo ${b.label.toLowerCase()}`, title: "Kopija u ogledalu tik uz izabrano", onClick: () => addMirrored(mirrorBeside({ members, panels }, sel, byCode, b.axis, b.sign, open)) })),
+          ...BESIDE.map((b) => ({
+            label: `Ogledalo ${b.label.toLowerCase()}`,
+            title: "Kopija u ogledalu tik uz izabrano",
+            onClick: () => addMirrored(mirrorBeside({ members, panels }, sel, byCode, b.axis, b.sign, open)),
+          })),
           ...(across.length
             ? ([
                 "separator",
-                ...across.map((axis) => ({ label: `Kopiraj na drugu stranu ${ALONG[axis]}`, title: "Na isto mesto sa druge strane celog modela, npr. noga sa leve na desnu stranu", onClick: () => addMirrored(mirrorAcross({ members, panels }, sel, axis, open)) })),
+                ...across.map((axis) => ({
+                  label: `Kopiraj na drugu stranu ${ALONG[axis]}`,
+                  title: "Na isto mesto sa druge strane celog modela, npr. noga sa leve na desnu stranu",
+                  onClick: () => addMirrored(mirrorAcross({ members, panels }, sel, axis, open)),
+                })),
                 ...across.map((axis) => ({ label: `Prebaci na drugu stranu ${ALONG[axis]}`, onClick: () => toOtherSide(sel, axis) })),
               ] satisfies MenuItem[])
             : []),
@@ -256,7 +269,11 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
   /** A piece typed in by its measures, from the end of the selected one, or beside the model. */
   function addTyped() {
     if (selected.length === 1) return setAddFrom({ at: members[selected[0]].b });
-    const box = boxOf(members, members.flatMap((m, i) => (open === null || within(m.assembly, open) ? [i] : [])), byCode);
+    const box = boxOf(
+      members,
+      members.flatMap((m, i) => (open === null || within(m.assembly, open) ? [i] : [])),
+      byCode,
+    );
     setAddFrom({ at: box ? [box.min[0], box.min[1], box.max[2] + 100] : [0, 0, 0] });
   }
 
@@ -269,7 +286,11 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
           fields={fillFor.fields}
           fromClick={fillFor.fromClick}
           initialLabel={fillFor.edit !== undefined ? panels[fillFor.edit].label : nextPanelLabel(panels)}
-          editing={fillFor.edit !== undefined ? { place: placeOf(panels[fillFor.edit]), material: panels[fillFor.edit].material, inset: panels[fillFor.edit].inset ?? 0 } : undefined}
+          editing={
+            fillFor.edit !== undefined
+              ? { place: placeOf(panels[fillFor.edit]), material: panels[fillFor.edit].material, inset: panels[fillFor.edit].inset ?? 0 }
+              : undefined
+          }
           onClose={() => close(setFillFor)}
           onSubmit={(panel) => {
             const k = fillFor.edit;
@@ -320,5 +341,17 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
     </>
   );
 
-  return { barMenu, arrangeMenu, startRow, plateMenu, editFill, editShape, setMaterial, newPlate, addTyped, addAt: (at: Vec3, seen: ViewDef) => setAddFrom({ at, seen }), dialogs };
+  return {
+    barMenu,
+    arrangeMenu,
+    startRow,
+    plateMenu,
+    editFill,
+    editShape,
+    setMaterial,
+    newPlate,
+    addTyped,
+    addAt: (at: Vec3, seen: ViewDef) => setAddFrom({ at, seen }),
+    dialogs,
+  };
 }

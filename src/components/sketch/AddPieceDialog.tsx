@@ -120,7 +120,15 @@ export function AddPieceDialog({
         <div className="label">Početak šipke (A), mm: ↔ desno · ↕ gore · ⤢ dubina</div>
         <div className="grid grid-cols-3 gap-2">
           {[0, 1, 2].map((axis) => (
-            <NumberField key={axis} label={`Početak, ${AXIS_WORDS[axis]}`} min={-MAX_COORD} max={MAX_COORD} value={a[axis]} unit={AXIS_ARROWS[axis]} onChange={(v) => setCoord("a", axis, v)} />
+            <NumberField
+              key={axis}
+              label={`Početak, ${AXIS_WORDS[axis]}`}
+              min={-MAX_COORD}
+              max={MAX_COORD}
+              value={a[axis]}
+              unit={AXIS_ARROWS[axis]}
+              onChange={(v) => setCoord("a", axis, v)}
+            />
           ))}
         </div>
       </div>
@@ -134,7 +142,12 @@ export function AddPieceDialog({
           <div>
             <label className="flex items-center justify-between gap-2">
               <span className="label">Ugao (0° desno, 90° gore)</span>
-              <select className="mb-1 rounded bg-steel-800 px-1 py-0.5 text-[11px] text-steel-200" aria-label="Gledano" value={view.key} onChange={(e) => setView(VIEWS.find((v) => v.key === e.target.value) ?? VIEWS[0])}>
+              <select
+                className="mb-1 rounded bg-steel-800 px-1 py-0.5 text-[11px] text-steel-200"
+                aria-label="Gledano"
+                value={view.key}
+                onChange={(e) => setView(VIEWS.find((v) => v.key === e.target.value) ?? VIEWS[0])}
+              >
                 {VIEWS.map((v) => (
                   <option key={v.key} value={v.key}>
                     gledano {v.short.toLowerCase()}
@@ -163,7 +176,15 @@ export function AddPieceDialog({
           <div className="label">Kraj šipke (B), mm: ↔ desno · ↕ gore · ⤢ dubina</div>
           <div className="grid grid-cols-3 gap-2">
             {[0, 1, 2].map((axis) => (
-              <NumberField key={axis} label={`Kraj, ${AXIS_WORDS[axis]}`} min={-MAX_COORD} max={MAX_COORD} value={b[axis]} unit={AXIS_ARROWS[axis]} onChange={(v) => setCoord("b", axis, v)} />
+              <NumberField
+                key={axis}
+                label={`Kraj, ${AXIS_WORDS[axis]}`}
+                min={-MAX_COORD}
+                max={MAX_COORD}
+                value={b[axis]}
+                unit={AXIS_ARROWS[axis]}
+                onChange={(v) => setCoord("b", axis, v)}
+              />
             ))}
           </div>
         </div>

@@ -24,7 +24,22 @@ export const BAD_MEASURE = "Upiši meru u milimetrima, na primer 1200 (može i 1
 export const badMeasure = (v: number | null) => v === null || Math.abs(v) < 1 || Math.abs(v) > 100_000;
 
 /** A bar from click to click. */
-export function DrawTool({ ref, status, members, panels, byCode, cuts, bars, plates, guides, open, onSelect, onEdit, profileCode, turned }: ToolProps & { profileCode: string; turned: boolean }) {
+export function DrawTool({
+  ref,
+  status,
+  members,
+  panels,
+  byCode,
+  cuts,
+  bars,
+  plates,
+  guides,
+  open,
+  onSelect,
+  onEdit,
+  profileCode,
+  turned,
+}: ToolProps & { profileCode: string; turned: boolean }) {
   const [begun, setBegun] = useState<{ members: MemberDraft[]; panels: PanelDraft[]; from: Anchor } | null>(null);
   // A step belongs to the drawing it was begun on, and ends when that changes (an undo).
   const op = begun && begun.members === members && begun.panels === panels ? begun : null;
@@ -113,7 +128,11 @@ export function DrawTool({ ref, status, members, panels, byCode, cuts, bars, pla
   const end = op && under && "end" in under ? under.end : null;
   const color = end && end.axis !== null ? AXES[end.axis].color : FREE;
   const ghost = useMemo(
-    () => end && { bars: [{ group: "", label: "", profileCode, a: end.a, b: end.b, fitA: end.fitA, fitB: end.fitB, turned }], beside: end.hosts.map((i) => members[i]).filter(Boolean) },
+    () =>
+      end && {
+        bars: [{ group: "", label: "", profileCode, a: end.a, b: end.b, fitA: end.fitA, fitB: end.fitB, turned }],
+        beside: end.hosts.map((i) => members[i]).filter(Boolean),
+      },
     [end, profileCode, turned, members],
   );
 

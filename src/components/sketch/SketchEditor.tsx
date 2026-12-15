@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -82,7 +83,7 @@ import { LEAN_NONE, LEAN_TITLE, canLean, jointError, jointMenuItems, leanSelecti
 import { CopyTools } from "./CopyTools";
 import { ResizePopup, type ResizePlan } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
-import { SelectionPanel, type PanelFocus } from "./SelectionPanel";
+import { SelectionPanel, askFor, type PanelFocus } from "./SelectionPanel";
 import { PanelPanel } from "./PanelPanel";
 
 /** Grid and length rounding, in mm. */
@@ -121,14 +122,37 @@ type Drag =
   /** Pulling one piece with everything beyond it, the pieces across getting longer (tool "Povuci" with "Ceo model"). */
   | { kind: "stretch"; startX: number; startY: number; moved: boolean; i: number; startP: P2; start: MemberDraft[]; key: string }
   /** One end of a piece (and the same ends of the other selected parallel ones) pulled longer or shorter. */
-  | { kind: "pullEnd"; startX: number; startY: number; moved: boolean; i: number; end: "a" | "b"; startP: P2; start: MemberDraft[]; startPanels: PanelDraft[]; sel: number[]; key: string }
+  | {
+      kind: "pullEnd";
+      startX: number;
+      startY: number;
+      moved: boolean;
+      i: number;
+      end: "a" | "b";
+      startP: P2;
+      start: MemberDraft[];
+      startPanels: PanelDraft[];
+      sel: number[];
+      key: string;
+    }
   /** Selection rectangle; `base` is kept when Ctrl/Shift was held, `tap` decides what a plain click does. */
   | { kind: "box"; startX: number; startY: number; moved: boolean; a: P2; base: number[]; tap: "clear" | "none"; panel?: number }
   | { kind: "pinch"; lastDist: number; lastMid: P2 }
   /** Moving a cut plate (one not stretched with a frame) across the view. */
   | { kind: "plate"; startX: number; startY: number; moved: boolean; k: number; startP: P2; origin: Vec3; key: string }
   /** A hole or fitting dragged along its bar; `typed` is a measure typed meanwhile. */
-  | { kind: "slide"; startX: number; startY: number; moved: boolean; i: number; thing: SlideThing; start: MemberDraft[]; key: string; at: number; typed: string };
+  | {
+      kind: "slide";
+      startX: number;
+      startY: number;
+      moved: boolean;
+      i: number;
+      thing: SlideThing;
+      start: MemberDraft[];
+      key: string;
+      at: number;
+      typed: string;
+    };
 
 type Tool = "select" | "draw" | "plate" | "measure" | "angle" | "stretch";
 
@@ -254,7 +278,8 @@ export function SketchEditor(props: SketchEditorProps) {
   const [plane, setPlane] = useState<number | null>(null);
   /** Holes or hardware asked for from the menu: opened in the panel under the drawing. */
   const [ask, setAsk] = useState<PanelFocus | null>(null);
-  const askPanel = (what: PanelFocus["what"]) => setAsk((a) => ({ what, n: (a?.n ?? 0) + 1 }));
+  const askPanel = (what: PanelFocus["what"]) => setAsk((a) => askFor(a, what));
+  const asked = useCallback(() => setAsk((a) => a && { ...a, used: true }), []);
   /** "Moji delovi" open, to put a part at this point. */
   const [partsAt, setPartsAt] = useState<P2 | null>(null);
   const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
@@ -386,7 +411,7 @@ export function SketchEditor(props: SketchEditorProps) {
   if (wasEditing !== editing) {
     setWasEditing(editing);
     if (!editing) {
-      if (tool === "draw" || tool === "stretch") setTool("select");
+      if (tool === "draw" || tool === "plate" || tool === "stretch") setTool("select");
       setDrawStart(null);
       setCursor(null);
     }
@@ -535,7 +560,16 @@ export function SketchEditor(props: SketchEditorProps) {
       const c = roundVec(pointAt(view, q, depth));
       return [c[0] - origin[0], c[1] - origin[1], c[2] - origin[2]];
     };
-    return { group: "", label: "", material: plateMaterial, origin, u: corner([x1, y1]), v: corner([x0, y0]), side: 1, cut: rectCut(round1(x1 - x0), round1(y1 - y0)) };
+    return {
+      group: "",
+      label: "",
+      material: plateMaterial,
+      origin,
+      u: corner([x1, y1]),
+      v: corner([x0, y0]),
+      side: 1,
+      cut: rectCut(round1(x1 - x0), round1(y1 - y0)),
+    };
   }
 
   function putNewPlate(plate: PanelDraft) {
@@ -554,7 +588,10 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     if (!sel.length) return;
     setClipboard(
-      outOf(sel.map((i) => members[i]), open),
+      outOf(
+        sel.map((i) => members[i]),
+        open,
+      ),
       outOf(platesFor(sel), open),
     );
   }
@@ -568,7 +605,9 @@ export function SketchEditor(props: SketchEditorProps) {
     if (!pieces.length && !plates.length) return d;
     // A plate is measured on its reference face, where `origin` is, so one already in the plane stays put.
     const k = view.depth;
-    const at = pieces.length ? depthRange(view, pieces[0]) : plates.slice(0, 1).flatMap(({ origin: o, u, v }) => [o[k], o[k] + u[k], o[k] + v[k], o[k] + u[k] + v[k]]);
+    const at = pieces.length
+      ? depthRange(view, pieces[0])
+      : plates.slice(0, 1).flatMap(({ origin: o, u, v }) => [o[k], o[k] + u[k], o[k] + v[k], o[k] + u[k] + v[k]]);
     const [lo, hi] = [Math.min(...at), Math.max(...at)];
     d[view.depth] = depth - (lo + hi) / 2;
     return d;
@@ -618,7 +657,13 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   function duplicate(indices: number[]) {
-    if (editing) placeCopies(indices.map((i) => members[i]), platesFor(indices), null, PASTE_OFFSET);
+    if (editing)
+      placeCopies(
+        indices.map((i) => members[i]),
+        platesFor(indices),
+        null,
+        PASTE_OFFSET,
+      );
   }
 
   // ---- copies of the selection ----
@@ -718,7 +763,12 @@ export function SketchEditor(props: SketchEditorProps) {
     // Rendered after the right-click selected the piece, so `sel` already includes it.
     const el = m.onMember;
     const hasSel = el || sel.length > 0;
-    const drawing: MenuItem = { label: "Crtež sa merama", title: "Kotirani crtež sklopa ili dela iz krojne liste", disabled: !hasSel, onClick: () => props.onOpenDrawing(sel) };
+    const drawing: MenuItem = {
+      label: "Crtež sa merama",
+      title: "Kotirani crtež sklopa ili dela iz krojne liste",
+      disabled: !hasSel,
+      onClick: () => props.onOpenDrawing(sel),
+    };
     if (!editing) {
       return [
         { label: "Kopiraj", shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
@@ -999,6 +1049,11 @@ export function SketchEditor(props: SketchEditorProps) {
     }
     if (editing && tool === "stretch" && memberAttr != null) {
       const i = Number(memberAttr);
+      if (locked.has(i)) {
+        drag.current = null;
+        setLive({ p: toSvg(e.clientX, e.clientY), text: `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa` });
+        return;
+      }
       const startP = toSvg(e.clientX, e.clientY);
       // Ctrl turns "Ceo model" the other way for this pull, as in 3D.
       if (pullWhole !== (e.ctrlKey || e.metaKey)) {
@@ -1345,7 +1400,10 @@ export function SketchEditor(props: SketchEditorProps) {
         if (plate) putNewPlate(plate);
       } else if (d.fill) putNewPlate(d.fill);
       else if (d.onPlate) {
-        void showMessage({ title: "Ovde već ima ploča", message: "Za drugu ploču preko nje pritisni na jedan ugao, vuci do suprotnog i pusti. Postojeću menjaš desnim klikom." });
+        void showMessage({
+          title: "Ovde već ima ploča",
+          message: "Za drugu ploču preko nje pritisni na jedan ugao, vuci do suprotnog i pusti. Postojeću menjaš desnim klikom.",
+        });
       } else {
         void showMessage({
           title: "Ovde nema otvora",
@@ -1371,8 +1429,7 @@ export function SketchEditor(props: SketchEditorProps) {
       else if (d.tap === "clear") {
         props.onSelect([]);
         setSelPanel(null);
-      }
-      else if (typeof d.tap === "number") props.onSelect(pick([d.tap]));
+      } else if (typeof d.tap === "number") props.onSelect(pick([d.tap]));
     } else if (d.kind === "move" && sel.length > 1) {
       props.onSelect(pick([d.tap]));
     } else if (d.kind === "slide") {
@@ -1398,7 +1455,10 @@ export function SketchEditor(props: SketchEditorProps) {
       d.key,
     );
     const t = s.at / len;
-    setLive({ p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t], text: `${slideText(m, s)}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : " · kucaj meru od bližeg kraja"}` });
+    setLive({
+      p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t],
+      text: `${slideText(m, s)}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : " · kucaj meru od bližeg kraja"}`,
+    });
   }
 
   /** Keys while a hole or fitting is dragged: a measure from the nearer end, Enter puts it there, Escape puts it back. */
@@ -1428,7 +1488,10 @@ export function SketchEditor(props: SketchEditorProps) {
       const len = distance(m.a, m.b);
       const [a2, b2] = [project(view, m.a), project(view, m.b)];
       const t = d.at / len;
-      setLive({ p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t], text: `${slideText(m, { at: d.at, label: null })}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : ""}` });
+      setLive({
+        p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t],
+        text: `${slideText(m, { at: d.at, label: null })}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : ""}`,
+      });
     }
     return true;
   }
@@ -1520,7 +1583,14 @@ export function SketchEditor(props: SketchEditorProps) {
     const attr = hit?.closest("[data-member]")?.getAttribute("data-member");
     const i = attr != null ? Number(attr) : null;
     // A plate of an assembly opens it too, with the plate picked.
-    const plateAttr = i === null ? document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.closest("[data-panel]"))?.closest("[data-panel]")?.getAttribute("data-panel") : null;
+    const plateAttr =
+      i === null
+        ? document
+            .elementsFromPoint(e.clientX, e.clientY)
+            .find((el) => el.closest("[data-panel]"))
+            ?.closest("[data-panel]")
+            ?.getAttribute("data-panel")
+        : null;
     const k = plateAttr != null ? Number(plateAttr) : null;
     if (i === null && k === null) assemblies.exit();
     else assemblies.enterAt(i, k);
@@ -1548,6 +1618,14 @@ export function SketchEditor(props: SketchEditorProps) {
       if (d?.kind === "plateDraw") {
         drag.current = null;
         setGhostPlate(null);
+        setLive(null);
+        return;
+      }
+      if (d?.kind === "pullEnd" || d?.kind === "stretch") {
+        // Escape while pulling puts the drawing back as it was.
+        drag.current = null;
+        if (d.moved && d.kind === "pullEnd") props.onDrawingChange(d.start, d.startPanels, d.key);
+        else if (d.moved) onChange(d.start, d.key);
         setLive(null);
         return;
       }
@@ -1661,7 +1739,21 @@ export function SketchEditor(props: SketchEditorProps) {
       const round = profile.kind === "round_tube" || profile.kind === "round_bar";
       const points = outline(view, m, profile, cuts[i]);
       const sec = sectionMarks(view, m, profile, cuts[i]);
-      return { i, m, a, b, t, len2d, depth, round, points, sec, dim: offPlane.has(i) || locked.has(i), holes: holeMarks(view, m, profile), fits: fittingMarks(view, m, profile, (c) => itemByCode.get(c)) };
+      return {
+        i,
+        m,
+        a,
+        b,
+        t,
+        len2d,
+        depth,
+        round,
+        points,
+        sec,
+        dim: offPlane.has(i) || locked.has(i),
+        holes: holeMarks(view, m, profile),
+        fits: fittingMarks(view, m, profile, (c) => itemByCode.get(c)),
+      };
     })
     .filter((s) => s !== null)
     .sort((s1, s2) => s1.depth - s2.depth);
@@ -1708,11 +1800,7 @@ export function SketchEditor(props: SketchEditorProps) {
         // The keys belong to the drawing again once a tool is taken.
         onClick={refocus}
       >
-        <Segmented
-          value={viewKey}
-          onChange={switchView}
-          options={VIEWS.map((v) => ({ value: v.key, label: v.short }))}
-        />
+        <Segmented value={viewKey} onChange={switchView} options={VIEWS.map((v) => ({ value: v.key, label: v.short }))} />
         <Segmented
           value={tool}
           onChange={(t) => {
@@ -1819,14 +1907,18 @@ export function SketchEditor(props: SketchEditorProps) {
         />
       )}
 
-      <div
-        className={`drawing-area relative overflow-hidden rounded-lg bg-[#0c3a66] ${editing ? "ring-2 ring-spark-500/70" : "ring-1 ring-sky-200/10"}`}
-      >
+      <div className={`drawing-area relative overflow-hidden rounded-lg bg-[#0c3a66] ${editing ? "ring-2 ring-spark-500/70" : "ring-1 ring-sky-200/10"}`}>
         {/* The hints for the tool lie over the top of the drawing, so the drawing never moves under
             the pointer when a tool is picked. */}
         <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-col gap-2">
           {open && (
-            <OpenAssemblyBar open={open} copies={assemblies.reach} onOpen={assemblies.enter} onExit={assemblies.exit} className="pointer-events-auto self-start" />
+            <OpenAssemblyBar
+              open={open}
+              copies={assemblies.reach}
+              onOpen={assemblies.enter}
+              onExit={assemblies.exit}
+              className="pointer-events-auto self-start"
+            />
           )}
           {plane !== null && (
             <div className="self-start rounded bg-steel-950/80 px-2 py-1 text-xs text-sky-100">
@@ -2001,15 +2093,10 @@ export function SketchEditor(props: SketchEditorProps) {
             const isHi = !isSel && highlight !== null && memberPos[s.i] === highlight;
             const fill = isSel ? "rgba(255,138,61,0.5)" : isHi ? "rgba(255,178,125,0.28)" : "rgba(186,230,253,0.12)";
             const stroke = isSel ? "#ff8a3d" : isHi ? "#ffb27d" : "#e0f2fe";
-            const cur = drawing || tool === "measure" || tool === "angle" ? "crosshair" : editing && tool === "stretch" ? "col-resize" : editing ? "move" : "pointer";
+            const cur =
+              drawing || tool === "measure" || tool === "angle" ? "crosshair" : editing && tool === "stretch" ? "col-resize" : editing ? "move" : "pointer";
             return (
-              <g
-                key={s.i}
-                data-member={s.dim ? undefined : s.i}
-                style={{ cursor: cur }}
-                opacity={s.dim ? 0.22 : 1}
-                pointerEvents={s.dim ? "none" : undefined}
-              >
+              <g key={s.i} data-member={s.dim ? undefined : s.i} style={{ cursor: cur }} opacity={s.dim ? 0.22 : 1} pointerEvents={s.dim ? "none" : undefined}>
                 {s.sec.endOn ? (
                   // Seen end-on, the real section (an L, a U, a ring); its box stays the place to click.
                   <>
@@ -2043,7 +2130,17 @@ export function SketchEditor(props: SketchEditorProps) {
                   />
                 ))}
                 {s.holes.circles.map((h, k) => (
-                  <circle key={`h${k}`} cx={h.c[0]} cy={h.c[1]} r={h.r} fill="#04213d" stroke={stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+                  <circle
+                    key={`h${k}`}
+                    cx={h.c[0]}
+                    cy={h.c[1]}
+                    r={h.r}
+                    fill="#04213d"
+                    stroke={stroke}
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
                 ))}
                 {s.holes.lines.map((h, k) => (
                   <line
@@ -2071,15 +2168,7 @@ export function SketchEditor(props: SketchEditorProps) {
                   />
                 ))}
                 {s.len2d >= 0.5 && (
-                  <line
-                    x1={s.a[0]}
-                    y1={s.a[1]}
-                    x2={s.b[0]}
-                    y2={s.b[1]}
-                    stroke="transparent"
-                    strokeWidth={coarse ? 22 : 14}
-                    vectorEffect="non-scaling-stroke"
-                  />
+                  <line x1={s.a[0]} y1={s.a[1]} x2={s.b[0]} y2={s.b[1]} stroke="transparent" strokeWidth={coarse ? 22 : 14} vectorEffect="non-scaling-stroke" />
                 )}
                 {/* Over the piece, holes and hardware to drag along it. */}
                 {editing && tool === "select" && !s.dim && s.len2d >= 0.5 && (
@@ -2088,7 +2177,17 @@ export function SketchEditor(props: SketchEditorProps) {
                       <circle key={`hh${h.k}`} data-slide={`${s.i}:hole:${h.k}`} cx={h.c[0]} cy={h.c[1]} r={Math.max(h.r, 5 * pxSize)} />
                     ))}
                     {s.holes.lines.map((h) => (
-                      <line key={`hl${h.k}`} data-slide={`${s.i}:hole:${h.k}`} x1={h.p[0]} y1={h.p[1]} x2={h.q[0]} y2={h.q[1]} stroke="transparent" strokeWidth={10} vectorEffect="non-scaling-stroke" />
+                      <line
+                        key={`hl${h.k}`}
+                        data-slide={`${s.i}:hole:${h.k}`}
+                        x1={h.p[0]}
+                        y1={h.p[1]}
+                        x2={h.q[0]}
+                        y2={h.q[1]}
+                        stroke="transparent"
+                        strokeWidth={10}
+                        vectorEffect="non-scaling-stroke"
+                      />
                     ))}
                     {s.fits
                       .filter((f) => canSlide(s.m, { kind: "fitting", k: f.fit }, (c) => itemByCode.get(c)))
@@ -2118,7 +2217,15 @@ export function SketchEditor(props: SketchEditorProps) {
                     strokeWidth={1}
                     vectorEffect="non-scaling-stroke"
                   />
-                  <text x={b.x} y={b.y} fontSize={b.pos > 99 ? fs * 0.75 : fs * 0.95} fill="#f0f9ff" textAnchor="middle" dominantBaseline="central" fontWeight={600}>
+                  <text
+                    x={b.x}
+                    y={b.y}
+                    fontSize={b.pos > 99 ? fs * 0.75 : fs * 0.95}
+                    fill="#f0f9ff"
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontWeight={600}
+                  >
                     {b.pos}
                   </text>
                 </g>
@@ -2223,7 +2330,16 @@ export function SketchEditor(props: SketchEditorProps) {
                   <g key={end} data-handle={`${single.i}:${end}`} style={{ cursor: "crosshair" }}>
                     <circle cx={p[0]} cy={p[1]} r={handleR * 1.8} fill="transparent" />
                     <circle cx={p[0]} cy={p[1]} r={handleR} fill="#ff8a3d" stroke="#fff" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-                    <text x={p[0]} y={p[1]} fontSize={handleR * 1.25} fill="#0e1215" fontWeight={700} textAnchor="middle" dominantBaseline="central" pointerEvents="none">
+                    <text
+                      x={p[0]}
+                      y={p[1]}
+                      fontSize={handleR * 1.25}
+                      fill="#0e1215"
+                      fontWeight={700}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      pointerEvents="none"
+                    >
                       {end.toUpperCase()}
                     </text>
                   </g>
@@ -2261,7 +2377,16 @@ export function SketchEditor(props: SketchEditorProps) {
             />
           )}
           {(drawing || platting) && cursor && !hint && (
-            <circle cx={cursor[0]} cy={cursor[1]} r={handleR * 0.5} fill="none" stroke="#ffb27d" strokeWidth={1.5} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+            <circle
+              cx={cursor[0]}
+              cy={cursor[1]}
+              r={handleR * 0.5}
+              fill="none"
+              stroke="#ffb27d"
+              strokeWidth={1.5}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
           )}
 
           {hint && <SnapMarker snap={hint} r={handleR} fs={fs} />}
@@ -2363,7 +2488,12 @@ export function SketchEditor(props: SketchEditorProps) {
         <PanelPanel
           panel={panels[activePanel]}
           editing={editing}
-          onChange={(next) => changePanels(panels.map((q, j) => (j === activePanel ? next : q)), `panel-${activePanel}`)}
+          onChange={(next) =>
+            changePanels(
+              panels.map((q, j) => (j === activePanel ? next : q)),
+              `panel-${activePanel}`,
+            )
+          }
           onEdit={() => (panels[activePanel].cut ? actions.editShape(activePanel) : actions.editFill(activePanel))}
           onShape={() => actions.editShape(activePanel)}
           onDelete={() => removePanel(activePanel)}
@@ -2384,6 +2514,7 @@ export function SketchEditor(props: SketchEditorProps) {
           onDelete={deleteSelected}
           help={<Help editing={editing} />}
           focus={ask}
+          onFocused={asked}
           tools={
             editing &&
             sel.length > 0 && (
@@ -2568,7 +2699,16 @@ function GapDim({ gap, fs, px, editable }: { gap: Gap; fs: number; px: number; e
   const label = `${gap.equal ? "= " : ""}${number(round1(gap.gap), gap.gap % 1 ? 1 : 0)}`;
   return (
     <g pointerEvents="none" opacity={gap.chained ? 0.75 : 1}>
-      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={1.5} strokeDasharray={gap.chained ? "4 3" : undefined} vectorEffect="non-scaling-stroke" />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={color}
+        strokeWidth={1.5}
+        strokeDasharray={gap.chained ? "4 3" : undefined}
+        vectorEffect="non-scaling-stroke"
+      />
       {[gap.from, gap.to].map(([x, y], k) =>
         horiz ? (
           <line key={k} x1={x} y1={y - tick} x2={x} y2={y + tick} stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
@@ -2635,9 +2775,9 @@ const fmtDeg = (deg: number) => `${number(Math.round(deg * 10) / 10, 1)}°`;
 function Protractor({ pts, fs, px }: { pts: P2[]; fs: number; px: number }) {
   const color = "#facc15";
   const [v, p, q] = pts;
-  const lines = pts.slice(1).map(([x, y], k) => (
-    <line key={k} x1={v[0]} y1={v[1]} x2={x} y2={y} stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
-  ));
+  const lines = pts
+    .slice(1)
+    .map(([x, y], k) => <line key={k} x1={v[0]} y1={v[1]} x2={x} y2={y} stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />);
   let arc = null;
   if (p && q && dist2(v, p) > 0 && dist2(v, q) > 0) {
     const deg = angleAt(v, p, q);
@@ -2720,16 +2860,7 @@ function Measurement({ a, b, fs, px }: { a: P2; b: P2; fs: number; px: number })
       {[a, b].map(([x, y], k) => (
         <circle key={k} cx={x} cy={y} r={3.5 * px} fill={color} stroke="#0c3a66" strokeWidth={1} vectorEffect="non-scaling-stroke" />
       ))}
-      <text
-        x={mx + 10 * px}
-        y={my - 10 * px}
-        fontSize={fs * 1.15}
-        fill={color}
-        fontWeight={700}
-        stroke="#0c3a66"
-        strokeWidth={fs * 0.35}
-        paintOrder="stroke"
-      >
+      <text x={mx + 10 * px} y={my - 10 * px} fontSize={fs * 1.15} fill={color} fontWeight={700} stroke="#0c3a66" strokeWidth={fs * 0.35} paintOrder="stroke">
         {fmt(len)} mm
         {slanted && (
           <tspan x={mx + 10 * px} dy={fs * 1.3} fontSize={fs * 0.9} fontWeight={500}>
@@ -2745,14 +2876,30 @@ function SnapMarker({ snap, r, fs }: { snap: Snap; r: number; fs: number }) {
   const [x, y] = snap.p;
   return (
     <g pointerEvents="none">
-      {(snap.kind === "kraj" || snap.kind === "ugao") && <rect x={x - r} y={y - r} width={r * 2} height={r * 2} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+      {(snap.kind === "kraj" || snap.kind === "ugao") && (
+        <rect x={x - r} y={y - r} width={r * 2} height={r * 2} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      )}
       {snap.kind === "sredina" && (
-        <polygon points={`${x},${y - r * 1.2} ${x + r * 1.1},${y + r * 0.8} ${x - r * 1.1},${y + r * 0.8}`} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        <polygon
+          points={`${x},${y - r * 1.2} ${x + r * 1.1},${y + r * 0.8} ${x - r * 1.1},${y + r * 0.8}`}
+          fill="none"
+          stroke="#4ade80"
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+        />
       )}
       {snap.kind === "sredina stranice" && (
-        <polygon points={`${x},${y - r * 1.2} ${x + r * 1.1},${y + r * 0.8} ${x - r * 1.1},${y + r * 0.8}`} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        <polygon
+          points={`${x},${y - r * 1.2} ${x + r * 1.1},${y + r * 0.8} ${x - r * 1.1},${y + r * 0.8}`}
+          fill="none"
+          stroke="#4ade80"
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+        />
       )}
-      {(snap.kind === "na šipki" || snap.kind === "ivica" || snap.kind === "stranica") && <circle cx={x} cy={y} r={r} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+      {(snap.kind === "na šipki" || snap.kind === "ivica" || snap.kind === "stranica") && (
+        <circle cx={x} cy={y} r={r} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      )}
       <text x={x + r * 1.5} y={y + r * 2.6} fontSize={fs * 0.85} fill="#86efac" stroke="#0c3a66" strokeWidth={fs * 0.3} paintOrder="stroke">
         {snap.kind}
       </text>
@@ -2795,24 +2942,25 @@ function Help({ editing }: { editing: boolean }) {
   if (!editing) {
     return (
       <p>
-        Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere i razmake do susednih delova, točkićem ili sa dva prsta zumiraš. Prevlačenjem
-        pravougaonika biraš više delova odjednom (sve što dodirne; sa Alt samo ceo deo unutra), a crtež pomeraš srednjim točkićem ili sa Space + prevlačenje. Na telefonu jedan
-        prst pomera stranu, a dva prsta pomeraju i zumiraju crtež. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve tačke. Za izmene klikni{" "}
-        <b className="text-steel-200">✎ Uredi</b>.
+        Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere i razmake do susednih delova, točkićem ili sa dva prsta zumiraš.
+        Prevlačenjem pravougaonika biraš više delova odjednom (sve što dodirne; sa Alt samo ceo deo unutra), a crtež pomeraš srednjim točkićem ili sa Space +
+        prevlačenje. Na telefonu jedan prst pomera stranu, a dva prsta pomeraju i zumiraju crtež. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve
+        tačke. Za izmene klikni <b className="text-steel-200">✎ Uredi</b>.
       </p>
     );
   }
   return (
     <p>
-      <b className="text-steel-200">Klik</b> na deo ga bira (Ctrl + klik dodaje još delova). <b className="text-steel-200">Prevuci pravougaonik</b> preko praznog prostora da
-      izabereš više delova odjednom (bira sve što dodirne; sa Alt samo delove koji su ceo unutra). Crtež pomeraš srednjim točkićem ili sa Space + prevlačenje.{" "}
-      <b className="text-steel-200">Povuci deo</b> da ga pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu promeniš dužinu i ugao. Krajevi se
-      sami lepe za krajeve, sredine i stranice drugih delova. <b className="text-steel-200">Povuci rupu ili okov</b> da ga pomeriš duž šipke: lepi se za krajeve, sredinu
-      i druge rupe, a mera od bližeg kraja može da se ukuca dok vučeš. <b className="text-steel-200">Izaberi dve šipke</b> koje se sastaju u uglu (ili ceo ram) da im spoj prebaciš u
-      gerung ili sučeono. Pomoću <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju.{" "}
-      <b className="text-steel-200">Strelice</b> pomeraju izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo, <span className="text-pink-300">roze kote</span>{" "}
-      pokazuju čist razmak do susednih delova, a <span className="text-green-300">zelene</span> znače da su razmaci jednaki. Klik na kotu menja meru. Desni klik nudi sve što se sa
-      delom može. Ctrl+Z poništava, Delete briše.
+      <b className="text-steel-200">Klik</b> na deo ga bira (Ctrl + klik dodaje još delova). <b className="text-steel-200">Prevuci pravougaonik</b> preko
+      praznog prostora da izabereš više delova odjednom (bira sve što dodirne; sa Alt samo delove koji su ceo unutra). Crtež pomeraš srednjim točkićem ili sa
+      Space + prevlačenje. <b className="text-steel-200">Povuci deo</b> da ga pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu
+      promeniš dužinu i ugao. Krajevi se sami lepe za krajeve, sredine i stranice drugih delova. <b className="text-steel-200">Povuci rupu ili okov</b> da ga
+      pomeriš duž šipke: lepi se za krajeve, sredinu i druge rupe, a mera od bližeg kraja može da se ukuca dok vučeš.{" "}
+      <b className="text-steel-200">Izaberi dve šipke</b> koje se sastaju u uglu (ili ceo ram) da im spoj prebaciš u gerung ili sučeono. Pomoću{" "}
+      <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju.{" "}
+      <b className="text-steel-200">Strelice</b> pomeraju izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo,{" "}
+      <span className="text-pink-300">roze kote</span> pokazuju čist razmak do susednih delova, a <span className="text-green-300">zelene</span> znače da su
+      razmaci jednaki. Klik na kotu menja meru. Desni klik nudi sve što se sa delom može. Ctrl+Z poništava, Delete briše.
     </p>
   );
 }

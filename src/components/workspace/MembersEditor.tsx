@@ -90,7 +90,11 @@ export function MembersEditor({
     }
   }
 
-  const update = (i: number, patch: Partial<MemberDraft>, key?: string) => onChange(members.map((m, j) => (j === i ? { ...m, ...patch } : m)), key);
+  const update = (i: number, patch: Partial<MemberDraft>, key?: string) =>
+    onChange(
+      members.map((m, j) => (j === i ? { ...m, ...patch } : m)),
+      key,
+    );
   const setCoord = (i: number, end: "a" | "b", axis: number, v: number) => {
     const p = [...members[i][end]] as Vec3;
     p[axis] = v;
@@ -156,19 +160,21 @@ export function MembersEditor({
         </p>
         <span className="inline-flex items-center gap-2">
           {readOnly && (
-            <button className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 font-semibold text-steel-300 hover:border-steel-400" onClick={() => setShowPos((v) => !v)}>
+            <button
+              className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 font-semibold text-steel-300 hover:border-steel-400"
+              onClick={() => setShowPos((v) => !v)}
+            >
               {showPos ? "Sakrij položaj" : "Prikaži položaj"}
             </button>
           )}
           <span className="text-steel-400">Šta je položaj?</span>
           <InfoTip align="right" label="Šta je položaj šipke">
             <p>
-              Za sečenje ti treba samo <b>dužina</b>. Položaj služi programu da zna gde koja šipka stoji, pa da nacrta crtež, 3D i
-              spojeve.
+              Za sečenje ti treba samo <b>dužina</b>. Položaj služi programu da zna gde koja šipka stoji, pa da nacrta crtež, 3D i spojeve.
             </p>
             <p className="mt-2">
-              Za svaku šipku pišu dve tačke: <b>početak</b> i <b>kraj</b>, na sredini profila. Svaka tačka je data sa tri mere u mm,
-              od iste nulte tačke predmeta (obično donji levi ugao):
+              Za svaku šipku pišu dve tačke: <b>početak</b> i <b>kraj</b>, na sredini profila. Svaka tačka je data sa tri mere u mm, od iste nulte tačke
+              predmeta (obično donji levi ugao):
             </p>
             <p className="mt-1">
               <b>↔ desno</b> – koliko je udesno, <b>↕ gore</b> – koliko je iznad poda, <b>⤢ dubina</b> – koliko je napred ili nazad.
@@ -248,7 +254,13 @@ export function MembersEditor({
                     {sklop(m)}
                   </td>
                   <td>
-                    <input className="input" aria-label="Naziv" maxLength={MAX_LABEL} value={m.label} onChange={(e) => update(i, { label: e.target.value }, `row${i}:label`)} />
+                    <input
+                      className="input"
+                      aria-label="Naziv"
+                      maxLength={MAX_LABEL}
+                      value={m.label}
+                      onChange={(e) => update(i, { label: e.target.value }, `row${i}:label`)}
+                    />
                   </td>
                   <td>
                     <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => update(i, { profileCode })} />
@@ -257,7 +269,14 @@ export function MembersEditor({
                   {(["a", "b"] as const).flatMap((end) =>
                     [0, 1, 2].map((axis) => (
                       <td key={`${end}${axis}`} className={axis === 0 ? "border-l border-steel-800" : ""}>
-                        <NumberField late label={`${end === "a" ? "Početak" : "Kraj"} ${"XYZ"[axis]}`} value={m[end][axis]} min={-MAX_COORD} max={MAX_COORD} onChange={(v) => setCoord(i, end, axis, v)} />
+                        <NumberField
+                          late
+                          label={`${end === "a" ? "Početak" : "Kraj"} ${"XYZ"[axis]}`}
+                          value={m[end][axis]}
+                          min={-MAX_COORD}
+                          max={MAX_COORD}
+                          onChange={(v) => setCoord(i, end, axis, v)}
+                        />
                       </td>
                     )),
                   )}

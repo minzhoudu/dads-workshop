@@ -160,7 +160,9 @@ export function FittingsPanel({ members, indices, catalog, editing, onChange, in
     const k = fittingKind(c ?? { code: x.code, name: "" });
     const len = distance(m.a, m.b);
     const side = drillSides(m).find((s) => s.axis === x.axis && s.side === x.side);
-    const place = END_KINDS.includes(k) ? `na kraju ${x.at <= len / 2 ? `A · ${endWord(m, "a")}` : `B · ${endWord(m, "b")}`}` : [`${number(x.at)} mm od A`, side ? ON[side.word] : "", x.off ? `pomereno ${number(x.off)} mm` : ""].filter(Boolean).join(" · ");
+    const place = END_KINDS.includes(k)
+      ? `na kraju ${x.at <= len / 2 ? `A · ${endWord(m, "a")}` : `B · ${endWord(m, "b")}`}`
+      : [`${number(x.at)} mm od A`, side ? ON[side.word] : "", x.off ? `pomereno ${number(x.off)} mm` : ""].filter(Boolean).join(" · ");
     return { name: c?.name ?? `${x.code} (nema u cenovniku)`, place, missing: !c };
   };
 
@@ -171,7 +173,11 @@ export function FittingsPanel({ members, indices, catalog, editing, onChange, in
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Okov</div>
         <div className="text-xs text-steel-400">
-          {total ? `${total} ${plural(total, "komad", "komada", "komada")}${single ? "" : ` na ${indices.length} izabranih delova`}` : single ? "Na ovom delu nema okova." : "Na izabranim delovima nema okova."}
+          {total
+            ? `${total} ${plural(total, "komad", "komada", "komada")}${single ? "" : ` na ${indices.length} izabranih delova`}`
+            : single
+              ? "Na ovom delu nema okova."
+              : "Na izabranim delovima nema okova."}
         </div>
         {editing && total > 0 && (
           <button className="text-xs text-red-300 underline-offset-2 hover:underline" onClick={() => setFittings(() => [])}>
@@ -212,7 +218,14 @@ export function FittingsPanel({ members, indices, catalog, editing, onChange, in
                   )}
                 </div>
                 {editing && editK === k && (
-                  <FittingEditor m={first} fitting={x} items={items} byCode={byCode} onChange={(patch) => changeFitting(k, patch)} onDone={() => setEditK(null)} />
+                  <FittingEditor
+                    m={first}
+                    fitting={x}
+                    items={items}
+                    byCode={byCode}
+                    onChange={(patch) => changeFitting(k, patch)}
+                    onDone={() => setEditK(null)}
+                  />
                 )}
               </li>
             );
@@ -224,7 +237,11 @@ export function FittingsPanel({ members, indices, catalog, editing, onChange, in
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
           <div>
             <span className="label">Okov iz cenovnika</span>
-            {items.length ? <ItemSelect items={items} value={code} onChange={pick} /> : <p className="text-xs text-steel-400">U cenovniku nema okova (stavke na komad).</p>}
+            {items.length ? (
+              <ItemSelect items={items} value={code} onChange={pick} />
+            ) : (
+              <p className="text-xs text-steel-400">U cenovniku nema okova (stavke na komad).</p>
+            )}
           </div>
           {atEnd ? (
             <label className="block">
@@ -263,7 +280,10 @@ export function FittingsPanel({ members, indices, catalog, editing, onChange, in
                   <NumberField value={step} min={1} max={30000} unit="mm" onChange={setStep} />
                 </label>
               )}
-              <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Raspoređeno ravnomerno, isto od oba kraja (jedan komad ide na sredinu)">
+              <label
+                className="flex items-center gap-1.5 pb-2 text-xs text-steel-300"
+                title="Raspoređeno ravnomerno, isto od oba kraja (jedan komad ide na sredinu)"
+              >
                 <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} />
                 {count > 1 ? "Ravnomerno, jednako od oba kraja" : "Na sredinu"}
               </label>
@@ -325,7 +345,13 @@ function FittingEditor({
           </label>
           <label className="block w-28">
             <span className="label">Od kraja B</span>
-            <NumberField value={Math.round((len - fitting.at) * 10) / 10} min={0} max={len} unit="mm" onChange={(v) => onChange({ at: Math.round((len - v) * 10) / 10 })} />
+            <NumberField
+              value={Math.round((len - fitting.at) * 10) / 10}
+              min={0}
+              max={len}
+              unit="mm"
+              onChange={(v) => onChange({ at: Math.round((len - v) * 10) / 10 })}
+            />
           </label>
           <label className="block">
             <span className="label">Na stranu</span>

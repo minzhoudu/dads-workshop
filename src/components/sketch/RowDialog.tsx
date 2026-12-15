@@ -42,8 +42,8 @@ export function RowDialog({
     <Modal label="Niz kopija" className="max-w-md" onClose={onClose} onSubmit={() => onSubmit({ count, spacing, dir })}>
       <h2 className="card-title">Niz kopija</h2>
       <p className="mb-3 text-sm text-steel-400">
-        Još {count} {plural(count, "kopija", "kopije", "kopija")} {pieces === 1 ? "izabranog dela" : `${pieces} izabranih delova`}, svaka {spacing} mm dalje od prethodne. Npr. letvice ograde:
-        izaberi jednu, pa napravi niz.
+        Još {count} {plural(count, "kopija", "kopije", "kopija")} {pieces === 1 ? "izabranog dela" : `${pieces} izabranih delova`}, svaka {spacing} mm dalje od
+        prethodne. Npr. letvice ograde: izaberi jednu, pa napravi niz.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="block w-24">

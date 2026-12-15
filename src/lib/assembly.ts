@@ -133,7 +133,9 @@ export function fromGroups<M extends { group: string; assembly?: string }, P ext
     const short = (x: string) => cleanName(x).slice(0, MAX_ASSEMBLY_NAME).trimEnd();
     const tail = short(rest.join(" – "));
     const outer = short(head) || "Sklop";
-    const base = tail ? pathIn(outer, tail[0].toUpperCase() + tail.slice(1)) : outer;
+    // A group of the whole's own name stays apart: "Krov" and "Krov – rogovi" are two assemblies side by side.
+    const nested = tail && !((count.get(head.trim()) ?? 0) >= 2);
+    const base = nested ? pathIn(outer, tail[0].toUpperCase() + tail.slice(1)) : short(group) || "Sklop";
     const free = used.has(base) ? numberedName(base, 2, used) : base;
     used.add(free);
     name.set(group, free);
@@ -242,7 +244,11 @@ export function suggestAssemblyName(members: MemberDraft[], panels: PanelDraft[]
 /** The names that can't be given to the selection joined in `open`: those of the other assemblies there. */
 export function namesBesides(members: MemberDraft[], panels: PanelDraft[], sel: number[], open: string | null): string[] {
   const set = new Set(sel);
-  const own = new Set(wholeAssemblies(members, sel, open).filter((p) => parentOf(p) === open).map(titleOf));
+  const own = new Set(
+    wholeAssemblies(members, sel, open)
+      .filter((p) => parentOf(p) === open)
+      .map(titleOf),
+  );
   return takenNames(
     members.filter((_, i) => !set.has(i)),
     panels,
@@ -294,7 +300,12 @@ export function withoutPieces(members: MemberDraft[], panels: PanelDraft[], indi
  * Takes pieces `indices` out of assembly `name`, to the one it stands in; with the last of them its
  * plates are let go too. The assembly is then no copy of its linked ones any more.
  */
-export function leaveAssembly(members: MemberDraft[], panels: PanelDraft[], indices: number[], name: string): { members: MemberDraft[]; panels: PanelDraft[]; path: string | null } {
+export function leaveAssembly(
+  members: MemberDraft[],
+  panels: PanelDraft[],
+  indices: number[],
+  name: string,
+): { members: MemberDraft[]; panels: PanelDraft[]; path: string | null } {
   const set = new Set(indices);
   if (assemblyIndices(members, name).every((i) => set.has(i))) return { ...splitAssemblies(members, panels, [name]), path: null };
   const out = members.map((m, i) => (set.has(i) && within(m.assembly, name) ? putIn(m, rebase(m.assembly!, name, parentOf(name))) : m));
@@ -318,7 +329,12 @@ export function movePath(members: MemberDraft[], panels: PanelDraft[], from: str
 }
 
 /** Renames assembly `path`; its link stays. */
-export function renameAssembly(members: MemberDraft[], panels: PanelDraft[], path: string, name: string): { members: MemberDraft[]; panels: PanelDraft[]; path: string } {
+export function renameAssembly(
+  members: MemberDraft[],
+  panels: PanelDraft[],
+  path: string,
+  name: string,
+): { members: MemberDraft[]; panels: PanelDraft[]; path: string } {
   const to = withLink(pathIn(parentOf(path), name), linkOf(path));
   return { ...movePath(members, panels, path, to), path: to };
 }
@@ -433,12 +449,7 @@ export interface AssemblyRow {
  * The assemblies of the drawing for the cut list: two assemblies are the same when they are made of
  * the same positions in the same numbers, with the same plates and the same assemblies in them.
  */
-export function assemblyRows(
-  members: MemberDraft[],
-  panels: PanelDraft[],
-  memberPos: number[],
-  weightOf: (no: number) => number,
-): AssemblyRow[] {
+export function assemblyRows(members: MemberDraft[], panels: PanelDraft[], memberPos: number[], weightOf: (no: number) => number): AssemblyRow[] {
   const rows = new Map<string, AssemblyRow>();
   /** The row each assembly went to, for the ones around it. */
   const rowOf = new Map<string, AssemblyRow>();
@@ -457,7 +468,10 @@ export function assemblyRows(
     const own = panels.filter((p) => p.assembly === path);
     if (!parts.length && !own.length && !inner.size) continue;
     const all = [...rows.values()];
-    const subKey = [...inner].map(([row, n]) => `${all.indexOf(row)}x${n}`).sort().join(",");
+    const subKey = [...inner]
+      .map(([row, n]) => `${all.indexOf(row)}x${n}`)
+      .sort()
+      .join(",");
     const key = `${parts.map((p) => `${p.no}x${p.quantity}`).join(",")}|${own.map(panelKey).sort().join(";")}|${subKey}`;
     let row = rows.get(key);
     if (row) {

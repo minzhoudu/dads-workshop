@@ -1,6 +1,7 @@
 "use client";
 
-const BTN = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:cursor-not-allowed disabled:opacity-40";
+const BTN =
+  "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:cursor-not-allowed disabled:opacity-40";
 
 /**
  * Copies of the selection, under the 3D view and the 2D drawing alike: one more, a row of them, and in 2D
@@ -52,7 +53,12 @@ export function CopyTools({
           {(["h", "v"] as const).map(
             (way) =>
               flat.canSpread[way] && (
-                <button key={way} className={BTN} title="Krajnji ostaju, a srednji delovi ili sklopovi se raspoređuju na jednake razmake" onClick={() => flat.onSpread(way)}>
+                <button
+                  key={way}
+                  className={BTN}
+                  title="Krajnji ostaju, a srednji delovi ili sklopovi se raspoređuju na jednake razmake"
+                  onClick={() => flat.onSpread(way)}
+                >
                   {way === "h" ? "⇹ Rasporedi ravnomerno ↔" : "⇕ Rasporedi ravnomerno ↕"}
                 </button>
               ),
