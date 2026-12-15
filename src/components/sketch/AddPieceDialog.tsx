@@ -7,7 +7,7 @@ import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { number } from "@/lib/format";
 import { MAX_COORD, MAX_LABEL } from "@/lib/limits";
-import { AXIS_ARROWS, formatPoint, pointAt, round1, roundVec, VIEWS, type P2 } from "@/lib/sketch/views";
+import { AXIS_ARROWS, formatPoint, pointAt, round1, roundVec, VIEWS, type P2, type ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 
 const AXIS_WORDS = ["desno", "gore", "dubina"];
@@ -24,6 +24,7 @@ const ANGLES: [number, string][] = [
 /** Dialog for adding one piece by typing its values: start point plus length and angle, or both end points. */
 export function AddPieceDialog({
   start,
+  from = VIEWS[0],
   profiles,
   defaultProfile,
   defaultGroup,
@@ -33,6 +34,8 @@ export function AddPieceDialog({
 }: {
   /** Where end A starts, to be changed in the dialog. */
   start: Vec3;
+  /** The side the angle is seen from at first. */
+  from?: ViewDef;
   profiles: ProfileLite[];
   defaultProfile: string;
   defaultGroup: string;
@@ -41,7 +44,7 @@ export function AddPieceDialog({
   onClose: () => void;
 }) {
   const startA = roundVec(start);
-  const [view, setView] = useState(VIEWS[0]);
+  const [view, setView] = useState(from);
   const [label, setLabel] = useState(nextLabel);
   const [group, setGroup] = useState(defaultGroup);
   const [profileCode, setProfileCode] = useState(defaultProfile);
@@ -52,10 +55,10 @@ export function AddPieceDialog({
   const [b, setB] = useState<Vec3>(() => endFrom(startA, 1000, 0));
 
   /** End point from start, length and angle, in the plane seen from the chosen side. */
-  function endFrom(from: Vec3, len: number, deg: number): Vec3 {
-    const s: P2 = [from[view.u], view.flipV ? -from[view.v] : from[view.v]];
+  function endFrom(p: Vec3, len: number, deg: number): Vec3 {
+    const s: P2 = [p[view.u], view.flipV ? -p[view.v] : p[view.v]];
     const t = (deg * Math.PI) / 180;
-    return roundVec(pointAt(view, [s[0] + len * Math.cos(t), s[1] - len * Math.sin(t)], from[view.depth]));
+    return roundVec(pointAt(view, [s[0] + len * Math.cos(t), s[1] - len * Math.sin(t)], p[view.depth]));
   }
 
   const end = mode === "polar" ? endFrom(a, length, angle) : b;

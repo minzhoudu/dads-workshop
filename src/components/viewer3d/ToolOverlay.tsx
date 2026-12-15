@@ -30,8 +30,8 @@ const TOOLS: { tool: Tool; label: string; shortcut?: string; title: string; edit
   { tool: "align", label: "Poravnaj", shortcut: "A", title: "Strana jednog dela dolazi u ravan sa stranom drugog, ili se nasloni na nju", edits: true, icon: icon(<path d="M12 3v18M4 7h8v4H4zM12 14h7v4h-7z" />) },
   { tool: "hole", label: "Rupa", shortcut: "H", title: "Bušenje rupa klikom na stranu šipke ili ploču", edits: true, icon: icon(<path d="M3 8h18v8H3zM12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 1 0 0-4.4M12 3v3.5M10.5 5L12 6.5 13.5 5" />) },
   { tool: "paint", label: "Profil", shortcut: "B", title: "Promena profila klikom na deo", edits: true, icon: icon(<path d="M4 12l8-8 8 8-8 8zM4 12h16M12 4L9 1.5M21 16c1.2 1.8 1.6 2.6 1.6 3.4a1.6 1.6 0 0 1-3.2 0c0-.8.4-1.6 1.6-3.4z" />) },
-  { tool: "measure", label: "Meri", shortcut: "T", title: "Merenje rastojanja između dve tačke", icon: icon(<path d="M3 15L15 3l6 6L9 21zM7 11l2 2M10 8l3 3M13 5l2 2" />) },
-  { tool: "angle", label: "Ugao", title: "Merenje ugla: teme, pa tačka na svakom kraku", icon: icon(<path d="M4 20h16M4 20L15 5M11 20a7 7 0 0 0-2.8-5.6" />) },
+  { tool: "measure", label: "Meri", shortcut: "T", title: "Merenje rastojanja: lepi se za uglove, ivice, sredine i centre rupa", icon: icon(<path d="M3 15L15 3l6 6L9 21zM7 11l2 2M10 8l3 3M13 5l2 2" />) },
+  { tool: "angle", label: "Ugao", title: "Merenje ugla između dve ivice ili šipke, ili od temena po tačkama", icon: icon(<path d="M4 20h16M4 20L15 5M11 20a7 7 0 0 0-2.8-5.6" />) },
   { tool: "guide", label: "Linija", shortcut: "N", title: "Pomoćna linija na meri od ivice; za nju se lepi crtanje, a ne ulazi u projekat", icon: icon(<path d="M4 20L20 4M4 14V8M4 8h6" strokeDasharray="3.5 3" />) },
 ];
 
@@ -215,7 +215,7 @@ export function MeasureBox({ store, onEnter }: { store: ToolStatusStore; onEnter
           {s.measure}
         </span>
         <input
-          className="w-24 rounded bg-steel-800 px-2 py-1 text-right font-mono text-sm text-steel-100 outline-none placeholder:text-steel-200 disabled:opacity-60"
+          className="w-24 rounded bg-steel-800 px-2 py-1 text-right font-mono text-sm text-steel-100 outline-none placeholder:text-steel-200"
           style={s.color && !s.typed ? { boxShadow: `inset 0 -2px 0 ${s.color}` } : undefined}
           data-measure=""
           inputMode="decimal"

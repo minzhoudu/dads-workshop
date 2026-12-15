@@ -593,6 +593,9 @@ export interface Grab {
   plate?: number;
 }
 
+/** Where construction lines cross each other and pass the bars. */
+export const linesCross = (scene: SnapScene): Candidate[] => [...guideCrossings(scene), ...guideBarCrossings(scene, true)];
+
 /** The points a piece is moved by, and to: ends, middles and corners of bars, corners and middles of plates. */
 export function movePoints(scene: SnapScene): Candidate[] {
   return [
@@ -606,8 +609,7 @@ export function movePoints(scene: SnapScene): Candidate[] {
       ];
     }),
     ...platePoints(scene),
-    ...guideCrossings(scene),
-    ...guideBarCrossings(scene, true),
+    ...linesCross(scene),
   ];
 }
 

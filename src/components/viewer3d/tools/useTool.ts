@@ -60,8 +60,8 @@ interface Spec<U> {
   /** What is under the pointer; `held` is the direction held. */
   look: (eye: Eye, at: At, held: Vec3 | null) => U | null;
   click: (eye: Eye, at: At, held: Vec3 | null) => void;
-  /** Takes what was typed; returns what is wrong with it, if anything. `pointed` tells that the pointer has left the last click. */
-  enter: (text: string, eye: Eye, pointed: At | null, held: Vec3 | null) => string | null;
+  /** Takes what was typed; returns what is wrong with it, if anything. `pointed` tells that the pointer has left the last click. Without it nothing can be typed. */
+  enter?: (text: string, eye: Eye, pointed: At | null, held: Vec3 | null) => string | null;
   cancel: () => void;
   /** The direction of the moment, for Shift to hold. Without it the tool holds no directions. */
   direction?: (under: U | null) => Vec3 | null;
@@ -139,8 +139,8 @@ export function useTool<U>(spec: Spec<U>) {
     // Typed right after a click, with the pointer still there, it is about what that click finished.
     const [p, c] = [pointer.current, clicked.current];
     const pointed = p && (!c || Math.hypot(p.x - c.x, p.y - c.y) > 6) ? p : null;
-    const wrong = spec.enter(status.get().typed, eyeNow(), pointed, held);
-    setNote(wrong);
+    const wrong = spec.enter?.(status.get().typed, eyeNow(), pointed, held);
+    setNote(wrong ?? null);
     if (wrong) return;
     clicked.current = p;
     status.set({ typed: "" });
@@ -214,7 +214,7 @@ export function useTool<U>(spec: Spec<U>) {
       ctrl: () => spec.onCtrl?.(),
     };
     const now = spec.live?.(under);
-    status.set({ measure: spec.measure, unit: spec.unit ?? "mm", value: now?.value ?? null, color: now?.color ?? null, hint: note ?? spec.hint(), locked: !!lock, ready: !!step || !!spec.canRetype?.() });
+    status.set({ measure: spec.measure, unit: spec.unit ?? "mm", value: now?.value ?? null, color: now?.color ?? null, hint: note ?? spec.hint(), locked: !!lock, ready: !!spec.enter && (!!step || !!spec.canRetype?.()) });
   });
   useEffect(() => () => status.reset(), [status]);
 

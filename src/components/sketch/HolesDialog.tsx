@@ -6,7 +6,7 @@ import { HolesPanel } from "./HolesPanel";
 import type { MemberDraft, ProfileLite } from "@/lib/types";
 
 /**
- * "Rupe…" from the right-click menu: the holes panel in a window over the 3D view.
+ * "Rupe…" from the right-click menu: the holes panel in a window over the 3D view or the 2D drawing.
  * Every change goes into the drawing at once, so "Gotovo" only closes it (Ctrl+Z undoes as usual).
  */
 export function HolesDialog({

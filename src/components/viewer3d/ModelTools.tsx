@@ -5,9 +5,11 @@ import type { Target } from "@/lib/viewer3d/change";
 import type { DrillDepth, DrillSpot } from "@/lib/viewer3d/drill";
 import type { Grab, Guide } from "@/lib/viewer3d/infer";
 import { AlignTool, type AlignStart } from "./tools/AlignTool";
+import { AngleTool } from "./tools/AngleTool";
 import { DrawTool } from "./tools/DrawTool";
 import { GuideTool } from "./tools/GuideTool";
 import { HoleTool } from "./tools/HoleTool";
+import { MeasureTool } from "./tools/MeasureTool";
 import { MoveTool } from "./tools/MoveTool";
 import { PullTool } from "./tools/PullTool";
 import { RectTool, type RectKind } from "./tools/RectTool";
@@ -18,7 +20,7 @@ export type { ModelToolsHandle } from "./tools/useTool";
 export type { AlignStart, RectKind };
 
 /** The tools that aim at points of the model and live inside its canvas. */
-export type ModelTool = "draw" | "rect" | "move" | "turn" | "pull" | "guide" | "hole" | "align";
+export type ModelTool = "draw" | "rect" | "move" | "turn" | "pull" | "guide" | "hole" | "align" | "measure" | "angle";
 
 /** What is set for the tools in the bar over the view. */
 export interface ToolOptions {
@@ -78,5 +80,9 @@ export function ModelTools({
       return <AlignTool {...props} targetOf={targetOf} start={alignFrom} />;
     case "guide":
       return <GuideTool {...props} onGuides={onGuides} />;
+    case "measure":
+      return <MeasureTool {...props} />;
+    case "angle":
+      return <AngleTool {...props} />;
   }
 }

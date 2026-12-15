@@ -1,6 +1,6 @@
 import { Html, Line } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { EdgesGeometry, type Group, type Mesh, type PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { isSlanted, resolveCuts } from "@/lib/joints";
 import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
@@ -19,6 +19,17 @@ function usePixelScale(p: Vec3, set: (perPx: number) => void) {
     const depth = new Vector3(...p).sub(camera.position).dot(camera.getWorldDirection(new Vector3()));
     set(Math.max(depth, 1) * ((2 * Math.tan(((camera as PerspectiveCamera).fov * Math.PI) / 360)) / size.height));
   });
+}
+
+/** Holds what is drawn in pixels around `p`, whatever the zoom. */
+export function PixelGroup({ p, children }: { p: Vec3; children: ReactNode }) {
+  const group = useRef<Group>(null);
+  usePixelScale(p, (px) => group.current?.scale.setScalar(px));
+  return (
+    <group ref={group} position={p}>
+      {children}
+    </group>
+  );
 }
 
 /** A dot of the same size on screen however far it is. */

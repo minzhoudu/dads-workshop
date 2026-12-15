@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
@@ -12,7 +12,7 @@ import { HolesPanel } from "./HolesPanel";
 import { LEAN_NONE, LEAN_TITLE, buttNote, canLean, leanSelection } from "./jointMenu";
 import { MeasureRows } from "@/components/viewer3d/MeasureRows";
 import { canTurn, lieWord, setLength, type End } from "@/lib/sketch/ops";
-import { formatPoint, round1 } from "@/lib/sketch/views";
+import { angleOf, formatPoint, project, round1, type ViewDef } from "@/lib/sketch/views";
 import { sectionPicture } from "@/lib/sketch/section2d";
 import type { CatalogItemLite, MemberDraft, ProfileLite } from "@/lib/types";
 
@@ -27,35 +27,45 @@ interface Props {
   onDelete: () => void;
   onNewGroup: () => void;
   /** Opens the menu of everything that can be done with the selection, at a point of the window. */
-  onMenu: (at: { x: number; y: number }) => void;
+  onMenu?: (at: { x: number; y: number }) => void;
   /** The side of the one selected bar that is picked, "gore"…: holes and hardware are offered there first. */
   side?: string;
   /** See HolesPanel. */
   beyond: ComponentProps<typeof HolesPanel>["beyond"];
-  /** The pieces measured with nothing selected: the whole model, or the open assembly. */
-  scope: number[];
+  /** In 3D, the pieces measured with nothing selected: the whole model, or the open assembly. The 2D drawing has its measures on it. */
+  scope?: number[];
+  /** In 2D, the view the bar's angle is read in, and how to turn it there about the end that stays. */
+  turn?: { view: ViewDef; by: (index: number, deg: number, anchor: End) => void };
+  /** What else can be done with the selection, before the button that deletes it. */
+  tools?: ReactNode;
+  /** How to use the view, shown while nothing is selected. */
+  help?: ReactNode;
 }
 
-/** The panel under the 3D view: what is selected, its measures, joints, holes and hardware. */
+/** The panel under the 3D view and the 2D drawing: what is selected, its measures, joints, holes and hardware. */
 export function SelectionPanel(props: Props) {
   const { members, selected, editing } = props;
-  const measures = <MeasureRows members={members} selected={selected} byCode={props.byCode} editing={editing} scope={props.scope} onChange={props.onChange} />;
+  const measures = props.scope && (
+    <MeasureRows members={members} selected={selected} byCode={props.byCode} editing={editing} scope={props.scope} onChange={props.onChange} />
+  );
 
   if (!selected.length) {
     return (
       <div className="rounded-lg border border-steel-700 bg-steel-900/80 px-4 py-3 text-xs leading-relaxed text-steel-400">
         {measures}
-        <p className={members.length ? "mt-2.5" : ""}>
-          <b className="text-steel-200">Klik</b> bira deo ili ceo sklop, <b className="text-steel-200">dupli klik</b> ulazi dublje: u sklop, pa na jednu stranu šipke.{" "}
-          <b className="text-steel-200">Ctrl + klik</b> dodaje još delova, a <b className="text-steel-200">Shift + prevlačenje</b> (ili alat Okvir) bira sve što pravougaonik dodirne.{" "}
-          <b className="text-steel-200">Desni klik</b> nudi sve što se sa delom može.
-          {!editing && (
-            <>
-              {" "}
-              Za izmene klikni <b className="text-steel-200">✎ Uredi</b>.
-            </>
-          )}
-        </p>
+        {props.help ?? (
+          <p className={members.length ? "mt-2.5" : ""}>
+            <b className="text-steel-200">Klik</b> bira deo ili ceo sklop, <b className="text-steel-200">dupli klik</b> ulazi dublje: u sklop, pa na jednu stranu šipke.{" "}
+            <b className="text-steel-200">Ctrl + klik</b> dodaje još delova, a <b className="text-steel-200">Shift + prevlačenje</b> (ili alat Okvir) bira sve što pravougaonik dodirne.{" "}
+            <b className="text-steel-200">Desni klik</b> nudi sve što se sa delom može.
+            {!editing && (
+              <>
+                {" "}
+                Za izmene klikni <b className="text-steel-200">✎ Uredi</b>.
+              </>
+            )}
+          </p>
+        )}
       </div>
     );
   }
@@ -63,27 +73,32 @@ export function SelectionPanel(props: Props) {
   return (
     <div className="rounded-lg border border-steel-700 bg-steel-900/80 p-4">
       {selected.length === 1 ? <Single {...props} index={selected[0]} /> : <Multi {...props} />}
-      <div className="mt-4 border-t border-steel-800 pt-3">{measures}</div>
+      {measures && <div className="mt-4 border-t border-steel-800 pt-3">{measures}</div>}
       {selected.length >= 2 && <Joints {...props} />}
       <HolesPanel key={`holes-${props.side}`} initialSide={props.side} members={members} indices={selected} byCode={props.byCode} editing={editing} onChange={props.onChange} beyond={props.beyond} />
       <FittingsPanel key={`fit-${props.side}`} initialSide={props.side} members={members} indices={selected} catalog={props.catalog} editing={editing} onChange={props.onChange} />
-      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-steel-700 pt-3">
-        <button
-          className="btn btn-ghost py-1.5 text-xs"
-          title="Isto što i desni klik na deo"
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            props.onMenu({ x: r.left, y: r.top });
-          }}
-        >
-          ☰ Sve radnje…
-        </button>
-        {editing && (
-          <button className="btn btn-danger ml-auto py-1.5 text-xs" onClick={props.onDelete}>
-            Obriši ({selected.length})
-          </button>
-        )}
-      </div>
+      {(props.onMenu || editing) && (
+        <div className={`mt-4 flex flex-wrap border-t border-steel-700 pt-3 ${props.tools ? "items-end gap-x-5 gap-y-3" : "items-center gap-2"}`}>
+          {props.onMenu && (
+            <button
+              className="btn btn-ghost py-1.5 text-xs"
+              title="Isto što i desni klik na deo"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                props.onMenu?.({ x: r.left, y: r.top });
+              }}
+            >
+              ☰ Sve radnje…
+            </button>
+          )}
+          {props.tools}
+          {editing && (
+            <button className="btn btn-danger ml-auto py-1.5 text-xs" onClick={props.onDelete}>
+              Obriši ({selected.length})
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -100,7 +115,7 @@ function withRoll(m: MemberDraft, deg: number): MemberDraft {
   return next;
 }
 
-function Single({ members, index, profiles, byCode, editing, onChange }: Props & { index: number }) {
+function Single({ members, index, profiles, byCode, editing, onChange, turn }: Props & { index: number }) {
   const [anchor, setAnchor] = useState<End>("a");
   const m = members[index];
   const len = distance(m.a, m.b);
@@ -110,6 +125,10 @@ function Single({ members, index, profiles, byCode, editing, onChange }: Props &
   const coords = (p: MemberDraft["a"]) => formatPoint(p, (v) => number(round1(v)));
   const turnable = canTurn(byCode.get(m.profileCode));
   const rollable = canRoll(byCode.get(m.profileCode));
+  const pa = turn && project(turn.view, m.a);
+  const pb = turn && project(turn.view, m.b);
+  /** The bar's angle in the 2D view; null when it is seen end-on. */
+  const angle = pa && pb && Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) >= 0.5 ? angleOf(pa, pb) : null;
 
   if (!editing) {
     return (
@@ -120,6 +139,7 @@ function Single({ members, index, profiles, byCode, editing, onChange }: Props &
         {(turnable || (rollable && !!m.roll)) && <Info label="Profil stoji" value={lieWord(m)} />}
         <Info label="Dužina sečenja" value={`${number(Math.round(cut.longMm))} mm`} strong />
         {cutText && <Info label="Krajevi" value={cutText} />}
+        {turn && <Info label="Ugao u ovom pogledu" value={angle === null ? "upravan na pogled" : `${number(angle, angle % 1 ? 1 : 0)}°`} />}
         <Info label="Početak (A), mm" value={coords(m.a)} mono />
         <Info label="Kraj (B), mm" value={coords(m.b)} mono />
       </dl>
@@ -182,6 +202,16 @@ function Single({ members, index, profiles, byCode, editing, onChange }: Props &
           </div>
         )}
       </div>
+      {turn && (
+        <div>
+          <span className="label">Ugao (0° desno, 90° gore)</span>
+          {angle === null ? (
+            <div className="py-1.5 text-xs text-steel-400">Deo je upravan na ovaj pogled.</div>
+          ) : (
+            <NumberField key={`${index}${turn.view.key}`} late label="Ugao" value={angle} min={-360} max={360} unit="°" onChange={(v) => turn.by(index, v - angle, anchor)} />
+          )}
+        </div>
+      )}
       <div>
         <label className="label">Kraj koji stoji u mestu</label>
         <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
@@ -196,6 +226,23 @@ function Single({ members, index, profiles, byCode, editing, onChange }: Props &
           ))}
         </div>
       </div>
+      {turn && (
+        <div>
+          <span className="label">Okreni oko kraja {anchor.toUpperCase()}</span>
+          <div className="flex flex-wrap gap-1">
+            {[90, -90, 45, -45].map((deg) => (
+              <button
+                key={deg}
+                disabled={angle === null}
+                className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs hover:border-steel-400 disabled:opacity-40"
+                onClick={() => turn.by(index, deg, anchor)}
+              >
+                {deg > 0 ? "⟲" : "⟳"} {Math.abs(deg)}°
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="text-xs text-steel-500 sm:col-span-2 lg:col-span-4">
         Početak A: <span className="font-mono">{coords(m.a)}</span> &nbsp;·&nbsp; Kraj B: <span className="font-mono">{coords(m.b)}</span> &nbsp;(mm: ↔ desno, ↕ gore, ⤢ dubina)
       </div>

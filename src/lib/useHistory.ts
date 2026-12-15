@@ -12,6 +12,9 @@ interface State<T> {
 
 const LIMIT = 200;
 
+/** How the key of a change made while dragging begins. */
+export const DRAG_KEY = "drag-";
+
 export function useHistory<T>(initial: T) {
   const [s, setS] = useState<State<T>>({ past: [], present: initial, future: [], key: null });
 

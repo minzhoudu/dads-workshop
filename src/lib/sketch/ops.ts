@@ -9,6 +9,14 @@ export type End = "a" | "b";
 
 const other = (end: End): End => (end === "a" ? "b" : "a");
 
+export function translate(m: MemberDraft, d: Vec3): MemberDraft {
+  return {
+    ...m,
+    a: roundVec([m.a[0] + d[0], m.a[1] + d[1], m.a[2] + d[2]]),
+    b: roundVec([m.b[0] + d[0], m.b[1] + d[1], m.b[2] + d[2]]),
+  };
+}
+
 /** Changes the cut length, keeping the `anchor` end in place. */
 export function setLength(m: MemberDraft, length: number, anchor: End): MemberDraft {
   const len = distance(m.a, m.b);
@@ -45,7 +53,7 @@ export function lieWord(m: MemberDraft): string {
  * reach across the bar within the view plane), and for a piece seen end-on `u`/`v` along the view's
  * two axes. A 60×40 rail standing upright is 60 high from the front and 40 wide from above.
  */
-function viewHalf(view: ViewDef, m: MemberDraft, profile: ProfileLite): { across: number; u: number; v: number } {
+export function viewHalf(view: ViewDef, m: MemberDraft, profile: ProfileLite): { across: number; u: number; v: number } {
   const f = sectionFrame(m.a, m.b, m);
   if (!f) {
     const h = faceSize(profile) / 2;
@@ -59,6 +67,19 @@ function viewHalf(view: ViewDef, m: MemberDraft, profile: ProfileLite): { across
     u: sectionReach(axisVec(view.u), f, profile),
     v: sectionReach(axisVec(view.v), f, profile),
   };
+}
+
+/** Half the piece's thickness along the view's line of sight (how far it reaches in front of and behind its centreline). */
+export function depthHalf(view: ViewDef, m: MemberDraft, profile: ProfileLite): number {
+  const f = sectionFrame(m.a, m.b, m);
+  return f ? sectionReach(axisVec(view.depth), f, profile) : faceSize(profile) / 2;
+}
+
+/** Lowest and highest depth (the axis the view looks along) of the piece's centreline. */
+export function depthRange(view: ViewDef, m: MemberDraft): [number, number] {
+  const d1 = m.a[view.depth];
+  const d2 = m.b[view.depth];
+  return [Math.min(d1, d2), Math.max(d1, d2)];
 }
 
 /** Bounding box of the drawn pieces (outer faces) in view coordinates. */

@@ -89,7 +89,7 @@ export function CutList({
       {positions.length > 0 && (
         <>
           <p className="mb-3 text-xs text-steel-400">
-            Klik na poziciju označava njene delove u 3D i na crtežu, Ctrl + klik dodaje još pozicija.{" "}
+            Klik na poziciju označava njene delove na modelu i na crtežu, Ctrl + klik dodaje još pozicija.{" "}
             {selected.length > 0 &&
               (canDelete ? (
                 <span className="text-steel-300">Backspace ili Delete briše izabrane delove ({selected.length}).</span>

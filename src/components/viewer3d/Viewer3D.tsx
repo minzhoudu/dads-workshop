@@ -32,9 +32,7 @@ import { StructureTree } from "@/components/viewer3d/StructurePanel";
 import { CameraRig, PRESETS, type Preset, type Rig } from "@/components/viewer3d/CameraRig";
 import { GroupList } from "@/components/viewer3d/GroupList";
 import { Marquee } from "@/components/viewer3d/Marquee";
-import { MeasureMarks } from "@/components/viewer3d/MeasureMarks";
 import { MovePad } from "@/components/viewer3d/MovePad";
-import { snapToCorner } from "@/lib/viewer3d/snapCorner";
 import { useExtraPlates } from "@/components/sketch/useExtraPlates";
 import { PanelPanel } from "@/components/sketch/PanelPanel";
 import { SelectionPanel } from "@/components/sketch/SelectionPanel";
@@ -108,7 +106,7 @@ const PALETTE = ["#5fb3f9", "#ffb86b", "#7ddc7d", "#f78fb3", "#c9a0ff", "#ffe066
 type ColorMode = "steel" | "profile" | "group";
 
 /** The tools that live inside the canvas and aim at points of the model (see ModelTools). */
-const MODEL_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["draw", "rect", "move", "turn", "pull", "guide", "hole", "align"] satisfies ModelTool[]);
+const MODEL_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["draw", "rect", "move", "turn", "pull", "guide", "hole", "align", "measure", "angle"] satisfies ModelTool[]);
 
 const EMPTY: ReadonlySet<number> = new Set();
 
@@ -361,7 +359,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   /** The side the align tool starts from, when it was taken with one picked. */
   const [alignFrom, setAlignFrom] = useState<AlignStart>(null);
   const setOptions = (next: Partial<ToolOptions>) => setAllOptions((o) => ({ ...o, ...next }));
-  const [points, setPoints] = useState<Vector3[]>([]);
   const down = useRef<{ x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   /** The camera and its controls, for what is done from outside the canvas. */
@@ -419,9 +416,9 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   };
 
   /** While choosing, the pointer goes through the faded pieces outside the open assembly, to what is behind them. */
-  const seeThrough = (index: number) => !modelling && tool !== "measure" && tool !== "angle" && isLocked(index);
+  const seeThrough = (index: number) => !modelling && isLocked(index);
   /** Drawing a bar or moving pieces, what the pointer passes over does not light up. */
-  const aiming = () => tool === "draw" || tool === "rect" || tool === "guide" || !!tools.current?.busy();
+  const aiming = () => tool === "draw" || tool === "rect" || tool === "guide" || tool === "measure" || tool === "angle" || !!tools.current?.busy();
 
   /** What a click with the eraser would take: shown before it is gone, an assembly in full. */
   const doomed = (() => {
@@ -464,12 +461,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     e.stopPropagation();
     // A drag that orbits the model ends in a click too; only a real click selects.
     if (e.delta > 4 || modelling) return;
-    if (tool === "measure" || tool === "angle") {
-      const p = snapToCorner(e, box.current);
-      const full = tool === "measure" ? 2 : 3;
-      setPoints((prev) => (prev.length >= full ? [p] : [...prev, p]));
-      return;
-    }
     if (tool === "erase") return erase(index);
     if (tool === "paint") return paint(index, e.nativeEvent);
     const additive = e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey;
@@ -976,7 +967,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
     if (EDIT_TOOLS.has(t) && !edit?.editing && !(await edit?.onStartEdit())) return;
     setAlignFrom(t === "align" && side ? alignStart(side) : null);
     setTool(t);
-    setPoints([]);
     setHover(null);
     setOptions({ copy: false, facing: null });
     if (t === "draw" || t === "rect" || t === "guide" || t === "erase") {
@@ -1047,7 +1037,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   const [min, max] = bounds;
   const floorY = min[1];
   const span = Math.max(max[0] - min[0], max[2] - min[2], 1000);
-  const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 500);
   /** The plates not shown: those of hidden groups, and of assemblies hidden whole. */
   const hiddenPlates = useMemo(() => {
     const gone = new Set(wholeAssemblies(members, [...hiddenSet]));
@@ -1055,21 +1044,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
   }, [members, panels, hidden, hiddenSet]);
   const visiblePlates = useMemo(() => panels.flatMap((_, k) => (hiddenPlates.has(k) ? [] : [k])), [panels, hiddenPlates]);
   const hiddenCount = groups.filter(([g]) => hidden.has(g)).length;
-  const measured = tool === "measure" && points.length === 2 ? points[1].clone().sub(points[0]) : null;
-  // The protractor: the vertex first, then a point on each arm; the angle is the true one in space.
-  const angled =
-    tool === "angle" && points.length === 3 && points[1].distanceTo(points[0]) > 0 && points[2].distanceTo(points[0]) > 0
-      ? (points[1].clone().sub(points[0]).angleTo(points[2].clone().sub(points[0])) * 180) / Math.PI
-      : null;
-  // The label sits inside the angle, on its bisector, so it does not hide the vertex or run off the view.
-  const angleLabelAt = (() => {
-    if (angled === null) return null;
-    const u = points[1].clone().sub(points[0]);
-    const w = points[2].clone().sub(points[0]);
-    const bis = u.clone().normalize().add(w.clone().normalize());
-    const reach = Math.min(size * 0.06, u.length() * 0.6, w.length() * 0.6);
-    return bis.lengthSq() < 1e-6 ? points[0] : points[0].clone().add(bis.normalize().multiplyScalar(reach));
-  })();
 
   return (
     <div className="space-y-2">
@@ -1189,11 +1163,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
           if (e.button !== 2 || !r || Math.hypot(e.clientX - r.x, e.clientY - r.y) > 4) return;
           // Drawing or moving, a right click gives up the piece begun.
           if (tools.current?.cancel()) return;
-          if (tool === "angle") {
-            // Measuring an angle, a right click gives up the angle begun or clears the one shown.
-            setPoints([]);
-            return;
-          }
           if (r.index !== null && isLocked(r.index)) r.index = null;
           if (r.index !== null && !selSet.has(r.index)) onSelect(whole([r.index]));
           if (r.index !== null) {
@@ -1225,8 +1194,7 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             return;
           }
           if (e.key === "Escape") {
-            if (points.length) setPoints([]);
-            else if (face) {
+            if (face) {
               setPickedFace(null);
               return;
             }
@@ -1503,8 +1471,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
               />
             ))}
 
-          <MeasureMarks points={points} size={size} angle={tool === "angle"} angled={angled} angleAt={angleLabelAt} measured={measured} />
-
           {faceOutline && !modelling && <FaceLight outline={faceOutline} />}
 
           {modelling && (
@@ -1715,24 +1681,6 @@ export default function Viewer3D({ members, panels = NO_PANELS, profiles, catalo
             "Prevuci pravougaonik: bira sve što dodirne · Alt: samo ono što je celo unutra · Shift ili Ctrl dodaje na izbor · desnim tasterom pomeraš, točkićem okrećeš · Esc za kraj"
           ) : tool === "paint" ? (
             "Klikni deo koji dobija izabrani profil · Ctrl: svi takvi u njegovoj grupi · Shift: svi takvi u projektu · Alt uzima profil sa dela · Esc za kraj"
-          ) : tool === "angle" ? (
-            points.length === 0 ? (
-              "Klikni teme ugla (gde se šipke sastaju) – lepi se za uglove delova"
-            ) : points.length === 1 ? (
-              "Klikni tačku na prvom kraku · Esc ili desni klik poništava"
-            ) : points.length === 2 ? (
-              "Klikni tačku na drugom kraku · Esc ili desni klik poništava"
-            ) : (
-              "Pravi ugao u prostoru · novi klik počinje novo merenje · Esc ili desni klik briše"
-            )
-          ) : tool === "measure" ? (
-            points.length === 0 ? (
-              "Klikni prvu tačku – lepi se za uglove delova"
-            ) : points.length === 1 ? (
-              "Klikni drugu tačku · Esc poništava"
-            ) : (
-              "Novi klik počinje novo merenje · Esc briše"
-            )
           ) : face && info && infoProfile ? (
             <>
               <b className="text-emerald-300">{faceTitle(info, face.face)}</b> · {faceSize(info, infoProfile, face.face)} · klik bira drugu stranu ove šipke · desni klik za radnje · Esc: cela šipka

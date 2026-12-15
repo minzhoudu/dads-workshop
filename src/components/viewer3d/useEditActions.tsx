@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AddPieceDialog } from "@/components/sketch/AddPieceDialog";
 import type { MenuItem } from "@/components/sketch/ContextMenu";
-import { FillDialog } from "@/components/sketch/FillDialog";
+import { FillDialog, type FillField } from "@/components/sketch/FillDialog";
 import { GroupDialog } from "@/components/sketch/GroupDialog";
 import { PlateEditor } from "@/components/sketch/PlateEditor";
 import { showMessage } from "@/components/ui/dialogs";
@@ -14,6 +14,7 @@ import { NEW_GROUP, touchedGroup } from "@/lib/sketch/draw";
 import { nextBarLabel } from "@/lib/sketch/labels";
 import { canTurn } from "@/lib/sketch/ops";
 import { barEndPlaces, type PlatePlace } from "@/lib/sketch/platePlaces";
+import type { ViewDef } from "@/lib/sketch/views";
 import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { boxOf, centreShift, distributeShifts, gapsAround, inMiddle, mirrorAcross, mirrorBeside, shifted, type Axis, type Sign } from "@/lib/viewer3d/arrange";
 
@@ -47,16 +48,16 @@ interface Args {
 }
 
 /**
- * The changes of the 3D view that are not a tool of their own: filling a frame with a plate, plates
+ * The changes of the 3D and the 2D view that are not a tool of their own: filling a frame with a plate, plates
  * on bar ends, bar ends and turned profiles, groups, laying pieces out evenly and mirrored, and a
  * piece typed in. Gives the menu entries for them and the dialogs they open.
  */
 export function useEditActions({ members, panels, byCode, profiles, open, isLocked, selected, onSelect, onSelectPlate, apply, applyDrawing, onDone }: Args) {
-  const [fillFor, setFillFor] = useState<{ plan: FillPlan; count: number; edit?: number } | null>(null);
+  const [fillFor, setFillFor] = useState<{ plan: FillPlan; count: number; edit?: number; fromClick?: boolean; fields?: FillField[] } | null>(null);
   /** The sheet-metal part editor: plate `edit`, or a new one at one of `places`. */
   const [plateFor, setPlateFor] = useState<{ initial: PanelDraft; edit?: number; places?: PlatePlace[] } | null>(null);
   const [groupFor, setGroupFor] = useState<number[] | null>(null);
-  const [addFrom, setAddFrom] = useState<Vec3 | null>(null);
+  const [addFrom, setAddFrom] = useState<{ at: Vec3; seen?: ViewDef } | null>(null);
 
   const close = (put: (v: null) => void) => {
     put(null);
@@ -265,9 +266,9 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
 
   /** A piece typed in by its measures, from the end of the selected one, or beside the model. */
   function addTyped() {
-    if (selected.length === 1) return setAddFrom(members[selected[0]].b);
+    if (selected.length === 1) return setAddFrom({ at: members[selected[0]].b });
     const box = boxOf(members, members.flatMap((m, i) => (open === null || within(m.assembly, open) ? [i] : [])), byCode);
-    setAddFrom(box ? [box.min[0], box.min[1], box.max[2] + 100] : [0, 0, 0]);
+    setAddFrom({ at: box ? [box.min[0], box.min[1], box.max[2] + 100] : [0, 0, 0] });
   }
 
   const dialogs = (
@@ -276,6 +277,8 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
         <FillDialog
           plan={fillFor.plan}
           count={fillFor.count}
+          fields={fillFor.fields}
+          fromClick={fillFor.fromClick}
           initialLabel={fillFor.edit !== undefined ? panels[fillFor.edit].label : nextPanelLabel(panels)}
           editing={fillFor.edit !== undefined ? { place: placeOf(panels[fillFor.edit]), material: panels[fillFor.edit].material, inset: panels[fillFor.edit].inset ?? 0 } : undefined}
           onClose={() => close(setFillFor)}
@@ -312,10 +315,11 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
       )}
       {addFrom && (
         <AddPieceDialog
-          start={addFrom}
+          start={addFrom.at}
+          from={addFrom.seen}
           profiles={profiles}
           defaultProfile={members[selected[0]]?.profileCode ?? members[members.length - 1]?.profileCode ?? profiles[0]?.code ?? ""}
-          defaultGroup={touchedGroup(members, byCode, addFrom) ?? NEW_GROUP}
+          defaultGroup={touchedGroup(members, byCode, addFrom.at) ?? NEW_GROUP}
           nextLabel={nextBarLabel(members)}
           onClose={() => close(setAddFrom)}
           onAdd={(m) => {
@@ -327,5 +331,5 @@ export function useEditActions({ members, panels, byCode, profiles, open, isLock
     </>
   );
 
-  return { barMenu, arrangeMenu, groupMenu, plateMenu, editFill, editShape, setMaterial, newPlate, newGroup: setGroupFor, addTyped, dialogs };
+  return { barMenu, arrangeMenu, groupMenu, plateMenu, editFill, editShape, setMaterial, newPlate, newGroup: setGroupFor, addTyped, addAt: (at: Vec3, seen: ViewDef) => setAddFrom({ at, seen }), fillWith: setFillFor, dialogs };
 }

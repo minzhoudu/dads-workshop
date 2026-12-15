@@ -5,7 +5,7 @@ import type { CatalogItemLite, MemberDraft } from "@/lib/types";
 import { FittingsPanel } from "./FittingsPanel";
 
 /**
- * "Okov…" from the right-click menu: the hardware panel in a window over the 3D view.
+ * "Okov…" from the right-click menu: the hardware panel in a window over the 3D view or the 2D drawing.
  * Every change goes into the drawing at once, so "Gotovo" only closes it (Ctrl+Z undoes as usual).
  */
 export function FittingsDialog({

@@ -18,6 +18,14 @@ function sizeText(p: PanelDraft): string {
   return `širina ${number(Math.round(across))} × visina ${number(Math.round(up))} mm`;
 }
 
+/** One of the fields a clicked point may mean. */
+export interface FillField {
+  label: string;
+  note: string;
+  plan: FillPlan;
+  count: number;
+}
+
 /** The material and placement last used, offered again for the next panel. */
 let lastMaterial = "LIM_2_1000x2000";
 let lastPlace: { lying: PanelPlace; standing: PanelPlace } = { lying: "over+", standing: "inside0" };
@@ -33,8 +41,10 @@ function rememberFill(material: string, lying: boolean, place: PanelPlace) {
  * `editing` it changes an existing plate, starting from its own settings.
  */
 export function FillDialog({
-  plan,
-  count,
+  plan: firstPlan,
+  count: firstCount,
+  fields,
+  fromClick,
   initialLabel,
   editing,
   onClose,
@@ -43,12 +53,18 @@ export function FillDialog({
   plan: FillPlan;
   /** How many bars the field is taken from. */
   count: number;
+  /** Other fields to choose from around a clicked point (the whole frame opening, the gap between bars); the first is the default. */
+  fields?: FillField[];
+  /** The field was found around a clicked point, not from selected bars. */
+  fromClick?: boolean;
   initialLabel: string;
   /** The plate being changed, or none for a new one. */
   editing?: { place: PanelPlace; material: string; inset: number };
   onClose: () => void;
   onSubmit: (panel: PanelDraft) => void;
 }) {
+  const [field, setField] = useState(0);
+  const { plan, count } = fields?.[field] ?? { plan: firstPlan, count: firstCount };
   // A plate lying flat (floor, shelf) usually goes on top; a standing one (gate, side) into the opening.
   const lying = Math.abs(plan.n[1]) > 0.7;
   const [place, setPlace] = useState<PanelPlace>(editing?.place ?? (lying ? lastPlace.lying : lastPlace.standing));
@@ -86,8 +102,30 @@ export function FillDialog({
       <p className="-mt-2 mb-3 text-xs text-steel-400">
         {editing
           ? `Ploča leži na ${count} ${plural(count, "šipki", "šipke", "šipki")}; mera se računa ponovo od njih.`
-          : `Polje je uzeto od ${count} ${plural(count, "izabrane šipke", "izabrane šipke", "izabranih šipki")}.`}
+          : fromClick
+            ? `Polje oko kliknute tačke, između ${count} ${plural(count, "šipke", "šipke", "šipki")}.`
+            : `Polje je uzeto od ${count} ${plural(count, "izabrane šipke", "izabrane šipke", "izabranih šipki")}.`}
       </p>
+
+      {fields && fields.length > 1 && (
+        <div className="mb-3">
+          <div className="label">Koje polje</div>
+          <div className="grid gap-1.5">
+            {fields.map((f, k) => (
+              <label
+                key={k}
+                className={`flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-1.5 text-sm ${k === field ? "border-spark-500 bg-spark-500/10" : "border-steel-700 hover:border-steel-500"}`}
+              >
+                <input type="radio" name="fill-field" className="mt-1 accent-spark-500" checked={k === field} onChange={() => setField(k)} />
+                <span>
+                  <span className="text-steel-100">{f.label}</span>
+                  <span className="block text-xs text-steel-400">{f.note}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>

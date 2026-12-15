@@ -39,7 +39,7 @@ export function ResizePopup({
   onApply: (next: MemberDraft[]) => void;
   onClose: () => void;
 }) {
-  const [text, setText] = useState(String(Math.round(current)));
+  const [text, setText] = useState(String(Math.round(current * 10) / 10).replace(".", ","));
   const [side, setSide] = useState<0 | 1>(initialSide);
   const inputRef = useRef<HTMLInputElement>(null);
 

@@ -23,7 +23,7 @@ import { WHOLE, scopeOf, type DrawingScope } from "@/lib/sketch/drawingScope";
 import { syncLinked } from "@/lib/linked";
 import { followPanels, panelItems } from "@/lib/panels";
 import type { CatalogItemLite, ItemDraft, MemberDraft, PanelDraft, Params, ProfileLite, SettingsLite, SteelPricing } from "@/lib/types";
-import { useHistory } from "@/lib/useHistory";
+import { DRAG_KEY, useHistory } from "@/lib/useHistory";
 import { MAX_FITTINGS, MAX_HOLES, MAX_NAME, MAX_NOTES, MAX_PANELS, MAX_PIECES, MAX_PLATE_HOLES } from "@/lib/limits";
 import { CutList } from "./CutList";
 import { ItemsEditor } from "./ItemsEditor";
@@ -36,6 +36,19 @@ const Viewer3D = dynamic(() => import("@/components/viewer3d/Viewer3D"), {
   ssr: false,
   loading: () => <div className="drawing-area animate-pulse rounded-lg bg-steel-850" />,
 });
+
+const SketchEditor = dynamic(() => import("@/components/sketch/SketchEditor").then((m) => m.SketchEditor), {
+  ssr: false,
+  loading: () => <div className="drawing-area animate-pulse rounded-lg bg-steel-850" />,
+});
+
+/** The ways to see the project over its tables. */
+const SKETCH_TABS = [
+  ["3d", "3D"],
+  ["2d", "2D"],
+  ["drawing", "Crtež sa merama"],
+] as const;
+type SketchTab = (typeof SKETCH_TABS)[number][0];
 
 export interface WorkspaceProject {
   id: number;
@@ -119,9 +132,12 @@ export function ProjectWorkspace({
   const customPanels = history.value.panels;
   const [editing, setEditing] = useState<EditSnapshot | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  /** The assembly opened in 3D to work on its single pieces ("Uđi u sklop"). */
+  /** The assembly opened (in 3D or 2D) to work on its single pieces ("Uđi u sklop"). */
   const [openAssembly, setOpenAssembly] = useState<string | null>(null);
-  const [sketchTab, setSketchTab] = useState<"3d" | "drawing">(() => (recallTab(String(project.id)) === "drawing" ? "drawing" : "3d"));
+  const [sketchTab, setSketchTab] = useState<SketchTab>(() => {
+    const last = recallTab(String(project.id));
+    return SKETCH_TABS.find(([key]) => key === last)?.[0] ?? "3d";
+  });
   /** What the dimensioned drawing shows: everything, one assembly, or one piece of the cut list. */
   const [drawingScope, setDrawingScope] = useState<DrawingScope>(WHOLE);
   useEffect(() => rememberTab(String(project.id), sketchTab), [project.id, sketchTab]);
@@ -287,12 +303,19 @@ export function ProjectWorkspace({
     setDirty(true);
     setSaved(false);
   };
+  /** What is to be said when the dragging in the 2D drawing is over. */
+  const dragNotice = useRef<{ text: string | null } | null>(null);
+  const endDrag = () => {
+    if (dragNotice.current) setNotice(dragNotice.current.text);
+    dragNotice.current = null;
+  };
   /**
    * Puts a changed drawing in place: every change goes through here, so one made to a linked assembly
-   * is made to all its copies. False (and a message) when the project would get too big to save.
+   * is made to all its copies. Null (and a message) when the project would get too big to save. `from`
+   * is the drawing `next` was made of, when that is not the one on screen.
    */
-  const commit = (next: Drawing, mergeKey?: string): Drawing | null => {
-    const linked = syncLinked({ members: generated.members, panels }, next, byCode, openAssembly);
+  const commit = (next: Drawing, mergeKey?: string, from: Drawing = { members: generated.members, panels }): Drawing | null => {
+    const linked = syncLinked(from, next, byCode, openAssembly);
     const { members: onBars, dropped } = tidyBars(linked.members);
     const synced = onBars === linked.members ? linked : { ...linked, members: onBars };
     if (synced.members.length > MAX_PIECES && synced.members.length > generated.members.length) {
@@ -305,7 +328,10 @@ export function ProjectWorkspace({
       return null;
     }
     setError(null);
-    setNotice(dropped ? `${plural(dropped, "Uklonjena je", "Uklonjene su", "Uklonjeno je")} ${dropped} ${plural(dropped, "rupa koja je ostala", "rupe koje su ostale", "rupa koje su ostale")} van šipke. Ako ti ${dropped === 1 ? "treba" : "trebaju"}, klikni „Poništi“.` : null);
+    const text = dropped ? `${plural(dropped, "Uklonjena je", "Uklonjene su", "Uklonjeno je")} ${dropped} ${plural(dropped, "rupa koja je ostala", "rupe koje su ostale", "rupa koje su ostale")} van šipke. Ako ti ${dropped === 1 ? "treba" : "trebaju"}, klikni „Poništi“.` : null;
+    // Said once the dragging is over: the message takes space, and would push the drawing from under the pointer.
+    dragNotice.current = mergeKey?.startsWith(DRAG_KEY) ? { text } : null;
+    if (!dragNotice.current) setNotice(text);
     history.set(synced, mergeKey);
     markDirty();
     return synced;
@@ -316,21 +342,24 @@ export function ProjectWorkspace({
    * the way never pick it up.
    */
   const followRun = useRef<{ key: string; before: Drawing; made: WeakSet<object> } | null>(null);
-  /** New bars; plates on them move along with the bar ends they sit at (see followPanels). */
-  const setMembers = (members: MemberDraft[], mergeKey?: string) => {
+  /** New bars; plates on them move along with the bar ends they sit at (see followPanels). False when refused. */
+  const setMembers = (members: MemberDraft[], mergeKey?: string): boolean => {
     const run = followRun.current;
     // Still the same run while the drawing is one this run made (a render may lag behind a fast drag).
     const goingOn =
       !!mergeKey && !!run && run.key === mergeKey && run.made.has(customMembers) && run.made.has(customPanels) && run.before.members.length === members.length;
     const before = goingOn ? run!.before : { members: customMembers, panels: customPanels };
-    const next = commit({ members, panels: followPanels(before.members, members, before.panels) }, mergeKey);
-    if (!next) return;
+    // Every step of a drag starts from the drawing as it was when the drag began, and so do the linked copies.
+    const from = goingOn && mergeKey.startsWith(DRAG_KEY) ? before : undefined;
+    const next = commit({ members, panels: followPanels(before.members, members, before.panels) }, mergeKey, from);
+    if (!next) return false;
     if (mergeKey) {
       const made = goingOn ? run!.made : new WeakSet<object>([before.members, before.panels]);
       made.add(next.members);
       made.add(next.panels);
       followRun.current = { key: mergeKey, before, made };
     } else followRun.current = null;
+    return true;
   };
 
   /** A custom project may have fewer pieces than a generated one, and a bigger one could not be saved. */
@@ -445,6 +474,31 @@ export function ProjectWorkspace({
   const shownDetail = detailTab === "members" && generator !== CUSTOM ? "cut" : detailTab;
 
   const saveStatus = autosave ? <AutosaveStatus state={autoState} nameMissing={!name.trim()} /> : null;
+
+  /** What the 3D view and the 2D drawing have in common around editing. */
+  const editBar = {
+    onSave: finishEditing,
+    onCancel: cancelEditing,
+    onUndo: () => {
+      history.undo();
+      setNotice(null);
+      markDirty();
+    },
+    onRedo: () => {
+      history.redo();
+      markDirty();
+    },
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
+    saving: pending,
+    saveLabel: isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo",
+    saveStatus,
+    editHint: generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined,
+    onOpenDrawing: (indices: number[]) => {
+      setDrawingScope(scopeOf(generated.members, memberPos, indices));
+      setSketchTab("drawing");
+    },
+  };
 
   return (
     <div
@@ -640,12 +694,7 @@ export function ProjectWorkspace({
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">Model i crtež</h2>
                 <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
-                  {(
-                    [
-                      ["3d", "3D"],
-                      ["drawing", "Crtež sa merama"],
-                    ] as const
-                  ).map(([key, label]) => (
+                  {SKETCH_TABS.map(([key, label]) => (
                     <button
                       key={key}
                       className={`px-3 py-1.5 text-xs font-semibold ${sketchTab === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
@@ -676,27 +725,29 @@ export function ProjectWorkspace({
                     apply: applyFrom3D,
                     applyDrawing: drawingFrom3D,
                     onStartEdit: () => startEditing(),
-                    onSave: finishEditing,
-                    onCancel: cancelEditing,
-                    onUndo: () => {
-                      history.undo();
-                      markDirty();
-                    },
-                    onRedo: () => {
-                      history.redo();
-                      markDirty();
-                    },
-                    canUndo: history.canUndo,
-                    canRedo: history.canRedo,
-                    saving: pending,
-                    saveLabel: isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo",
-                    saveStatus,
-                    editHint: generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined,
-                    onOpenDrawing: (indices) => {
-                      setDrawingScope(scopeOf(generated.members, memberPos, indices));
-                      setSketchTab("drawing");
-                    },
+                    ...editBar,
                   }}
+                />
+              ) : sketchTab === "2d" ? (
+                <SketchEditor
+                  members={generated.members}
+                  panels={panels}
+                  profiles={profiles}
+                  catalog={catalog}
+                  memberPos={memberPos}
+                  highlight={highlight}
+                  onHighlight={setHighlight}
+                  selected={selected}
+                  onSelect={setSelected}
+                  openAssembly={openAssembly}
+                  onOpenAssembly={setOpenAssembly}
+                  scene={String(project.id)}
+                  editing={!!editing}
+                  onStartEdit={() => void startEditing()}
+                  onChange={setMembers}
+                  onDrawingChange={(members, panels, mergeKey) => !!commit({ members, panels }, mergeKey)}
+                  onDragEnd={endDrag}
+                  {...editBar}
                 />
               ) : (
                 <DrawingTab
