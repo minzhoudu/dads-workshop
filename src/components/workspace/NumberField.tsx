@@ -22,6 +22,7 @@ export function NumberField({
   dotDecimal = false,
   label,
   className = "",
+  mixed = false,
 }: {
   value: number;
   min?: number;
@@ -34,24 +35,27 @@ export function NumberField({
   /** Read out for the field where no visible label is tied to it. */
   label?: string;
   className?: string;
+  /** Several things with different values: the field starts empty and any number typed is reported. */
+  mixed?: boolean;
 }) {
-  const [text, setText] = useState(inputNumber(value));
-  const [lastValue, setLastValue] = useState(value);
-  if (value !== lastValue) {
-    setLastValue(value);
-    setText(inputNumber(value));
+  const shown = mixed ? "" : inputNumber(value);
+  const [text, setText] = useState(shown);
+  const [last, setLast] = useState({ value, mixed });
+  if (value !== last.value || mixed !== last.mixed) {
+    setLast({ value, mixed });
+    setText(shown);
   }
 
   const read = (t: string) => {
     const n = parseNumber(t, dotDecimal);
     return n !== null && (min === undefined || n >= min) && n <= max ? n : null;
   };
-  const valid = read(text) !== null;
+  const valid = read(text) !== null || (mixed && text === "");
 
   function report(t: string) {
     const n = read(t);
-    if (n === null || n === value) return;
-    setLastValue(n);
+    if (n === null || (n === value && !mixed)) return;
+    setLast({ value: n, mixed: false });
     onChange(n);
   }
 
@@ -64,6 +68,7 @@ export function NumberField({
         aria-invalid={!valid || undefined}
         className={`input tabular-nums ${unit ? "pr-10" : ""} ${valid ? "" : "border-red-600 focus:border-red-500"}`}
         value={text}
+        placeholder={mixed ? "različite" : undefined}
         onChange={(e) => {
           setText(e.target.value);
           if (!late) report(e.target.value);
@@ -73,14 +78,16 @@ export function NumberField({
           late
             ? (e) => {
                 if (e.key === "Enter") report(e.currentTarget.value);
-                if (e.key === "Escape" && text !== inputNumber(value)) {
+                if (e.key === "Escape" && text !== shown) {
                   e.stopPropagation();
-                  setText(inputNumber(value));
+                  setText(shown);
                 }
               }
             : undefined
         }
-        title={!valid && min !== undefined ? (max < BIGGEST ? `Dozvoljeno ${inputNumber(min)} – ${inputNumber(max)}` : `Najmanje ${inputNumber(min)}`) : undefined}
+        title={
+          !valid && min !== undefined ? (max < BIGGEST ? `Dozvoljeno ${inputNumber(min)} – ${inputNumber(max)}` : `Najmanje ${inputNumber(min)}`) : undefined
+        }
       />
       {unit && <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-steel-500">{unit}</span>}
     </div>

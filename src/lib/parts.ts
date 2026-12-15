@@ -30,22 +30,28 @@ export function platesWith(members: MemberDraft[], panels: PanelDraft[], indices
     // A name no piece carries any more ties the plate to nothing.
     const own = p.assembly && named.has(p.assembly) ? p.assembly : null;
     if (own && whole.some((name) => within(own, name))) return [k];
-    return liesOn(p, own ? list.filter((m) => m.assembly === own) : list) ? [k] : [];
+    const chosen = new Set(indices);
+    const borne = members.some((m, i) => !chosen.has(i) && endOnPlate(p, mid(m)));
+    return liesOn(p, own ? list.filter((m) => m.assembly === own) : list, borne) ? [k] : [];
   });
 }
+
+const mid = (m: MemberDraft): Vec3 => [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2, (m.a[2] + m.b[2]) / 2];
 
 /**
  * Whether plate `p` lies on the pieces: its middle is within the box of their ends (give or take a
  * little), like a sheet over a frame, or an end of one of them is on it, like an anchor plate under a post.
+ * A plate `borne` by other pieces lying along it (a top on its frame) does not go with a post that only
+ * ends at it: a leg mitred into the frame reaches up to the top, but the top is not the leg's.
  */
-function liesOn(p: PanelDraft, pieces: MemberDraft[]): boolean {
+function liesOn(p: PanelDraft, pieces: MemberDraft[], borne = false): boolean {
   if (!pieces.length) return false;
   const c = panelCentre(p);
   const inside = [0, 1, 2].every((k) => {
     const xs = pieces.flatMap((m) => [m.a[k], m.b[k]]);
     return c[k] >= Math.min(...xs) - PLATE_REACH && c[k] <= Math.max(...xs) + PLATE_REACH;
   });
-  return inside || pieces.some((m) => endOnPlate(p, m.a) || endOnPlate(p, m.b));
+  return inside || (!borne && pieces.some((m) => endOnPlate(p, m.a) || endOnPlate(p, m.b)));
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10 || 0;
