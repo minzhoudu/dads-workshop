@@ -28,8 +28,6 @@ interface Props {
   byCode: Map<string, ProfileLite>;
   editing: boolean;
   onChange: (members: MemberDraft[], mergeKey?: string) => void;
-  /** Without the rule above it, for a window of its own. */
-  bare?: boolean;
   /** A hole of the (single) piece to open for changing at once, by its index. */
   initialEdit?: number;
   /** The side offered first, "gore"…; the one picked in the 3D view. */
@@ -42,7 +40,7 @@ interface Props {
  * Holes in the selected piece: the list of them, and while editing a form that drills a row of holes
  * in every selected piece at once, from the side facing the chosen direction.
  */
-export function HolesPanel({ members, indices, byCode, editing, onChange, bare, initialEdit, initialSide, beyond }: Props) {
+export function HolesPanel({ members, indices, byCode, editing, onChange, initialEdit, initialSide, beyond }: Props) {
   const list = indices.map((i) => members[i]);
   const first = list[0];
   const single = indices.length === 1;
@@ -144,7 +142,7 @@ export function HolesPanel({ members, indices, byCode, editing, onChange, bare, 
   if (!editing && !total) return null;
 
   return (
-    <div className={bare ? "" : "mt-4 border-t border-steel-700 pt-3"}>
+    <div className="mt-4 border-t border-steel-700 pt-3">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Rupe</div>
         <div className="text-xs text-steel-400">

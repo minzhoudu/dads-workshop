@@ -67,7 +67,7 @@ import { assemblyIndices, expandPick, outOf, plateLocked, plateOwner, putIn, tit
 import { isTextField } from "@/lib/textField";
 import { DRAG_KEY } from "@/lib/useHistory";
 import { distributeShifts, inMiddle, mirrorAcross, mirrorBeside, shifted, type Axis, type Sign } from "@/lib/viewer3d/arrange";
-import { changed, copied, pulled, pulledWith } from "@/lib/viewer3d/change";
+import { changed, pulled, pulledWith } from "@/lib/viewer3d/change";
 import { AssemblyStrip } from "@/components/viewer3d/AssemblyStrip";
 import { useEditActions } from "@/components/viewer3d/useEditActions";
 import { adoptLinks, partAsAssembly } from "@/lib/linked";
@@ -76,15 +76,13 @@ import { useExtraPlates } from "./useExtraPlates";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { showMessage } from "@/components/ui/dialogs";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
-import { FittingsDialog } from "./FittingsDialog";
-import { HolesDialog } from "./HolesDialog";
 import { PartsDialog } from "./PartsDialog";
 import { SavePartDialog } from "./SavePartDialog";
 import { LEAN_NONE, LEAN_TITLE, canLean, jointError, jointMenuItems, leanSelection } from "./jointMenu";
-import { CopyTools, type ScreenDir } from "./CopyTools";
+import { CopyTools } from "./CopyTools";
 import { ResizePopup, type ResizePlan } from "./ResizePopup";
 import { MIN_GAP, pullCut, stretch, stretchGap } from "@/lib/sketch/stretch";
-import { SelectionPanel } from "./SelectionPanel";
+import { SelectionPanel, type PanelFocus } from "./SelectionPanel";
 import { PanelPanel } from "./PanelPanel";
 
 /** Grid and length rounding, in mm. */
@@ -254,8 +252,9 @@ export function SketchEditor(props: SketchEditorProps) {
   const [protractor, setProtractor] = useState<{ pts: P2[]; cursor: P2 | null } | null>(null);
   /** Depth of the working plane; null works across all planes. */
   const [plane, setPlane] = useState<number | null>(null);
-  const [holesFor, setHolesFor] = useState<number[] | null>(null);
-  const [fittingsFor, setFittingsFor] = useState<number[] | null>(null);
+  /** Holes or hardware asked for from the menu: opened in the panel under the drawing. */
+  const [ask, setAsk] = useState<PanelFocus | null>(null);
+  const askPanel = (what: PanelFocus["what"]) => setAsk((a) => ({ what, n: (a?.n ?? 0) + 1 }));
   /** "Moji delovi" open, to put a part at this point. */
   const [partsAt, setPartsAt] = useState<P2 | null>(null);
   const [savePartFor, setSavePartFor] = useState<number[] | null>(null);
@@ -325,7 +324,6 @@ export function SketchEditor(props: SketchEditorProps) {
     byCode,
     profiles,
     open,
-    isLocked: (i) => locked.has(i),
     selected: sel,
     onSelect: props.onSelect,
     onSelectPlate: setSelPanel,
@@ -484,7 +482,7 @@ export function SketchEditor(props: SketchEditorProps) {
     if (dist2(start, end) < 1) return;
     const a = roundVec(pointAt(view, start, depth));
     const b = roundVec(pointAt(view, end, depth));
-    if (onChange([...members, drawnBar(members, byCode, drawProfile, a, b, open)])) props.onSelect([members.length]);
+    if (onChange([...members, drawnBar(members, drawProfile, a, b, open)])) props.onSelect([members.length]);
   }
 
   // ---- plates drawn ----
@@ -537,11 +535,11 @@ export function SketchEditor(props: SketchEditorProps) {
       const c = roundVec(pointAt(view, q, depth));
       return [c[0] - origin[0], c[1] - origin[1], c[2] - origin[2]];
     };
-    return { group: "Ploče", label: "", material: plateMaterial, origin, u: corner([x1, y1]), v: corner([x0, y0]), side: 1, cut: rectCut(round1(x1 - x0), round1(y1 - y0)) };
+    return { group: "", label: "", material: plateMaterial, origin, u: corner([x1, y1]), v: corner([x0, y0]), side: 1, cut: rectCut(round1(x1 - x0), round1(y1 - y0)) };
   }
 
   function putNewPlate(plate: PanelDraft) {
-    if (changePanels(withPlate(members, panels, byCode, plate, open))) {
+    if (changePanels(withPlate(members, panels, plate, open))) {
       props.onSelect([]);
       setSelPanel(panels.length);
     }
@@ -624,14 +622,6 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   // ---- copies of the selection ----
-  /** `count` copies of the selection, each `spacing` mm further in `dir`, with the plates on it. */
-  function copyInRow(count: number, spacing: number, dir: ScreenDir, keep: boolean) {
-    const screen: P2 = dir === "right" ? [spacing, 0] : dir === "left" ? [-spacing, 0] : dir === "up" ? [0, -spacing] : [0, spacing];
-    const r = copied({ members, panels }, byCode, { members: sel, plate: null }, { kind: "shift", d: worldDelta(view, screen) }, { n: count, divide: false }, open);
-    if ("error" in r) void showMessage({ title: "Kopije nisu napravljene", message: r.error });
-    else if (props.onDrawingChange(r.members, r.panels)) props.onSelect(keep ? [...sel, ...r.target.members] : r.target.members);
-  }
-
   function addMirrored(r: { pieces: MemberDraft[]; plates: PanelDraft[] } | null) {
     if (!r) return;
     const next = addCopies(members, panels, r.pieces, r.plates, [0, 0, 0], open);
@@ -728,14 +718,12 @@ export function SketchEditor(props: SketchEditorProps) {
     // Rendered after the right-click selected the piece, so `sel` already includes it.
     const el = m.onMember;
     const hasSel = el || sel.length > 0;
-    const group = members[sel[0]]?.group ?? "";
     const drawing: MenuItem = { label: "Crtež sa merama", title: "Kotirani crtež sklopa ili dela iz krojne liste", disabled: !hasSel, onClick: () => props.onOpenDrawing(sel) };
     if (!editing) {
       return [
         { label: "Kopiraj", shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
         { label: "Sačuvaj kao moj deo…", disabled: !hasSel, title: SAVE_PART_TITLE, onClick: () => setSavePartFor(sel) },
         ...assemblies.menu(sel),
-        ...(hasSel ? [actions.groupMenu(sel, group, false, duplicate)] : []),
         drawing,
         { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(everything()) },
         { label: "Uklopi prikaz", onClick: fit },
@@ -774,16 +762,15 @@ export function SketchEditor(props: SketchEditorProps) {
       {
         label: n > 1 ? `Rupe… (${n})` : "Rupe…",
         title: "Bušenje rupa: prečnik, broj, strana sa koje se buši",
-        onClick: () => setHolesFor(sel),
+        onClick: () => askPanel("holes"),
       },
       {
         label: n > 1 ? `Okov… (${n})` : "Okov…",
         title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
-        onClick: () => setFittingsFor(sel),
+        onClick: () => askPanel("fittings"),
       },
       ...assemblies.menu(sel),
-      actions.groupMenu(sel, group, true, duplicate),
-      ...actions.arrangeMenu(sel),
+      ...actions.arrangeMenu(sel, view),
       drawing,
       { label: n > 1 ? `Sačuvaj kao moj deo (${n})…` : "Sačuvaj kao moj deo…", title: SAVE_PART_TITLE, onClick: () => setSavePartFor(sel) },
       "separator",
@@ -2354,33 +2341,6 @@ export function SketchEditor(props: SketchEditorProps) {
         />
       )}
 
-      {fittingsFor && (
-        <FittingsDialog
-          members={members}
-          indices={fittingsFor}
-          catalog={props.catalog}
-          onChange={onChange}
-          onClose={() => {
-            setFittingsFor(null);
-            refocus();
-          }}
-        />
-      )}
-
-      {holesFor && (
-        <HolesDialog
-          members={members}
-          indices={holesFor}
-          byCode={byCode}
-          beyond={beyond}
-          onChange={onChange}
-          onClose={() => {
-            setHolesFor(null);
-            refocus();
-          }}
-        />
-      )}
-
       {actions.dialogs}
       {assemblies.dialogs}
 
@@ -2422,20 +2382,23 @@ export function SketchEditor(props: SketchEditorProps) {
           turn={{ view, by: turnPiece }}
           onChange={onChange}
           onDelete={deleteSelected}
-          onNewGroup={() => actions.newGroup(sel)}
           help={<Help editing={editing} />}
+          focus={ask}
           tools={
             editing &&
             sel.length > 0 && (
               <CopyTools
-                depthAxis={AXIS_DIMS[view.depth]}
-                canSpread={{ h: !!spreadAlong(view.u), v: !!spreadAlong(view.v) }}
-                onCopy={copyInRow}
-                onMirror={mirrorSelection}
-                onOpposite={inMiddle(members, sel, view.depth, open) ? null : () => addMirrored(mirrorAcross({ members, panels }, sel, view.depth, open))}
-                onSpread={(way) => {
-                  const by = spreadAlong(way === "h" ? view.u : view.v);
-                  if (by) onChange(shifted(members, by));
+                onDuplicate={duplicateSelection}
+                onRow={() => actions.startRow(sel, view)}
+                flat={{
+                  depthAxis: AXIS_DIMS[view.depth],
+                  canSpread: { h: !!spreadAlong(view.u), v: !!spreadAlong(view.v) },
+                  onMirror: mirrorSelection,
+                  onOpposite: inMiddle(members, sel, view.depth, open) ? null : () => addMirrored(mirrorAcross({ members, panels }, sel, view.depth, open)),
+                  onSpread: (way) => {
+                    const by = spreadAlong(way === "h" ? view.u : view.v);
+                    if (by) onChange(shifted(members, by));
+                  },
                 }}
               />
             )

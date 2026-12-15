@@ -33,7 +33,7 @@ export function DrawTool({ ref, status, members, panels, byCode, cuts, bars, pla
   const standing = () => (last.current && last.current.members === members && last.current.panels === panels ? last.current : null);
 
   const barOf = (r: DrawResult): MemberDraft => ({
-    ...drawnBar(members, byCode, profileCode, r.a, r.b, open),
+    ...drawnBar(members, profileCode, r.a, r.b, open),
     ...(turned && { turned: true }),
     ...(r.fitA && { fitA: true }),
     ...(r.fitB && { fitB: true }),

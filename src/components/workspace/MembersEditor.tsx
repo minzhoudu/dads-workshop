@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { pathTitle } from "@/lib/assembly";
 import { cutSummary, resolveCuts } from "@/lib/joints";
 import { number, pieces } from "@/lib/format";
 import { MAX_COORD, MAX_LABEL } from "@/lib/limits";
@@ -102,10 +103,13 @@ export function MembersEditor({
       ...members,
       last
         ? { ...last, label: "Nova šipka", a: [...last.a] as Vec3, b: [...last.b] as Vec3 }
-        : { group: "Delovi", label: "Nova šipka", profileCode: defaultCode, a: [0, 0, 0], b: [1000, 0, 0] },
+        : { group: "", label: "Nova šipka", profileCode: defaultCode, a: [0, 0, 0], b: [1000, 0, 0] },
     ]);
     onSelect([members.length]);
   }
+
+  /** The assembly the piece is in, for reading; a dash when it stands alone. */
+  const sklop = (m: MemberDraft) => (m.assembly ? pathTitle(m.assembly) : "—");
 
   const rowClass = (i: number) => `${selSet.has(i) ? "bg-spark-500/20" : "hover:bg-steel-850"} cursor-pointer select-none`;
   /** Row number; clicking it selects the row (also in edit mode, where the other cells are inputs). */
@@ -182,7 +186,7 @@ export function MembersEditor({
                 #
               </th>
               <th rowSpan={withPos ? 2 : 1} className="w-36">
-                Grupa
+                Sklop
               </th>
               <th rowSpan={withPos ? 2 : 1} className="w-40">
                 Naziv
@@ -223,7 +227,7 @@ export function MembersEditor({
               readOnly ? (
                 <tr key={i} data-row={i} className={rowClass(i)} onClick={(e) => pick(i, e)}>
                   {rowNo(i)}
-                  <td className="text-steel-300">{m.group}</td>
+                  <td className="text-steel-300">{sklop(m)}</td>
                   <td>{m.label}</td>
                   <td className="text-steel-300">{byCode.get(m.profileCode)?.name ?? m.profileCode}</td>
                   {lengthCell(i)}
@@ -240,8 +244,8 @@ export function MembersEditor({
               ) : (
                 <tr key={i} data-row={i} className={selSet.has(i) ? "bg-spark-500/20" : ""} onFocusCapture={() => !selSet.has(i) && onSelect([i])}>
                   {rowNo(i)}
-                  <td>
-                    <input className="input" aria-label="Grupa" maxLength={MAX_LABEL} value={m.group} onChange={(e) => update(i, { group: e.target.value }, `row${i}:group`)} />
+                  <td className="text-steel-300" title="Sklop se pravi i menja u 3D prikazu (Ctrl+G)">
+                    {sklop(m)}
                   </td>
                   <td>
                     <input className="input" aria-label="Naziv" maxLength={MAX_LABEL} value={m.label} onChange={(e) => update(i, { label: e.target.value }, `row${i}:label`)} />

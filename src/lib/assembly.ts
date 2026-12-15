@@ -106,6 +106,45 @@ function numberedName(base: string, from: number, used: ReadonlySet<string>): st
   }
 }
 
+/**
+ * Groups were names on pieces for showing, hiding and colouring sets of them; assemblies do all of that
+ * now. A drawing without any assembly yet (an older project, a template made only of groups) gets an
+ * assembly for each group of two or more pieces, with the plates of that group ("Krov – rogovi" goes
+ * into "Krov"). A drawing that already
+ * has assemblies keeps them as they are: what stands alone in it was left so on purpose, like the posts
+ * of a gate. Either way the group names are dropped, so a later load changes nothing more.
+ */
+export function fromGroups<M extends { group: string; assembly?: string }, P extends { group: string; assembly?: string }>(
+  members: M[],
+  panels: P[],
+): { members: M[]; panels: P[] } {
+  const bare = <T extends { group: string }>(x: T): T => (x.group ? { ...x, group: "" } : x);
+  if (members.some((m) => m.assembly) || panels.some((p) => p.assembly) || !members.some((m) => m.group)) {
+    return { members: members.map(bare), panels: panels.map(bare) };
+  }
+  const count = new Map<string, number>();
+  for (const m of members) if (m.group.trim()) count.set(m.group, (count.get(m.group) ?? 0) + 1);
+  const used = new Set<string>();
+  const name = new Map<string, string>();
+  for (const [group, n] of count) {
+    if (n < 2) continue;
+    // Template groups are named "Krov – rogovi": the part goes into an assembly of the whole.
+    const [head, ...rest] = group.split(" – ");
+    const short = (x: string) => cleanName(x).slice(0, MAX_ASSEMBLY_NAME).trimEnd();
+    const tail = short(rest.join(" – "));
+    const outer = short(head) || "Sklop";
+    const base = tail ? pathIn(outer, tail[0].toUpperCase() + tail.slice(1)) : outer;
+    const free = used.has(base) ? numberedName(base, 2, used) : base;
+    used.add(free);
+    name.set(group, free);
+  }
+  const put = <T extends { group: string; assembly?: string }>(x: T): T => {
+    const a = name.get(x.group);
+    return a ? { ...bare(x), assembly: a } : bare(x);
+  };
+  return { members: members.map(put), panels: panels.map(put) };
+}
+
 /** The assemblies on the drawing by path, in drawing order, each after the one it stands in. */
 export function assemblyNames(members: { assembly?: string }[], panels: { assembly?: string }[] = []): string[] {
   const seen = new Set<string>();
@@ -193,15 +232,11 @@ export function nextAssemblyName(members: MemberDraft[], panels: PanelDraft[] = 
   return numberedName(base, base === "Sklop" ? 1 : 2, used);
 }
 
-/** A name like "Krilo" for joining the selection: the group they all share, else "Sklop N"; with one assembly and more, that one. */
+/** A name for joining the selection: with one assembly and more, that one's; else "Sklop N". */
 export function suggestAssemblyName(members: MemberDraft[], panels: PanelDraft[], sel: number[], open: string | null = null): string {
-  const groups = [...new Set(sel.map((i) => members[i]?.group).filter(Boolean))];
-  // Template groups are named "Krilo – ram", "Krilo – ispuna": the common start names the whole.
-  const heads = [...new Set(groups.map((g) => cleanName(g.split(" – ")[0])))];
-  const base = heads.length === 1 && heads[0] && heads[0] !== "Delovi" && heads[0] !== "Novi delovi" ? heads[0] : "Sklop";
   const own = wholeAssemblies(members, sel, open);
-  if (own.length === 1 && base === "Sklop") return titleOf(own[0]);
-  return nextAssemblyName(members, panels, base, open);
+  if (own.length === 1) return titleOf(own[0]);
+  return nextAssemblyName(members, panels, "Sklop", open);
 }
 
 /** The names that can't be given to the selection joined in `open`: those of the other assemblies there. */

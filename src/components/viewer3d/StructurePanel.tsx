@@ -197,7 +197,7 @@ export function StructureTree(props: StructureProps) {
                 onKeyDown={(e) => rowKeys(e)}
                 className={rowClass(on, outside(m.assembly))}
                 style={pad}
-                title={`${m.label || m.group} · ${byCode.get(m.profileCode)?.name ?? m.profileCode} · dužina između krajeva, mm`}
+                title={`${m.label || "Šipka"} · ${byCode.get(m.profileCode)?.name ?? m.profileCode} · dužina između krajeva, mm`}
                 onClick={(e) => props.onPiece(i, e.ctrlKey || e.metaKey)}
                 onMouseEnter={() => props.onHover(i)}
                 onMouseLeave={() => props.onHover(null)}
@@ -208,7 +208,7 @@ export function StructureTree(props: StructureProps) {
                 }}
               >
                 <span className="w-4 shrink-0 text-center text-steel-600">–</span>
-                <span className="min-w-0 flex-1 truncate text-steel-200">{m.label || m.group}</span>
+                <span className="min-w-0 flex-1 truncate text-steel-200">{m.label || "Šipka"}</span>
                 <span className="shrink-0 text-steel-500 tabular-nums">{number(Math.round(Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2])))}</span>
                 {eyeButton([i], m.label)}
               </div>

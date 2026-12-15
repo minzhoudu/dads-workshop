@@ -5,6 +5,7 @@ import { deletePart, listParts, renamePart } from "@/app/actions";
 import { askConfirm, showMessage } from "@/components/ui/dialogs";
 import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
+import { fromGroups } from "@/lib/assembly";
 import { mirrorPart } from "@/lib/mirror";
 import { MAX_LABEL } from "@/lib/limits";
 import { piecesWord, platesWord, type PartRow } from "@/lib/parts";
@@ -59,7 +60,12 @@ export function PartsDialog({
   const part = rows?.find((r) => r.id === pick) ?? null;
   const { pieces, plates } = useMemo(() => {
     if (!part) return { pieces: [] as MemberDraft[], plates: [] as PanelDraft[] };
-    let out = { pieces: part.members.map((m) => ({ ...m, group: part.name })), panels: (part.panels ?? []).map((p) => ({ ...p, group: part.name })) };
+    // A part saved before assemblies held its pieces only by a group named after it: it comes in as one assembly.
+    const whole = fromGroups(
+      part.members.map((m) => ({ ...m, group: part.name })),
+      (part.panels ?? []).map((p) => ({ ...p, group: part.name })),
+    );
+    let out = { pieces: whole.members, panels: whole.panels };
     for (const { axis } of MIRRORS) if (mirror[axis]) out = mirrorPart(out.pieces, out.panels, axis);
     return { pieces: out.pieces, plates: out.panels };
   }, [part, mirror]);

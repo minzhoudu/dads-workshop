@@ -72,8 +72,8 @@ export function RectTool({
     if (frame) {
       const sides = profile && frameBars(rect, profile, flat);
       if (!sides) return "Ram je premali za ovaj profil";
-      after = { members: withFrame(before.members, byCode, profileCode, rect, sides, open), panels: before.panels };
-    } else after = { members: before.members, panels: withPlate(before.members, before.panels, byCode, rectPlate(rect, material, out), open) };
+      after = { members: withFrame(before.members, profileCode, sides, open), panels: before.panels };
+    } else after = { members: before.members, panels: withPlate(before.members, before.panels, rectPlate(rect, material, out), open) };
     onEdit(after.members, after.panels, key);
     onSelect(frame ? { members: [0, 1, 2, 3].map((i) => before.members.length + i), plate: null } : { members: [], plate: before.panels.length });
     last.current = { before, after, rect, out, key };
@@ -114,11 +114,11 @@ export function RectTool({
     const place = end && barEndPlaces(m).find((x) => x.key === end);
     if (!place) return null;
     const size = Math.ceil((Math.max(profile.widthMm, profile.heightMm) + 100) / 10) * 10;
-    return { at: end === "a" ? m.a : m.b, plate: { group: m.group, label: "", material, ...place.frame(size, size), cut: rectCut(size, size) } };
+    return { at: end === "a" ? m.a : m.b, plate: { group: "", label: "", material, ...place.frame(size, size), cut: rectCut(size, size) } };
   }
 
   function fill(plate: PanelDraft) {
-    const after = { members, panels: withPlate(members, panels, byCode, plate, open) };
+    const after = { members, panels: withPlate(members, panels, plate, open) };
     onEdit(after.members, after.panels, newRun("fill3d"));
     onSelect({ members: [], plate: panels.length });
     last.current = null;

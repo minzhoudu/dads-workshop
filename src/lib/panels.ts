@@ -231,7 +231,7 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
       const side: PanelDraft["side"] = place === "over+" || place === "inside-" ? 1 : place === "over-" || place === "inside+" ? -1 : 0;
       const origin = add(add(mul(e1, x0), mul(e2, y0)), mul(normal, level));
       return {
-        group: members[indices[0]]?.group ?? "Ploče",
+        group: "",
         label: "",
         material,
         origin: roundV(origin),
