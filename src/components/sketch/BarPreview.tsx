@@ -21,6 +21,8 @@ export interface Spot {
   picked?: boolean;
   /** Misses the profile. */
   bad?: boolean;
+  /** For a piece of hardware on a face, how far it is turned (0 lies along the bar): a mark shows which way it points. */
+  turn?: number;
   title?: string;
   onPick?: () => void;
 }
@@ -94,9 +96,23 @@ export function BarPreview({
               {s.title && <title>{s.title}</title>}
             </circle>
           ) : (
-            <rect key={s.key} x={x(s.at) - r} y={y(s) - r} width={2 * r} height={2 * r} rx={2} {...common}>
-              {s.title && <title>{s.title}</title>}
-            </rect>
+            <g key={s.key}>
+              <rect x={x(s.at) - r} y={y(s) - r} width={2 * r} height={2 * r} rx={2} {...common}>
+                {s.title && <title>{s.title}</title>}
+              </rect>
+              {s.turn !== undefined && (
+                <line
+                  x1={x(s.at)}
+                  y1={y(s)}
+                  x2={x(s.at) + Math.cos((s.turn * Math.PI) / 180) * (r - 1)}
+                  y2={y(s) - Math.sin((s.turn * Math.PI) / 180) * (r - 1)}
+                  stroke={stroke(s)}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  pointerEvents="none"
+                />
+              )}
+            </g>
           );
         })}
         <line x1={X0} y1={dimY} x2={X1} y2={dimY} stroke="#7dd3fc" strokeWidth={0.8} />

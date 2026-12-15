@@ -7,7 +7,7 @@ import { END_KINDS, fittingAt, fittingKind, isPlaceable, KIND_WORDS, type Fittin
 import { distance } from "@/lib/geometry";
 import { number, plural } from "@/lib/format";
 import { drillSides, endWord, rowPositions, sideFacing, SIDE_ORDER } from "@/lib/holes";
-import type { CatalogItemLite, Fitting, MemberDraft, ProfileLite } from "@/lib/types";
+import type { CatalogItemLite, Fitting, FittingTurn, MemberDraft, ProfileLite } from "@/lib/types";
 import { BarPreview, type Spot } from "./BarPreview";
 
 /** The face a fitting sits on, as said in the window. */
@@ -30,6 +30,24 @@ const DEFAULTS: Partial<Record<FittingKind, { count: number; from: number; side?
 };
 
 type End = "a" | "b" | "both";
+
+/** How far a piece is turned on its face (an end piece about the bar), in the window's words. */
+function TurnSelect({ value, onChange, title }: { value: FittingTurn | undefined; onChange: (turn: FittingTurn | undefined) => void; title: string }) {
+  return (
+    <label className="block">
+      <span className="label">Okrenut</span>
+      <select className="input" title={title} value={value ?? 0} onChange={(e) => onChange((Number(e.target.value) || undefined) as FittingTurn | undefined)}>
+        <option value={0}>kao obično</option>
+        <option value={90}>za 90°</option>
+        <option value={180}>za 180°</option>
+        <option value={270}>za 270°</option>
+      </select>
+    </label>
+  );
+}
+
+const TURN_TITLE = "Okreće okov na strani na kojoj stoji (npr. rezu ili kvaku popreko umesto uzduž šipke)";
+const END_TURN_TITLE = "Okreće okov oko šipke, na kraju na kom stoji";
 
 /** "kraj A · gore" */
 const endLabel = (m: MemberDraft, end: "a" | "b") => `kraj ${end.toUpperCase()} · ${endWord(m, end)}`;
@@ -110,8 +128,14 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
   const [step, setStep] = useState(300);
   const [even, setEven] = useState(true);
   const [off, setOff] = useState(0);
+  const [turn, setTurn] = useState<FittingTurn | undefined>(undefined);
   const [end, setEnd] = useState<End>(firstEnd ?? "a");
   const [editK, setEditK] = useState<number | null>(editFitting ?? null);
+  /** Opens one for changing (or closes it again); changing one is not adding new ones. */
+  const pickOne = (k: number) => {
+    setEditK(editK === k ? null : k);
+    if (editK !== k) setAdding(false);
+  };
 
   const item = byCode.get(code);
   const kind = fittingKind(item ?? { code, name: "" });
@@ -130,12 +154,19 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
   /** The pieces of hardware the row being set up puts on piece `m`. */
   function rowOn(m: MemberDraft): Fitting[] {
     const len = distance(m.a, m.b);
-    if (atEnd) return (end === "both" ? [0, len] : [end === "a" ? 0 : len]).map((at): Fitting => ({ code, at: Math.round(at * 10) / 10, axis: "y", side: 1 }));
+    if (atEnd)
+      return (end === "both" ? [0, len] : [end === "a" ? 0 : len]).map((at): Fitting => ({
+        code,
+        at: Math.round(at * 10) / 10,
+        axis: "y",
+        side: 1,
+        ...(turn && { turn }),
+      }));
     const s = chosen ? sideFacing(m, chosen) : null;
     if (!s) return [];
     return rowPositions(len, count, from, step, even)
       .filter((x) => x >= 0 && x <= len)
-      .map((x): Fitting => ({ code, at: x, axis: s.axis, side: s.side, ...(off && { off }) }));
+      .map((x): Fitting => ({ code, at: x, axis: s.axis, side: s.side, ...(off && { off }), ...(turn && { turn }) }));
   }
 
   const canAdd = adding && !!code && (atEnd || !!chosen) && count >= 1;
@@ -168,6 +199,7 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
         if (j !== k) return x;
         const out: Fitting = { ...x, ...patch };
         if (!out.off) delete out.off;
+        if (!out.turn) delete out.turn;
         return out;
       }),
     );
@@ -181,7 +213,8 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
     const place = END_KINDS.includes(kindOf(x))
       ? `na kraju ${x.at <= len / 2 ? `A · ${endWord(m, "a")}` : `B · ${endWord(m, "b")}`}`
       : [`${number(x.at)} mm od A`, s ? ON[s.word] : "", x.off ? `pomereno ${number(x.off)} mm` : ""].filter(Boolean).join(" · ");
-    return { name: c?.name ?? `${x.code} (nema u cenovniku)`, place, missing: !c };
+    const turned = x.turn ? ` · okrenut ${x.turn}°` : "";
+    return { name: c?.name ?? `${x.code} (nema u cenovniku)`, place: place + turned, missing: !c };
   };
 
   const name = single ? first?.label || "izabrani deo" : `${list.length} izabranih delova`;
@@ -209,7 +242,13 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
   const onView = (x: Fitting) => END_KINDS.includes(kindOf(x)) || (!!view && x.axis === view.axis && x.side === view.side);
   const seen = shown ? (shown.fittings ?? []).map((x, k) => ({ x, k })).filter(({ x }) => onView(x)) : [];
   const elsewhere = (shown?.fittings?.length ?? 0) - seen.length;
-  const spot = (x: Fitting) => ({ at: fittingAt(x, len, kindOf(x)), off: END_KINDS.includes(kindOf(x)) ? 0 : x.off, d: size, shape: "box" as const });
+  const spot = (x: Fitting) => ({
+    at: fittingAt(x, len, kindOf(x)),
+    off: END_KINDS.includes(kindOf(x)) ? 0 : x.off,
+    d: size,
+    shape: "box" as const,
+    turn: END_KINDS.includes(kindOf(x)) ? undefined : (x.turn ?? 0),
+  });
   const spots: Spot[] = [
     ...seen.map(({ x, k }): Spot => ({
       key: `o${k}`,
@@ -217,7 +256,7 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
       picked: single && k === editK,
       bad: !byCode.has(x.code),
       title: `${byCode.get(x.code)?.name ?? x.code} · ${number(x.at)} mm od A`,
-      onPick: single ? () => setEditK(k === editK ? null : k) : undefined,
+      onPick: single ? () => pickOne(k) : undefined,
     })),
     ...(shown && canAdd ? rowOn(shown) : []).map((x, k): Spot => ({ key: `n${k}`, ...spot(x), fresh: true })),
   ];
@@ -280,7 +319,7 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
                         type="button"
                         className={`rounded px-1.5 hover:bg-steel-800 ${editK === k ? "text-spark-300" : "text-steel-400 hover:text-steel-100"}`}
                         title="Izmeni"
-                        onClick={() => setEditK(editK === k ? null : k)}
+                        onClick={() => pickOne(k)}
                       >
                         ✎
                       </button>
@@ -382,6 +421,7 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
                     </label>
                   </>
                 )}
+                <TurnSelect value={turn} onChange={setTurn} title={atEnd ? END_TURN_TITLE : TURN_TITLE} />
               </div>
             )}
           </div>
@@ -490,6 +530,7 @@ function FittingEditor({
           </label>
         </>
       )}
+      <TurnSelect value={fitting.turn} onChange={(turn) => onChange({ turn })} title={atEnd ? END_TURN_TITLE : TURN_TITLE} />
       <button type="button" className={btn} onClick={onDone}>
         ✓ U redu
       </button>

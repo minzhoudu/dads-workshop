@@ -1,7 +1,8 @@
 import { mirroredPath } from "@/lib/assembly";
+import { END_KINDS, fittingKind } from "@/lib/fittings";
 import { sectionFrame } from "@/lib/joints";
 import { panelCorners } from "@/lib/panels";
-import type { MemberDraft, PanelDraft, PanelPlace, Vec3 } from "@/lib/types";
+import type { Fitting, FittingTurn, MemberDraft, PanelDraft, PanelPlace, Vec3 } from "@/lib/types";
 
 type Axis = 0 | 1 | 2;
 
@@ -48,11 +49,32 @@ export function mirrorMember(m: MemberDraft, axis: Axis, at: number): MemberDraf
   else out.roll = roll;
 
   if (m.holes?.length) out.holes = m.holes.map((h) => ({ ...h, at: r1(f.length - h.at) }));
-  if (m.fittings?.length) out.fittings = m.fittings.map((x) => ({ ...x, at: r1(f.length - x.at) }));
+  if (m.fittings?.length) out.fittings = m.fittings.map((x) => mirroredFitting(x, f.length));
   return out;
 }
 
-export const FLIP_PLACE: Record<PanelPlace, PanelPlace> = { "over+": "over-", "over-": "over+", inside0: "inside0", "inside+": "inside-", "inside-": "inside+" };
+/**
+ * A fitting on the reversed bar: its place counted from the other end, and turned so it is the mirror
+ * image (a hinge's knuckle on the mirrored side): for one on a face, reflecting it and reversing the bar
+ * is the same as turning it there by 180° less its own turn. An end piece (told by its catalog code)
+ * keeps its turn, as the ends swap.
+ */
+function mirroredFitting(x: Fitting, length: number): Fitting {
+  const out: Fitting = { ...x, at: r1(length - x.at) };
+  if (END_KINDS.includes(fittingKind({ code: x.code, name: "" }))) return out;
+  const turn = (((180 - (x.turn ?? 0)) % 360) + 360) % 360;
+  if (turn) out.turn = turn as FittingTurn;
+  else delete out.turn;
+  return out;
+}
+
+export const FLIP_PLACE: Record<PanelPlace, PanelPlace> = {
+  "over+": "over-",
+  "over-": "over+",
+  inside0: "inside0",
+  "inside+": "inside-",
+  "inside-": "inside+",
+};
 
 /**
  * A plate reflected in the plane `axis` = `at`. Its corner and edges are reflected, which keeps a cut
@@ -76,7 +98,8 @@ export function mirrorPanel(p: PanelDraft, axis: Axis, at: number): PanelDraft {
 }
 
 /** `list` after it was mirrored: the linked assemblies whole in it are copies of the other hand now. `open` is the one it is in. */
-export const otherHand = <T extends { assembly?: string }>(list: T[], open: string | null = null): T[] => list.map((x) => (x.assembly ? { ...x, assembly: mirroredPath(x.assembly, open) } : x));
+export const otherHand = <T extends { assembly?: string }>(list: T[], open: string | null = null): T[] =>
+  list.map((x) => (x.assembly ? { ...x, assembly: mirroredPath(x.assembly, open) } : x));
 
 /** A part (pieces and plates) reflected in the middle of its own extent along `axis`. */
 export function mirrorPart(pieces: MemberDraft[], panels: PanelDraft[], axis: Axis): { pieces: MemberDraft[]; panels: PanelDraft[] } {

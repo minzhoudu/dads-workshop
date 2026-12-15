@@ -68,6 +68,11 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
   const [through, setThrough] = useState(true);
   const [off, setOff] = useState(0);
   const [editK, setEditK] = useState<number | null>(editHole ?? null);
+  /** Opens one for changing (or closes it again); changing one is not adding new ones. */
+  const pickOne = (k: number) => {
+    setEditK(editK === k ? null : k);
+    if (editK !== k) setAdding(false);
+  };
 
   const chosen = sides.includes(word) ? word : sides[0];
   const sample = pieces.map((m) => ({ m, s: chosen ? sideFacing(m, chosen) : null })).find((x) => x.s);
@@ -177,7 +182,7 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
       picked: single && k === editK,
       bad: missed(h),
       title: `Ø${number(h.d)} · ${number(h.at)} mm od A`,
-      onPick: single ? () => setEditK(k === editK ? null : k) : undefined,
+      onPick: single ? () => pickOne(k) : undefined,
     })),
     ...(shown && canAdd ? rowOn(shown) : []).map((h, k): Spot => ({ key: `n${k}`, at: h.at, off: h.off, d: h.d, shape: "hole", fresh: true, bad: missed(h) })),
   ];
@@ -238,7 +243,7 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
                       type="button"
                       className={`rounded px-1.5 hover:bg-steel-800 ${editK === k ? "text-spark-300" : "text-steel-400 hover:text-steel-100"}`}
                       title="Izmeni ovu rupu"
-                      onClick={() => setEditK(editK === k ? null : k)}
+                      onClick={() => pickOne(k)}
                     >
                       ✎
                     </button>
