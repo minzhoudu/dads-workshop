@@ -62,7 +62,7 @@ import {
   type ViewDef,
   type ViewKey,
 } from "@/lib/sketch/views";
-import { panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelDepth, panelMaterial, panelPath } from "@/lib/panels";
+import { panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelDepth, panelHoles, panelMaterial, panelPath } from "@/lib/panels";
 import { fillPlace, openingAt } from "@/lib/openings";
 import { rectCut } from "@/lib/plates";
 import { withPlate } from "@/lib/viewer3d/rects";
@@ -2140,23 +2140,37 @@ export function SketchEditor(props: SketchEditorProps) {
               const on = activePanel === k || extraSet.has(k) || wholeSel.some((path) => within(p.assembly, path));
               const still = plateLocked(p, open);
               return (
-                <path
-                  key={`panel${k}`}
-                  data-panel={still ? undefined : k}
-                  opacity={still ? 0.22 : 1}
-                  d={panelPath(view, p)}
-                  fillRule="evenodd"
-                  fill={on ? "rgba(255,138,61,0.35)" : color.fill}
-                  fillOpacity={on ? 1 : 0.28}
-                  stroke={on ? "#ff8a3d" : color.stroke}
-                  strokeWidth={on ? 2 : 1}
-                  strokeDasharray={on ? undefined : "6 3"}
-                  vectorEffect="non-scaling-stroke"
-                  pointerEvents={still || drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
-                  style={{ cursor: platting || (editing && tool === "hole") ? "crosshair" : "pointer" }}
-                >
-                  <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}${p.assembly ? ` · sklop „${titleOf(p.assembly)}“` : ""}`}</title>
-                </path>
+                <g key={`panel${k}`} opacity={still ? 0.22 : 1}>
+                  <path
+                    data-panel={still ? undefined : k}
+                    d={panelPath(view, p)}
+                    fillRule="evenodd"
+                    fill={on ? "rgba(255,138,61,0.35)" : color.fill}
+                    fillOpacity={on ? 1 : 0.28}
+                    stroke={on ? "#ff8a3d" : color.stroke}
+                    strokeWidth={on ? 2 : 1}
+                    strokeDasharray={on ? undefined : "6 3"}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents={still || drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
+                    style={{ cursor: platting || (editing && tool === "hole") ? "crosshair" : "pointer" }}
+                  >
+                    <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}${p.assembly ? ` · sklop „${titleOf(p.assembly)}“` : ""}`}</title>
+                  </path>
+                  {/* Drilled holes stand out as on the bars; the plate's own fill is too faint to show them. */}
+                  {panelHoles(view, p).map((h, j) => (
+                    <circle
+                      key={j}
+                      cx={h.c[0]}
+                      cy={h.c[1]}
+                      r={h.r}
+                      fill="#04213d"
+                      stroke={on ? "#ff8a3d" : color.stroke}
+                      strokeWidth={1}
+                      vectorEffect="non-scaling-stroke"
+                      pointerEvents="none"
+                    />
+                  ))}
+                </g>
               );
             })}
 
@@ -2471,6 +2485,44 @@ export function SketchEditor(props: SketchEditorProps) {
 
           {drillAim && editing && tool === "hole" && (
             <g pointerEvents="none">
+              {drillAim.dims.map((m, k) => {
+                const dx = m.q[0] - m.p[0];
+                const dy = m.q[1] - m.p[1];
+                const l = Math.hypot(dx, dy) || 1;
+                // Square to the measure, toward the upper side on screen.
+                const n: P2 = dx >= 0 ? [dy / l, -dx / l] : [-dy / l, dx / l];
+                const tick = 5 * pxSize;
+                const mid: P2 = [(m.p[0] + m.q[0]) / 2 + n[0] * 8 * pxSize, (m.p[1] + m.q[1]) / 2 + n[1] * 8 * pxSize];
+                return (
+                  <g key={k} stroke="#7dd3fc" strokeWidth={1}>
+                    <line x1={m.p[0]} y1={m.p[1]} x2={m.q[0]} y2={m.q[1]} vectorEffect="non-scaling-stroke" />
+                    {[m.p, m.q].map((e, j) => (
+                      <line
+                        key={j}
+                        x1={e[0] - n[0] * tick}
+                        y1={e[1] - n[1] * tick}
+                        x2={e[0] + n[0] * tick}
+                        y2={e[1] + n[1] * tick}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ))}
+                    <text
+                      x={mid[0]}
+                      y={mid[1]}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={fs * 0.95}
+                      fill="#e0f2fe"
+                      fontWeight={600}
+                      stroke="#0c3a66"
+                      strokeWidth={fs * 0.3}
+                      paintOrder="stroke"
+                    >
+                      {number(m.mm)}
+                    </text>
+                  </g>
+                );
+              })}
               <circle
                 cx={drillAim.c[0]}
                 cy={drillAim.c[1]}
@@ -2482,7 +2534,7 @@ export function SketchEditor(props: SketchEditorProps) {
               />
               <text
                 x={drillAim.c[0] + drillAim.r + 10 * pxSize}
-                y={drillAim.c[1] - drillAim.r - 6 * pxSize}
+                y={drillAim.c[1] + drillAim.r + 18 * pxSize}
                 fontSize={fs * 1.1}
                 fill="#fff"
                 fontWeight={600}

@@ -675,7 +675,8 @@ export function panelPolygon(view: ViewDef, p: PanelDraft): P2[] {
 }
 
 /** The holes of a cut plate seen face on, as circles in the view; none when it is seen at an angle. */
-function panelHoles(view: ViewDef, p: PanelDraft): { c: P2; r: number }[] {
+/** The plate's holes as circles in a view; none unless the view looks at its face. */
+export function panelHoles(view: ViewDef, p: PanelDraft): { c: P2; r: number }[] {
   if (!p.cut?.holes.length || !facesView(view, p)) return [];
   return p.cut.holes.map((x) => ({ c: project(view, panelPoint(p, [x.x, x.y])), r: x.d / 2 }));
 }
