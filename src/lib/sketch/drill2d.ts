@@ -1,0 +1,154 @@
+import { holeCentre } from "@/lib/holes";
+import { sectionFrame, sectionReach } from "@/lib/joints";
+import { panelNormal, panelPoint, panelSize } from "@/lib/panels";
+import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
+import { CATCH_PX, settle, type DrillSpot } from "@/lib/viewer3d/drill";
+import { clamp, cross, dot, r1, sub, unitVector } from "@/lib/viewer3d/vec";
+import { project, unproject, type P2, type ViewDef } from "./views";
+
+/*
+ * Drilling in a 2D view: the drill goes straight into the drawing, through the side of a bar or the
+ * face of a plate that looks at the viewer. Where the click lands is caught on the middle and on the
+ * holes already there, as in 3D.
+ */
+
+/** A hole about to be drilled: where, the circle it shows as in the view, and what to say of it. */
+export interface DrillAim2D {
+  spot: DrillSpot;
+  c: P2;
+  r: number;
+  label: string;
+}
+
+/** The drill has to come this square to a side, as the cosine of the angle (as in 3D). */
+const SQUARE = 0.9998;
+
+const axisVec = (k: number): Vec3 => [0, 1, 2].map((j) => (j === k ? 1 : 0)) as Vec3;
+
+/** The direction out of the drawing, toward the one looking at it. */
+export function towardViewer(view: ViewDef): Vec3 {
+  const right = axisVec(view.u);
+  const up = view.flipV ? axisVec(view.v) : (axisVec(view.v).map((x) => -x) as Vec3);
+  return cross(right, up);
+}
+
+/** A model direction as it shows in the view (mm on screen per mm). */
+const onScreen = (view: ViewDef, v: Vec3): P2 => [v[view.u], view.flipV ? -v[view.v] : v[view.v]];
+
+const say = (...parts: string[]) => parts.filter(Boolean).join(" · ");
+
+/** Where a click at `p` on bar `index` would drill a hole `d` mm wide, or why it can't. `px` is mm per screen pixel. */
+export function aimBar(
+  view: ViewDef,
+  m: MemberDraft,
+  index: number,
+  profile: ProfileLite,
+  p: P2,
+  d: number,
+  px: number,
+): DrillAim2D | { error: string } | null {
+  const f = sectionFrame(m.a, m.b, m);
+  if (!f) return null;
+  const out = towardViewer(view);
+  if (Math.abs(dot(out, f.dir)) > 0.5) return { error: "Šipka se ovde vidi s kraja: buši je u drugom pogledu" };
+  const [nx, ny] = [dot(out, f.ex), dot(out, f.ey)];
+  const axis = Math.abs(nx) > Math.abs(ny) ? ("x" as const) : ("y" as const);
+  const along = axis === "x" ? nx : ny;
+  if (Math.abs(along) < SQUARE) return { error: "Nijedna strana šipke ne gleda pravo u ovaj pogled: buši je u 3D" };
+  const side = (along > 0 ? 1 : -1) as 1 | -1;
+
+  const [a2, b2] = [project(view, m.a), project(view, m.b)];
+  const ab: P2 = [b2[0] - a2[0], b2[1] - a2[1]];
+  const l2 = ab[0] ** 2 + ab[1] ** 2;
+  if (l2 < 0.25) return null;
+  const t = clamp(((p[0] - a2[0]) * ab[0] + (p[1] - a2[1]) * ab[1]) / l2, 0, 1);
+  const length = f.length;
+  const o = axis === "x" ? f.ey : f.ex;
+  const o2 = onScreen(view, o);
+  const o2len = o2[0] ** 2 + o2[1] ** 2;
+  const w: P2 = [p[0] - (a2[0] + ab[0] * t), p[1] - (a2[1] + ab[1] * t)];
+  const offRaw = o2len > 0.1 ? (w[0] * o2[0] + w[1] * o2[1]) / o2len : 0;
+
+  const reach = CATCH_PX * px;
+  const step = px < 0.5 ? 1 : px < 2 ? 5 : 10;
+  const had = m.holes ?? [];
+  const at = settle(
+    t * length,
+    [
+      { v: length / 2, label: "sredina šipke" },
+      ...had.flatMap((h) => [
+        { v: length - h.at, label: "simetrično sa rupom" },
+        { v: h.at, label: "u ravni rupe" },
+      ]),
+    ],
+    reach,
+    step,
+  );
+  const round = profile.kind === "round_tube" || profile.kind === "round_bar";
+  const wide = sectionReach(o, f, profile);
+  // A side only a few pixels wide on screen can't be aimed across: the hole goes in its middle.
+  const off =
+    round || (wide * 2) / px < 24
+      ? { v: 0, label: round ? "" : "po sredini" }
+      : settle(
+          offRaw,
+          [{ v: 0, label: "po sredini" }, ...had.filter((h) => h.axis === axis).map((h) => ({ v: h.off ?? 0, label: "u liniji sa rupom" }))],
+          Math.min(reach, wide * 0.5),
+          px < 0.5 ? 1 : 5,
+        );
+  const room = Math.max(0, wide - d / 2);
+  // The whole hole stays on the bar, not half past its end.
+  const edge = Math.min(d / 2, length / 2);
+  const spot = { kind: "bar" as const, index, at: r1(clamp(at.v, edge, length - edge)), axis, side, off: r1(clamp(off.v, -room, room)) };
+  const mm = Math.round(Math.min(spot.at, length - spot.at));
+  return {
+    spot,
+    c: project(view, holeCentre(m, f, { ...spot, d })),
+    r: d / 2,
+    label: say(`${mm} mm od kraja`, at.label, off.label),
+  };
+}
+
+/** Where a click at `p` on plate `index` would drill, or why it can't. */
+export function aimPlate(view: ViewDef, plate: PanelDraft, index: number, p: P2, d: number, px: number): DrillAim2D | { error: string } {
+  const along = dot(towardViewer(view), panelNormal(plate));
+  if (Math.abs(along) < SQUARE) return { error: "Ploča se ovde vidi s ivice: buši je u drugom pogledu" };
+  const { w, h } = panelSize(plate);
+  const [eu, ev] = [unitVector(plate.u), unitVector(plate.v)];
+  const rel = sub(unproject(view, p, plate.origin), plate.origin);
+  const reach = CATCH_PX * px;
+  const step = px < 0.5 ? 1 : px < 2 ? 5 : 10;
+  const had = plate.cut?.holes ?? [];
+  const x = settle(
+    dot(rel, eu),
+    [
+      { v: w / 2, label: "sredina širine" },
+      ...had.flatMap((q) => [
+        { v: q.x, label: "u liniji sa rupom" },
+        { v: w - q.x, label: "simetrično" },
+      ]),
+    ],
+    reach,
+    step,
+  );
+  const y = settle(
+    dot(rel, ev),
+    [
+      { v: h / 2, label: "sredina visine" },
+      ...had.flatMap((q) => [
+        { v: q.y, label: "u liniji sa rupom" },
+        { v: h - q.y, label: "simetrično" },
+      ]),
+    ],
+    reach,
+    step,
+  );
+  const spot = { kind: "plate" as const, index, x: r1(clamp(x.v, 0, w)), y: r1(clamp(y.v, 0, h)), side: (along > 0 ? 1 : -1) as 1 | -1 };
+  const edge = (v: number, size: number) => Math.round(Math.min(v, size - v));
+  return {
+    spot,
+    c: project(view, panelPoint(plate, [spot.x, spot.y])),
+    r: d / 2,
+    label: say(`${edge(spot.x, w)} i ${edge(spot.y, h)} mm od ivica`, x.label, y.label),
+  };
+}
