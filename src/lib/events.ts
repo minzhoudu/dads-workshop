@@ -8,6 +8,7 @@ export const EVENT_LABELS = {
   rejected: "Zahtev odbijen",
   blocked: "Nalog blokiran",
   unblocked: "Nalog odblokiran",
+  account_deleted: "Nalog obrisan",
   signed_in: "Prijava",
   limited: "Previše pokušaja",
   project_created: "Nov projekat",
