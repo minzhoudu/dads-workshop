@@ -129,7 +129,7 @@ async function Admin() {
                   {a.projects ?? 0}
                 </td>
                 <td className="text-right max-md:border-0 max-md:p-0 max-md:text-left">
-                  {!isAdminEmail(a.email) && <DecisionButtons userId={a.id} email={a.email} status={a.status} />}
+                  {!isAdminEmail(a.email) && <DecisionButtons userId={a.id} email={a.email} status={a.status} projects={a.projects ?? 0} />}
                 </td>
               </tr>
             ))}

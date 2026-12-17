@@ -18,7 +18,9 @@ type Profiles = Map<string, ProfileLite>;
 export type DrillDepth = "wall" | "bar" | "all";
 
 /** Where a hole goes: on a side of a bar, or on a plate from one of its faces (`side` 1 is the one its normal leaves). */
-export type DrillSpot = ({ kind: "bar"; index: number } & Pick<Hole, "at" | "axis" | "side"> & { off: number }) | { kind: "plate"; index: number; x: number; y: number; side: 1 | -1 };
+export type DrillSpot =
+  | ({ kind: "bar"; index: number } & Pick<Hole, "at" | "axis" | "side"> & { off: number })
+  | { kind: "plate"; index: number; x: number; y: number; side: 1 | -1 };
 
 /** Two pieces closer than this lie against each other, mm. */
 const TOUCH = 2;
@@ -74,7 +76,10 @@ function acrossPlate(p: PanelDraft, index: number, { c, dir }: Line): Crossed | 
 const sameSpot = (a: Omit<Hole, "d">, b: Omit<Hole, "d">) => a.axis === b.axis && Math.abs(a.at - b.at) < 1 && Math.abs((a.off ?? 0) - (b.off ?? 0)) < 1;
 
 /** The piece with a hole; one already at that very spot is drilled over. */
-const withHole = (m: MemberDraft, hole: Hole): MemberDraft => ({ ...m, holes: [...(m.holes ?? []).filter((h) => !sameSpot(h, hole) || (!hole.through && h.side !== hole.side)), hole] });
+const withHole = (m: MemberDraft, hole: Hole): MemberDraft => ({
+  ...m,
+  holes: [...(m.holes ?? []).filter((h) => !sameSpot(h, hole) || (!hole.through && h.side !== hole.side)), hole],
+});
 
 function plateWithHole(p: PanelDraft, x: number, y: number, d: number): PanelDraft {
   const { w, h } = panelSize(p);
@@ -94,10 +99,19 @@ function lineOf({ members, panels }: Drawing, spot: DrillSpot): Line | null {
 }
 
 /** The drawing with a hole `d` mm wide at `spot`, and how many bars and plates it went through. */
-export function drill(drawing: Drawing, byCode: Profiles, spot: DrillSpot, d: number, depth: DrillDepth): (Drawing & { bars: number; plates: number }) | { error: string } {
+export function drill(
+  drawing: Drawing,
+  byCode: Profiles,
+  spot: DrillSpot,
+  d: number,
+  depth: DrillDepth,
+): (Drawing & { bars: number; plates: number }) | { error: string } {
   const line = lineOf(drawing, spot);
   if (!line) return { error: "Ovde se ne može bušiti" };
-  const own = spot.kind === "bar" ? acrossBar(drawing.members[spot.index], spot.index, byCode.get(drawing.members[spot.index].profileCode), line, d) : acrossPlate(drawing.panels[spot.index], spot.index, line);
+  const own =
+    spot.kind === "bar"
+      ? acrossBar(drawing.members[spot.index], spot.index, byCode.get(drawing.members[spot.index].profileCode), line, d)
+      : acrossPlate(drawing.panels[spot.index], spot.index, line);
   if (!own) return { error: spot.kind === "bar" ? "Na tom mestu rupa promašuje profil" : "Rupa je van ploče" };
   let gone: Crossed[] = [own];
   if (depth === "wall" && own.bar) {
@@ -141,11 +155,14 @@ export interface DrillAim {
 }
 
 /** How near a line of symmetry the pointer has to be to be caught on it, px. */
-const CATCH_PX = 9;
+export const CATCH_PX = 9;
 
 /** The nearest of `marks` within `reach` of `v`, else `v` rounded to `step`. */
-function settle(v: number, marks: { v: number; label: string }[], reach: number, step: number): { v: number; label: string } {
-  const best = marks.reduce<{ v: number; label: string } | null>((b, m) => (Math.abs(m.v - v) <= reach && (!b || Math.abs(m.v - v) < Math.abs(b.v - v)) ? m : b), null);
+export function settle(v: number, marks: { v: number; label: string }[], reach: number, step: number): { v: number; label: string } {
+  const best = marks.reduce<{ v: number; label: string } | null>(
+    (b, m) => (Math.abs(m.v - v) <= reach && (!b || Math.abs(m.v - v) < Math.abs(b.v - v)) ? m : b),
+    null,
+  );
   return best ?? { v: Math.round(v / step) * step, label: "" };
 }
 
@@ -165,8 +182,30 @@ export function aimDrill(eye: Eye, x: number, y: number, scene: SnapScene, { mem
     if (Math.abs(side) < 0.5) return { error: "Buši se sa lica ploče, ne sa ivice" };
     const rel = sub(front.p, p.origin);
     const had = p.cut?.holes ?? [];
-    const at = settle(dot(rel, s.e[0]), [{ v: w / 2, label: "sredina širine" }, ...had.flatMap((q) => [{ v: q.x, label: "u liniji sa rupom" }, { v: w - q.x, label: "simetrično" }])], reach, step);
-    const up = settle(dot(rel, s.e[1]), [{ v: h / 2, label: "sredina visine" }, ...had.flatMap((q) => [{ v: q.y, label: "u liniji sa rupom" }, { v: h - q.y, label: "simetrično" }])], reach, step);
+    const at = settle(
+      dot(rel, s.e[0]),
+      [
+        { v: w / 2, label: "sredina širine" },
+        ...had.flatMap((q) => [
+          { v: q.x, label: "u liniji sa rupom" },
+          { v: w - q.x, label: "simetrično" },
+        ]),
+      ],
+      reach,
+      step,
+    );
+    const up = settle(
+      dot(rel, s.e[1]),
+      [
+        { v: h / 2, label: "sredina visine" },
+        ...had.flatMap((q) => [
+          { v: q.y, label: "u liniji sa rupom" },
+          { v: h - q.y, label: "simetrično" },
+        ]),
+      ],
+      reach,
+      step,
+    );
     const spot = { kind: "plate" as const, index: s.index, x: r1(clamp(at.v, 0, w)), y: r1(clamp(up.v, 0, h)), side: (side > 0 ? 1 : -1) as 1 | -1 };
     const edge = (v: number, size: number) => Math.round(Math.min(v, size - v));
     return {
@@ -191,12 +230,32 @@ export function aimDrill(eye: Eye, x: number, y: number, scene: SnapScene, { mem
   const had = m.holes ?? [];
   const at = settle(
     dot(rel, s.e[2]),
-    [{ v: length / 2, label: "sredina šipke" }, ...had.flatMap((h) => [{ v: length - h.at, label: "simetrično sa rupom" }, { v: h.at, label: "u ravni rupe" }])],
+    [
+      { v: length / 2, label: "sredina šipke" },
+      ...had.flatMap((h) => [
+        { v: length - h.at, label: "simetrično sa rupom" },
+        { v: h.at, label: "u ravni rupe" },
+      ]),
+    ],
     reach,
     step,
   );
-  const off = s.round ? { v: 0, label: "" } : settle(dot(rel, o), [{ v: 0, label: "po sredini" }, ...had.filter((h) => h.axis === axis).flatMap((h) => [{ v: h.off ?? 0, label: "u liniji sa rupom" }])], Math.min(reach, wide * 0.5), px < 0.5 ? 1 : 5);
-  const spot = { kind: "bar" as const, index: s.index, at: r1(clamp(at.v, 0, length)), axis, side, off: r1(clamp(off.v, -Math.max(0, wide - d / 2), Math.max(0, wide - d / 2))) };
+  const off = s.round
+    ? { v: 0, label: "" }
+    : settle(
+        dot(rel, o),
+        [{ v: 0, label: "po sredini" }, ...had.filter((h) => h.axis === axis).flatMap((h) => [{ v: h.off ?? 0, label: "u liniji sa rupom" }])],
+        Math.min(reach, wide * 0.5),
+        px < 0.5 ? 1 : 5,
+      );
+  const spot = {
+    kind: "bar" as const,
+    index: s.index,
+    at: r1(clamp(at.v, 0, length)),
+    axis,
+    side,
+    off: r1(clamp(off.v, -Math.max(0, wide - d / 2), Math.max(0, wide - d / 2))),
+  };
   const on = (t: number) => add(add(add(m.a, mul(s.e[2], t)), mul(o, spot.off)), mul(n, deep));
   const end = spot.at <= length / 2 ? "a" : "b";
   const mm = end === "a" ? spot.at : r1(length - spot.at);

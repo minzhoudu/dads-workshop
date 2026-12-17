@@ -1,11 +1,11 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { provisionUser } from "@/db/provision";
-import { session, user } from "@/db/schema";
+import { events, projects, session, user, verification } from "@/db/schema";
 import { isAdminEmail } from "@/lib/admin";
 import { logEvent, type EventKind } from "@/lib/events";
 import { requireAdmin } from "@/lib/session";
@@ -46,6 +46,30 @@ export async function decide(userId: string, what: Decision): Promise<{ ok: true
     if (d.what === "block") await db.delete(session).where(eq(session.userId, d.userId));
   }
   await logEvent(EVENT[d.what], { userId: d.what === "reject" ? undefined : d.userId, who: target.email });
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/**
+ * Deletes an account with everything that is its own: projects, price list, profiles, saved parts,
+ * settings, sign-ins, and its lines in the event log. Projects go first: their items point at the
+ * account's own price list, which the account takes with it.
+ */
+export async function deleteAccount(userId: string): Promise<{ ok: true } | { error: string }> {
+  const admin = await requireAdmin();
+  const p = z.string().min(1).max(100).safeParse(userId);
+  if (!p.success) return { error: "Neispravan zahtev." };
+  const [target] = await db.select({ id: user.id, email: user.email }).from(user).where(eq(user.id, p.data));
+  if (!target) return { error: "Nalog je već obrisan. Osvežite stranicu." };
+  if (target.id === admin.id || isAdminEmail(target.email)) return { error: "Administratorski nalog ne može da se obriše." };
+
+  await db.transaction(async (tx) => {
+    await tx.delete(projects).where(eq(projects.userId, target.id));
+    await tx.delete(events).where(or(eq(events.userId, target.id), eq(events.who, target.email)));
+    await tx.delete(verification).where(eq(verification.identifier, target.email));
+    await tx.delete(user).where(eq(user.id, target.id));
+  });
+  await logEvent("account_deleted", { userId: admin.id, who: admin.email });
   revalidatePath("/", "layout");
   return { ok: true };
 }

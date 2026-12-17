@@ -25,6 +25,10 @@ import { boundsOf, depthHalf, depthRange, outline, translate, viewHalf, type End
 import { dragEnd, turnInView } from "@/lib/sketch/turn2d";
 import { fittingMarks } from "@/lib/sketch/fittings2d";
 import { holeMarks } from "@/lib/sketch/holes2d";
+import { aimBar, aimPlate, type DrillAim2D } from "@/lib/sketch/drill2d";
+import { drill, type DrillDepth } from "@/lib/viewer3d/drill";
+import { Choice } from "@/components/viewer3d/ToolOverlay";
+import { NumberField } from "@/components/workspace/NumberField";
 import { canSlide, SLIDE_PX, slideAt, slideStart, slideText, slidTo, typedSlide, type SlideThing } from "@/lib/slide";
 import { faces, grid, measureFree, polar, segments, snapMeasure, snapPoint, type Face, type Seg, type Snap } from "@/lib/sketch/snap";
 import {
@@ -58,7 +62,7 @@ import {
   type ViewDef,
   type ViewKey,
 } from "@/lib/sketch/views";
-import { panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelDepth, panelMaterial, panelPath } from "@/lib/panels";
+import { panelCorners, PANEL_COLORS, PANEL_MATERIALS, panelDepth, panelHoles, panelMaterial, panelPath } from "@/lib/panels";
 import { fillPlace, openingAt } from "@/lib/openings";
 import { rectCut } from "@/lib/plates";
 import { withPlate } from "@/lib/viewer3d/rects";
@@ -155,7 +159,7 @@ type Drag =
       typed: string;
     };
 
-type Tool = "select" | "draw" | "plate" | "measure" | "angle" | "stretch";
+type Tool = "select" | "draw" | "plate" | "hole" | "measure" | "angle" | "stretch";
 
 /** A depth plane pieces lie in, e.g. the left or right side of a table in the side view. */
 interface Plane {
@@ -301,6 +305,10 @@ export function SketchEditor(props: SketchEditorProps) {
   const [ghostPlate, setGhostPlate] = useState<PanelDraft | null>(null);
   const [hint, setHint] = useState<Snap | null>(null);
   const [live, setLive] = useState<{ p: P2; text: string } | null>(null);
+  /** The "Rupa" tool: how wide and how deep it drills, and where a click would drill now. */
+  const [holeD, setHoleD] = useState(10);
+  const [drillDepth, setDrillDepth] = useState<DrillDepth>("bar");
+  const [drillAim, setDrillAim] = useState<DrillAim2D | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; p: P2; onMember: boolean; panel: number | null } | null>(null);
   const [marquee, setMarquee] = useState<{ a: P2; b: P2; inside: boolean } | null>(null);
   /** A dimension being changed by typing a new size (see ResizePopup). */
@@ -411,7 +419,8 @@ export function SketchEditor(props: SketchEditorProps) {
   if (wasEditing !== editing) {
     setWasEditing(editing);
     if (!editing) {
-      if (tool === "draw" || tool === "plate" || tool === "stretch") setTool("select");
+      if (tool === "draw" || tool === "plate" || tool === "hole" || tool === "stretch") setTool("select");
+      setDrillAim(null);
       setDrawStart(null);
       setCursor(null);
     }
@@ -958,6 +967,21 @@ export function SketchEditor(props: SketchEditorProps) {
     return hits;
   }
 
+  /** Where a click on `target` at `p` would drill with the "Rupa" tool, or why not there; null off every piece. */
+  function aimAt(target: Element, p: P2): DrillAim2D | { error: string } | null {
+    const memberAttr = target.closest("[data-member]")?.getAttribute("data-member");
+    if (memberAttr != null) {
+      const i = Number(memberAttr);
+      const profile = byCode.get(members[i]?.profileCode);
+      if (!profile) return null;
+      if (locked.has(i)) return { error: `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa` };
+      return aimBar(view, members[i], i, profile, p, holeD, pxSize);
+    }
+    const panelAttr = target.closest("[data-panel]")?.getAttribute("data-panel");
+    if (panelAttr != null && panels[Number(panelAttr)]) return aimPlate(view, panels[Number(panelAttr)], Number(panelAttr), p, holeD, pxSize);
+    return null;
+  }
+
   function onPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
     const mouse = e.pointerType === "mouse";
     if (resize) setResize(null);
@@ -1018,6 +1042,25 @@ export function SketchEditor(props: SketchEditorProps) {
       setProtractor({ pts: [...pts, t.p], cursor: null });
       setHint(t.snap);
       drag.current = null;
+      return;
+    }
+    if (editing && tool === "hole") {
+      drag.current = null;
+      const p = toSvg(e.clientX, e.clientY);
+      const aim = aimAt(e.target as Element, p);
+      setDrillAim(null);
+      if (!aim) return;
+      if ("error" in aim) {
+        setLive({ p, text: aim.error });
+        return;
+      }
+      const r = drill({ members, panels }, byCode, aim.spot, holeD, drillDepth);
+      if ("error" in r) {
+        setLive({ p, text: r.error });
+        return;
+      }
+      const through = r.bars + r.plates > 1 ? ` kroz ${r.bars + r.plates} dela` : "";
+      if (props.onDrawingChange(r.members, r.panels)) setLive({ p, text: `Rupa Ø${number(holeD)}${through}` });
       return;
     }
     const resizeAttr = (e.target as Element).closest("[data-resize]")?.getAttribute("data-resize");
@@ -1204,6 +1247,11 @@ export function SketchEditor(props: SketchEditorProps) {
         const t = drawTarget(toSvg(e.clientX, e.clientY), null, free);
         setCursor(t.p);
         setHint(t.snap);
+      } else if (editing && tool === "hole" && !d && e.pointerType === "mouse") {
+        const p = toSvg(e.clientX, e.clientY);
+        const aim = aimAt(e.target as Element, p);
+        setDrillAim(aim && !("error" in aim) ? aim : null);
+        setLive(aim && "error" in aim ? { p, text: aim.error } : null);
       } else if (tool === "measure" && !d && e.pointerType === "mouse") {
         const from = measure && !measure.done ? measure.a : null;
         const t = measureTarget(toSvg(e.clientX, e.clientY), from, free);
@@ -1812,11 +1860,13 @@ export function SketchEditor(props: SketchEditorProps) {
             setHint(null);
             if (t !== "measure") setMeasure(null);
             setProtractor(null);
+            setDrillAim(null);
           }}
           options={[
             { value: "select", label: "↖ Izbor" },
             ...(editing ? [{ value: "draw" as const, label: "✏ Crtaj" }] : []),
             ...(editing ? [{ value: "plate" as const, label: "▭ Ploča" }] : []),
+            ...(editing ? [{ value: "hole" as const, label: "◎ Rupa" }] : []),
             ...(editing ? [{ value: "stretch" as const, label: "⇥ Povuci" }] : []),
             { value: "measure", label: "📏 Meri" },
             { value: "angle", label: "📐 Ugao" },
@@ -1960,6 +2010,28 @@ export function SketchEditor(props: SketchEditorProps) {
             </div>
           )}
 
+          {editing && tool === "hole" && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
+              <label className="flex items-center gap-1.5">
+                Prečnik
+                <span className="w-24">
+                  <NumberField value={holeD} min={1} max={100} unit="Ø" onChange={setHoleD} className="[&_input]:py-1 [&_input]:text-xs" />
+                </span>
+              </label>
+              <Choice<DrillDepth>
+                label="Dubina"
+                value={drillDepth}
+                onChange={setDrillDepth}
+                options={[
+                  { value: "wall", label: "Jedan zid", title: "Samo zid cevi okrenut ka tebi" },
+                  { value: "bar", label: "Cela šipka", title: "Burgija prolazi kroz oba zida cevi" },
+                  { value: "all", label: "I deo ispod", title: "Rupa ide dalje kroz šipke i ploče koje leže iza ovog dela, u istoj liniji" },
+                ]}
+              />
+              <span>Klikni na šipku ili ploču: rupa se buši pravo u crtež, sa strane koja gleda ka tebi. Lepi se za sredinu i postojeće rupe.</span>
+            </div>
+          )}
+
           {editing && tool === "stretch" && (
             <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
               <button
@@ -2068,23 +2140,37 @@ export function SketchEditor(props: SketchEditorProps) {
               const on = activePanel === k || extraSet.has(k) || wholeSel.some((path) => within(p.assembly, path));
               const still = plateLocked(p, open);
               return (
-                <path
-                  key={`panel${k}`}
-                  data-panel={still ? undefined : k}
-                  opacity={still ? 0.22 : 1}
-                  d={panelPath(view, p)}
-                  fillRule="evenodd"
-                  fill={on ? "rgba(255,138,61,0.35)" : color.fill}
-                  fillOpacity={on ? 1 : 0.28}
-                  stroke={on ? "#ff8a3d" : color.stroke}
-                  strokeWidth={on ? 2 : 1}
-                  strokeDasharray={on ? undefined : "6 3"}
-                  vectorEffect="non-scaling-stroke"
-                  pointerEvents={still || drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
-                  style={{ cursor: platting ? "crosshair" : "pointer" }}
-                >
-                  <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}${p.assembly ? ` · sklop „${titleOf(p.assembly)}“` : ""}`}</title>
-                </path>
+                <g key={`panel${k}`} opacity={still ? 0.22 : 1}>
+                  <path
+                    data-panel={still ? undefined : k}
+                    d={panelPath(view, p)}
+                    fillRule="evenodd"
+                    fill={on ? "rgba(255,138,61,0.35)" : color.fill}
+                    fillOpacity={on ? 1 : 0.28}
+                    stroke={on ? "#ff8a3d" : color.stroke}
+                    strokeWidth={on ? 2 : 1}
+                    strokeDasharray={on ? undefined : "6 3"}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents={still || drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
+                    style={{ cursor: platting || (editing && tool === "hole") ? "crosshair" : "pointer" }}
+                  >
+                    <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}${p.assembly ? ` · sklop „${titleOf(p.assembly)}“` : ""}`}</title>
+                  </path>
+                  {/* Drilled holes stand out as on the bars; the plate's own fill is too faint to show them. */}
+                  {panelHoles(view, p).map((h, j) => (
+                    <circle
+                      key={j}
+                      cx={h.c[0]}
+                      cy={h.c[1]}
+                      r={h.r}
+                      fill="#04213d"
+                      stroke={on ? "#ff8a3d" : color.stroke}
+                      strokeWidth={1}
+                      vectorEffect="non-scaling-stroke"
+                      pointerEvents="none"
+                    />
+                  ))}
+                </g>
               );
             })}
 
@@ -2094,7 +2180,13 @@ export function SketchEditor(props: SketchEditorProps) {
             const fill = isSel ? "rgba(255,138,61,0.5)" : isHi ? "rgba(255,178,125,0.28)" : "rgba(186,230,253,0.12)";
             const stroke = isSel ? "#ff8a3d" : isHi ? "#ffb27d" : "#e0f2fe";
             const cur =
-              drawing || tool === "measure" || tool === "angle" ? "crosshair" : editing && tool === "stretch" ? "col-resize" : editing ? "move" : "pointer";
+              drawing || tool === "measure" || tool === "angle" || (editing && tool === "hole")
+                ? "crosshair"
+                : editing && tool === "stretch"
+                  ? "col-resize"
+                  : editing
+                    ? "move"
+                    : "pointer";
             return (
               <g key={s.i} data-member={s.dim ? undefined : s.i} style={{ cursor: cur }} opacity={s.dim ? 0.22 : 1} pointerEvents={s.dim ? "none" : undefined}>
                 {s.sec.endOn ? (
@@ -2390,6 +2482,70 @@ export function SketchEditor(props: SketchEditorProps) {
           )}
 
           {hint && <SnapMarker snap={hint} r={handleR} fs={fs} />}
+
+          {drillAim && editing && tool === "hole" && (
+            <g pointerEvents="none">
+              {drillAim.dims.map((m, k) => {
+                const dx = m.q[0] - m.p[0];
+                const dy = m.q[1] - m.p[1];
+                const l = Math.hypot(dx, dy) || 1;
+                // Square to the measure, toward the upper side on screen.
+                const n: P2 = dx >= 0 ? [dy / l, -dx / l] : [-dy / l, dx / l];
+                const tick = 5 * pxSize;
+                const mid: P2 = [(m.p[0] + m.q[0]) / 2 + n[0] * 8 * pxSize, (m.p[1] + m.q[1]) / 2 + n[1] * 8 * pxSize];
+                return (
+                  <g key={k} stroke="#7dd3fc" strokeWidth={1}>
+                    <line x1={m.p[0]} y1={m.p[1]} x2={m.q[0]} y2={m.q[1]} vectorEffect="non-scaling-stroke" />
+                    {[m.p, m.q].map((e, j) => (
+                      <line
+                        key={j}
+                        x1={e[0] - n[0] * tick}
+                        y1={e[1] - n[1] * tick}
+                        x2={e[0] + n[0] * tick}
+                        y2={e[1] + n[1] * tick}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ))}
+                    <text
+                      x={mid[0]}
+                      y={mid[1]}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={fs * 0.95}
+                      fill="#e0f2fe"
+                      fontWeight={600}
+                      stroke="#0c3a66"
+                      strokeWidth={fs * 0.3}
+                      paintOrder="stroke"
+                    >
+                      {number(m.mm)}
+                    </text>
+                  </g>
+                );
+              })}
+              <circle
+                cx={drillAim.c[0]}
+                cy={drillAim.c[1]}
+                r={drillAim.r}
+                fill="rgba(255,138,61,0.35)"
+                stroke="#ff8a3d"
+                strokeWidth={1.5}
+                vectorEffect="non-scaling-stroke"
+              />
+              <text
+                x={drillAim.c[0] + drillAim.r + 10 * pxSize}
+                y={drillAim.c[1] + drillAim.r + 18 * pxSize}
+                fontSize={fs * 1.1}
+                fill="#fff"
+                fontWeight={600}
+                stroke="#0c3a66"
+                strokeWidth={fs * 0.35}
+                paintOrder="stroke"
+              >
+                Ø{number(holeD)} · {drillAim.label}
+              </text>
+            </g>
+          )}
 
           {live && (
             <text

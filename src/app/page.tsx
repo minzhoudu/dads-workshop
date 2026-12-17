@@ -29,6 +29,7 @@ async function MyProjects() {
   return (
     <ProjectGrid
       projects={rows}
+      menu
       emptyMessage={
         <>
           Još nemate projekata.{" "}

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { loadCatalog, writeProjectContents } from "@/db/queries";
-import { parts, projects, settings } from "@/db/schema";
+import { parts, projectItems, projectMembers, projects, settings } from "@/db/schema";
 import { MAX_ASSEMBLY_PATH } from "@/lib/assembly";
 import { CUSTOM, getGenerator } from "@/lib/generators";
 import { logEvent } from "@/lib/events";
@@ -282,6 +282,74 @@ export async function deleteProject(id: number) {
   if (gone.length) await logEvent("project_deleted", { userId, who: email });
   revalidatePath("/");
   redirect("/");
+}
+
+const projectId = z.number().int().positive().max(MAX_ID);
+const NO_PROJECT = { error: "Projekat ne postoji." } as const;
+
+/** A row without the given columns, to insert it again as a new one. */
+function without<T extends object, K extends keyof T>(row: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(row).filter(([k]) => !keys.includes(k as K))) as Omit<T, K>;
+}
+
+/** A copy of one of the user's projects, with its drawing, items and price, named "… (kopija)" and back to "U pripremi". */
+export async function duplicateProject(id: number): Promise<{ id: number } | { error: string }> {
+  const { id: userId, email } = await getCurrentUser();
+  if (!projectId.safeParse(id).success) return NO_PROJECT;
+  const copy = await db.transaction(async (tx) => {
+    const [source] = await tx
+      .select()
+      .from(projects)
+      .where(and(eq(projects.id, id), eq(projects.userId, userId), ne(projects.status, "template")));
+    if (!source) return null;
+    const [row] = await tx
+      .insert(projects)
+      .values({
+        ...without(source, "id", "createdAt", "updatedAt", "saveId"),
+        name: `${source.name} (kopija)`.slice(0, MAX_NAME),
+        status: "draft",
+      })
+      .returning({ id: projects.id });
+    const members = await tx.select().from(projectMembers).where(eq(projectMembers.projectId, id));
+    if (members.length) await tx.insert(projectMembers).values(members.map((m) => ({ ...without(m, "id"), projectId: row.id })));
+    const items = await tx.select().from(projectItems).where(eq(projectItems.projectId, id));
+    if (items.length) await tx.insert(projectItems).values(items.map((i) => ({ ...without(i, "id"), projectId: row.id })));
+    return row.id;
+  });
+  if (copy === null) return NO_PROJECT;
+  await logEvent("project_created", { userId, who: email });
+  revalidatePath("/");
+  return { id: copy };
+}
+
+/**
+ * Changes a project's name or status from the list. A new save mark tells a page open on the
+ * project elsewhere that it changed, so its autosave does not quietly put the old name back.
+ */
+async function changeProject(id: number, change: { name: string } | { status: SavePayload["status"] }): Promise<{ ok: true } | { error: string }> {
+  const userId = await requireUserId();
+  if (!projectId.safeParse(id).success) return NO_PROJECT;
+  const done = await db
+    .update(projects)
+    .set({ ...change, saveId: crypto.randomUUID(), updatedAt: new Date() })
+    .where(and(eq(projects.id, id), eq(projects.userId, userId), ne(projects.status, "template")))
+    .returning({ id: projects.id });
+  if (!done.length) return NO_PROJECT;
+  revalidatePath("/");
+  revalidatePath(`/projekti/${id}`);
+  return { ok: true };
+}
+
+export async function renameProject(id: number, name: string) {
+  const parsed = saveSchema.shape.name.safeParse(name);
+  if (!parsed.success) return { error: `Naziv mora imati od 1 do ${MAX_NAME} znakova.` };
+  return changeProject(id, { name: parsed.data });
+}
+
+export async function setProjectStatus(id: number, status: SavePayload["status"]) {
+  const parsed = saveSchema.shape.status.safeParse(status);
+  if (!parsed.success) return { error: "Nepoznat status." };
+  return changeProject(id, { status: parsed.data });
 }
 
 export async function createCustomProject() {
