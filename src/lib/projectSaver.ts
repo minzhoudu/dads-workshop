@@ -1,7 +1,7 @@
 import { revalidateProject, saveProject, type SavePayload, type SaveResult } from "@/app/actions";
 
-/** Wait after the last change before saving, so a drag or typing saves once. */
-const DELAY_MS = 1000;
+/** Wait after the last change before saving, so a drag, typing or a few quick changes save once. */
+const DELAY_MS = 2000;
 /** Waits between tries while the server cannot be reached; the last one repeats. */
 const RETRY_MS = [3_000, 10_000, 30_000, 60_000];
 

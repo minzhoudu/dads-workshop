@@ -1,8 +1,10 @@
-import { and, asc, desc, eq, isNull, ne, or, type Column } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, or, sql, type Column } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import type { CatalogItemLite, ItemDraft, MemberDraft, ProfileLite, SettingsLite } from "@/lib/types";
 import { groupsAsAssemblies } from "@/lib/generators";
 import { db } from "./index";
 import { provisionUser } from "./provision";
+import { diffRows } from "./rowDiff";
 import { catalogItems, profiles, projectItems, projectMembers, projects, settings } from "./schema";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -112,60 +114,92 @@ export async function getProject(id: number, userId: string) {
 
 export type ProjectDetail = NonNullable<Awaited<ReturnType<typeof getProject>>>;
 
-/** Replaces a project's members and items, linking them to the owner's profiles and catalog entries. */
+/** As the number columns keep it (3 decimals), so that a stored value and a new one compare equal. */
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** Every column of the table but `keep`, set to the value the insert came with. */
+function setToExcluded(table: PgTable, ...keep: string[]) {
+  return Object.fromEntries(
+    Object.entries(getTableColumns(table))
+      .filter(([key]) => !keep.includes(key))
+      .map(([key, col]) => [key, sql`excluded.${sql.identifier(col.name)}`]),
+  );
+}
+
+/**
+ * Makes a project's members and items the given ones, linked to the owner's profiles and catalog
+ * entries. Only rows that differ are written: autosave runs after every change, mostly of one piece.
+ * The caller holds the project's row (by having inserted or updated it), so two saves cannot mix.
+ */
 export async function writeProjectContents(tx: Tx, projectId: number, owner: string | null, members: MemberDraft[], items: ItemDraft[]) {
-  const [profileRows, catalogRows] = await Promise.all([
+  const [profileRows, catalogRows, storedMembers, storedItems] = await Promise.all([
     tx.select({ id: profiles.id, code: profiles.code }).from(profiles).where(ownedBy(profiles.userId, owner)),
     tx.select({ id: catalogItems.id, code: catalogItems.code }).from(catalogItems).where(ownedBy(catalogItems.userId, owner)),
+    tx.select().from(projectMembers).where(eq(projectMembers.projectId, projectId)).orderBy(asc(projectMembers.sortOrder), asc(projectMembers.id)),
+    tx.select().from(projectItems).where(eq(projectItems.projectId, projectId)).orderBy(asc(projectItems.sortOrder), asc(projectItems.id)),
   ]);
   const profileId = new Map(profileRows.map((p) => [p.code, p.id]));
   const catalogId = new Map(catalogRows.map((c) => [c.code, c.id]));
 
-  await tx.delete(projectMembers).where(eq(projectMembers.projectId, projectId));
-  await tx.delete(projectItems).where(eq(projectItems.projectId, projectId));
+  const memberRows = members.map((m) => {
+    const pid = profileId.get(m.profileCode);
+    if (!pid) throw new Error(`Nepoznat profil: ${m.profileCode}`);
+    return {
+      projectId,
+      profileId: pid,
+      groupName: m.group,
+      assembly: m.assembly || null,
+      label: m.label,
+      x1: r3(m.a[0]),
+      y1: r3(m.a[1]),
+      z1: r3(m.a[2]),
+      x2: r3(m.b[0]),
+      y2: r3(m.b[1]),
+      z2: r3(m.b[2]),
+      miterA: !!m.miterA,
+      miterB: !!m.miterB,
+      fitA: !!m.fitA,
+      fitB: !!m.fitB,
+      turned: !!m.turned,
+      rollDeg: r3(m.roll ?? 0),
+      holes: m.holes ?? [],
+      fittings: m.fittings ?? [],
+    };
+  });
+  const itemRows = items.map((it) => ({
+    projectId,
+    catalogItemId: it.catalogCode ? (catalogId.get(it.catalogCode) ?? null) : null,
+    name: it.name,
+    quantity: r3(it.quantity),
+    unit: it.unit,
+    unitPrice: r3(it.unitPrice),
+    generated: it.generated,
+  }));
 
-  if (members.length) {
-    await tx.insert(projectMembers).values(
-      members.map((m, i) => {
-        const pid = profileId.get(m.profileCode);
-        if (!pid) throw new Error(`Nepoznat profil: ${m.profileCode}`);
-        return {
-          projectId,
-          profileId: pid,
-          groupName: m.group,
-          assembly: m.assembly || null,
-          label: m.label,
-          x1: m.a[0],
-          y1: m.a[1],
-          z1: m.a[2],
-          x2: m.b[0],
-          y2: m.b[1],
-          z2: m.b[2],
-          miterA: !!m.miterA,
-          miterB: !!m.miterB,
-          fitA: !!m.fitA,
-          fitB: !!m.fitB,
-          turned: !!m.turned,
-          rollDeg: m.roll ?? 0,
-          holes: m.holes ?? [],
-          fittings: m.fittings ?? [],
-          sortOrder: i,
-        };
-      }),
-    );
-  }
-  if (items.length) {
-    await tx.insert(projectItems).values(
-      items.map((it, i) => ({
-        projectId,
-        catalogItemId: it.catalogCode ? (catalogId.get(it.catalogCode) ?? null) : null,
-        name: it.name,
-        quantity: it.quantity,
-        unit: it.unit,
-        unitPrice: it.unitPrice,
-        generated: it.generated,
-        sortOrder: i,
-      })),
-    );
-  }
+  const m = diffRows(storedMembers, memberRows, withoutPlace);
+  if (m.remove.length) await tx.delete(projectMembers).where(inArray(projectMembers.id, m.remove));
+  // An insert that always meets its own row: it changes many rows, each to its own values, in one statement.
+  if (m.update.length)
+    await tx
+      .insert(projectMembers)
+      .values(m.update)
+      .onConflictDoUpdate({ target: projectMembers.id, set: setToExcluded(projectMembers, "id", "projectId") });
+  if (m.insert.length) await tx.insert(projectMembers).values(m.insert);
+
+  const it = diffRows(storedItems, itemRows, withoutPlace);
+  if (it.remove.length) await tx.delete(projectItems).where(inArray(projectItems.id, it.remove));
+  if (it.update.length)
+    await tx
+      .insert(projectItems)
+      .values(it.update)
+      .onConflictDoUpdate({ target: projectItems.id, set: setToExcluded(projectItems, "id", "projectId") });
+  if (it.insert.length) await tx.insert(projectItems).values(it.insert);
+}
+
+/** What a stored row says, without which row it is and where in the order. */
+function withoutPlace<T extends { id: number; sortOrder: number }>(row: T): Omit<T, "id" | "sortOrder"> {
+  const content: Partial<T> = { ...row };
+  delete content.id;
+  delete content.sortOrder;
+  return content as Omit<T, "id" | "sortOrder">;
 }
