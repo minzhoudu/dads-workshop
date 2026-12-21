@@ -81,6 +81,9 @@ export function productKey(url: string): string | null {
   }
 }
 
+/** A link to a product of Čelik Soko, whose listings hold all of its steel. */
+export const isCelikSoko = (url: string) => !!productKey(url)?.startsWith("celiksoko.rs/");
+
 /** Product cards of a Čelik Soko listing page, keyed by productKey. */
 export function parseCelikSokoListing(html: string): Map<string, ShopPrice> {
   const out = new Map<string, ShopPrice>();
@@ -150,13 +153,22 @@ async function listing(url: string): Promise<Map<string, ShopPrice>> {
  * Looks up the current price of every link, giving out each result (with the links it is for, as they
  * were given) as soon as it is known. Links absent from the Čelik Soko listings are read from their
  * own pages. No page is asked for after the time `until`; links not reached by then get no result.
+ *
+ * `alsoListed` are links looked for only in the listings read anyway: however many there are, they
+ * cost the shop no request, and those not listed get no result.
  */
-export async function* lookupPrices(urls: string[], until: number): AsyncGenerator<{ urls: string[]; result: LookupResult }> {
+export async function* lookupPrices(urls: string[], until: number, alsoListed: string[] = []): AsyncGenerator<{ urls: string[]; result: LookupResult }> {
   const wanted = new Map<string, string[]>(); // productKey → links
   for (const url of new Set(urls)) {
     const key = productKey(url);
     if (!key) yield { urls: [url], result: { ok: false, reason: "neispravan link" } };
     else wanted.set(key, [...(wanted.get(key) ?? []), url]);
+  }
+
+  const own = new Set(wanted.keys());
+  for (const url of new Set(alsoListed)) {
+    const key = productKey(url);
+    if (key && !wanted.get(key)?.includes(url)) wanted.set(key, [...(wanted.get(key) ?? []), url]);
   }
 
   const inSoko = () => [...wanted.keys()].some((k) => k.startsWith("celiksoko.rs/"));
@@ -177,7 +189,8 @@ export async function* lookupPrices(urls: string[], until: number): AsyncGenerat
     }
   }
 
-  for (const [, links] of wanted) {
+  for (const [key, links] of wanted) {
+    if (!own.has(key)) continue;
     if (Date.now() > until) return;
     let result: LookupResult;
     try {

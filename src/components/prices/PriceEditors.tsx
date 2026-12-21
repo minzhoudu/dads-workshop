@@ -195,7 +195,7 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
             />
           </Field>
         </div>
-        <Field label="Link do proizvoda (nije obavezno)" hint="Ako je iz prodavnice Čelik Soko, „Povuci cene“ će je osvežavati.">
+        <Field label="Link do proizvoda (nije obavezno)" hint="Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.">
           <input className="input" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
         <Footer error={error} pending={pending} deleting={deleting} editing={!!row} onDelete={remove} onClose={onClose} />
@@ -288,7 +288,7 @@ export function CatalogEditor({
         <Field label={`Cena, din / ${unit.trim() || "jed."}`}>
           <input className="input text-right font-mono" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         </Field>
-        <Field label="Link do proizvoda (nije obavezno)" hint="Ako je iz prodavnice Čelik Soko, „Povuci cene“ će je osvežavati.">
+        <Field label="Link do proizvoda (nije obavezno)" hint="Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.">
           <input className="input" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
         <Footer error={error} pending={pending} deleting={deleting} editing={!!row} onDelete={remove} onClose={onClose} />

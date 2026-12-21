@@ -134,6 +134,13 @@
       "when": 1797364065195,
       "tag": "0018_labor_fixed",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797895594297,
+      "tag": "0019_lock_manual_prices",
+      "breakpoints": true
     }
   ]
 }

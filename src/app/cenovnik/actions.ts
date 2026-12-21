@@ -1,12 +1,11 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { catalogItems, profileKind, profiles, projectItems, projectMembers, projects } from "@/db/schema";
 import { dimsError, profileCode, storedSize } from "@/lib/prices/profileSpec";
-import { lookupPrices, type LookupResult } from "@/lib/prices/shop";
 import { requireUserId } from "@/lib/session";
 
 const kindSchema = z.enum(["profile", "catalog"]);
@@ -25,22 +24,26 @@ function refreshAll() {
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
-export async function setPrice(kind: PriceKind, id: number, price: number, source: "manual" | "shop" = "manual") {
-  const p = z
-    .object({ kind: kindSchema, id: z.number().int().positive(), price: z.number().positive().max(10_000_000) })
-    .safeParse({ kind, id, price });
+/**
+ * A price typed by hand on an entry with a shop link is locked: the administrator's refresh, which
+ * reaches everybody's price lists, would otherwise take it away. The user can unlock it.
+ */
+const lockLinked = (t: ReturnType<typeof tableOf>) => or(t.priceLocked, isNotNull(t.sourceUrl))!.mapWith(Boolean);
+
+export async function setPrice(kind: PriceKind, id: number, price: number) {
+  const p = z.object({ kind: kindSchema, id: z.number().int().positive(), price: z.number().positive().max(10_000_000) }).safeParse({ kind, id, price });
   if (!p.success) return { error: "Neispravna cena." };
   const userId = await requireUserId();
-  const at = { priceSource: source, priceUpdatedAt: new Date() } as const;
+  const at = manual();
   if (kind === "profile")
     await db
       .update(profiles)
-      .set({ pricePerKg: r3(price), ...at })
+      .set({ pricePerKg: r3(price), ...at, priceLocked: lockLinked(profiles) })
       .where(ownRow(profiles, id, userId));
   else
     await db
       .update(catalogItems)
-      .set({ unitPrice: r2(price), ...at })
+      .set({ unitPrice: r2(price), ...at, priceLocked: lockLinked(catalogItems) })
       .where(ownRow(catalogItems, id, userId));
   refreshAll();
   return { ok: true as const };
@@ -145,7 +148,7 @@ export async function saveProfile(input: ProfileInput, id?: number): Promise<Sav
   await db
     .update(profiles)
     // The code stays: the drawings, also ones open right now, know the profile by it.
-    .set({ ...values, ...(prev.pricePerKg !== values.pricePerKg ? manual() : {}) })
+    .set({ ...values, ...(prev.pricePerKg !== values.pricePerKg ? { ...manual(), priceLocked: prev.priceLocked || !!values.sourceUrl } : {}) })
     .where(ownRow(profiles, id, userId));
   refreshAll();
   return { ok: true, id };
@@ -167,7 +170,10 @@ export async function deleteProfile(id: number): Promise<{ ok: true } | { error:
     .innerJoin(projects, eq(projects.id, projectMembers.projectId))
     .where(and(eq(projectMembers.profileId, id), eq(projects.userId, userId)));
   if (used.length) {
-    const names = used.slice(0, 3).map((u) => `„${u.name}“`).join(", ");
+    const names = used
+      .slice(0, 3)
+      .map((u) => `„${u.name}“`)
+      .join(", ");
     return { error: `Profil se koristi u projektima: ${names}${used.length > 3 ? ` i još ${used.length - 3}` : ""}. Prvo ga zamenite u njima.` };
   }
   const gone = await db
@@ -196,13 +202,13 @@ export async function saveCatalogItem(input: CatalogInput, id?: number): Promise
     return { ok: true, id: row.id };
   }
   const [prev] = await db
-    .select({ price: catalogItems.unitPrice })
+    .select({ price: catalogItems.unitPrice, locked: catalogItems.priceLocked })
     .from(catalogItems)
     .where(and(ownRow(catalogItems, id, userId), eq(catalogItems.custom, true)));
   if (!prev) return { error: "Menjati se mogu samo stavke koje ste sami dodali." };
   await db
     .update(catalogItems)
-    .set({ ...values, ...(prev.price !== values.unitPrice ? manual() : {}) })
+    .set({ ...values, ...(prev.price !== values.unitPrice ? { ...manual(), priceLocked: prev.locked || !!values.sourceUrl } : {}) })
     .where(ownRow(catalogItems, id, userId));
   refreshAll();
   return { ok: true, id };
@@ -227,145 +233,4 @@ export async function deleteCatalogItem(id: number): Promise<{ ok: true } | { er
   if (!found) return { error: "Brisati se mogu samo stavke koje ste sami dodali." };
   refreshAll();
   return { ok: true };
-}
-
-export type RefreshStatus = "updated" | "unchanged" | "locked" | "suspicious" | "failed";
-
-export interface RefreshRow {
-  kind: PriceKind;
-  id: number;
-  name: string;
-  status: RefreshStatus;
-  oldPrice: number;
-  /** Price the shop implies, in the entry's own unit (din/kg for profiles). */
-  newPrice: number | null;
-  /** The shop's own price and product name, e.g. "1.944 din za šipku 6 m". */
-  shopName?: string;
-  shopPrice?: number;
-  note?: string;
-}
-
-export interface RefreshReport {
-  checkedAt: string;
-  rows: RefreshRow[];
-  /** Linked entries not reached in the time of one call; calling again with `done` goes on with them. */
-  left: number;
-  /** Entries with no shop link, which the button cannot update. */
-  withoutLink: number;
-}
-
-/** A jump this large is more likely a wrong link or a misread page than a real price change. */
-const SUSPICIOUS_CHANGE = 0.4;
-
-/** How long one call keeps asking the shops, well within the page's `maxDuration`. */
-const REFRESH_MS = 75_000;
-
-const doneSchema = z.array(z.string().max(40)).max(10_000).catch([]);
-
-/**
- * Reads the shops and writes every price as it is found. One call works for a limited time; `done`
- * names the entries ("profile-12") earlier calls of the same refresh have dealt with.
- */
-export async function refreshPrices(done: string[] = []): Promise<RefreshReport> {
-  const until = Date.now() + REFRESH_MS;
-  const skip = new Set(doneSchema.parse(done));
-  const userId = await requireUserId();
-  const [profileRows, catalogRows] = await Promise.all([
-    db.select().from(profiles).where(eq(profiles.userId, userId)),
-    db.select().from(catalogItems).where(eq(catalogItems.userId, userId)),
-  ]);
-
-  type Entry = {
-    kind: PriceKind;
-    id: number;
-    name: string;
-    url: string | null;
-    locked: boolean;
-    price: number;
-    wasEstimate: boolean;
-    kgPerBar?: (barM: number | null) => number;
-  };
-  const entries: Entry[] = [
-    ...profileRows.map((p) => ({
-      kind: "profile" as const,
-      id: p.id,
-      name: p.name,
-      url: p.sourceUrl,
-      locked: p.priceLocked,
-      price: p.pricePerKg,
-      wasEstimate: p.priceSource === "estimate",
-      kgPerBar: (barM: number | null) => p.weightKgPerM * (barM ?? p.stockLengthMm / 1000),
-    })),
-    ...catalogRows.map((c) => ({
-      kind: "catalog" as const,
-      id: c.id,
-      name: c.name,
-      url: c.sourceUrl,
-      locked: c.priceLocked,
-      price: c.unitPrice,
-      wasEstimate: c.priceSource === "estimate",
-    })),
-  ];
-
-  const linked = entries.filter((e) => e.url);
-  const todo = linked.filter((e) => !skip.has(`${e.kind}-${e.id}`));
-  const now = new Date();
-  // Locked entries are not even looked up: the shop is asked only for what may change.
-  const rows: RefreshRow[] = todo
-    .filter((e) => e.locked)
-    .map((e) => ({ kind: e.kind, id: e.id, name: e.name, oldPrice: e.price, status: "locked", newPrice: null }));
-  const open = todo.filter((e) => !e.locked);
-
-  async function apply(e: Entry, res: LookupResult) {
-    const base = { kind: e.kind, id: e.id, name: e.name, oldPrice: e.price };
-    if (!res.ok) {
-      rows.push({ ...base, status: "failed", newPrice: null, note: res.reason });
-      return;
-    }
-    const { item } = res;
-    const kgPerBar = e.kgPerBar?.(item.barLengthM);
-    const shop = { shopName: item.name, shopPrice: item.price };
-    // Compared as the shop's own price (a whole bar), so per-kg rounding is not a change.
-    const oldShopPrice = kgPerBar ? e.price * kgPerBar : e.price;
-    const t = tableOf(e.kind);
-    if (Math.abs(oldShopPrice - item.price) < 0.5) {
-      await db
-        .update(t)
-        .set({ priceSource: "shop", priceUpdatedAt: now })
-        .where(ownRow(t, e.id, userId));
-      rows.push({ ...base, ...shop, status: "unchanged", newPrice: e.price });
-      return;
-    }
-    const newPrice = kgPerBar ? r3(item.price / kgPerBar) : r2(item.price);
-    if (!(newPrice > 0 && Number.isFinite(newPrice))) {
-      rows.push({ ...base, ...shop, status: "failed", newPrice: null, note: "cena na stranici nije ispravna" });
-      return;
-    }
-    const change = Math.abs(newPrice / e.price - 1);
-    // A rough estimate may be far off, so only real prices are guarded against big jumps.
-    // Written so that a change that cannot be worked out (no usable old price) also waits for a look.
-    if (!(change <= SUSPICIOUS_CHANGE) && !e.wasEstimate) {
-      const by = Number.isFinite(change) ? `promena ${Math.round(change * 100)} %` : "stara cena nije ispravna";
-      rows.push({ ...base, ...shop, status: "suspicious", newPrice, note: `${by} – proveri link` });
-      return;
-    }
-    const set = e.kind === "profile" ? { pricePerKg: newPrice } : { unitPrice: newPrice };
-    await db
-      .update(t)
-      .set({ ...set, priceSource: "shop", priceUpdatedAt: now })
-      // Locked by the user while the shops were being read: left as it is.
-      .where(and(ownRow(t, e.id, userId), eq(t.priceLocked, false)));
-    rows.push({ ...base, ...shop, status: "updated", newPrice });
-  }
-
-  for await (const { urls, result } of lookupPrices(
-    open.map((e) => e.url!),
-    until,
-  )) {
-    const links = new Set(urls);
-    for (const e of open) if (links.has(e.url!)) await apply(e, result);
-  }
-
-  refreshAll();
-  return { checkedAt: now.toISOString(), rows, left: todo.length - rows.length, withoutLink: entries.length - linked.length };
 }

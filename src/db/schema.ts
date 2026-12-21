@@ -107,9 +107,9 @@ export const priceSource = pgEnum("price_source", ["estimate", "manual", "shop"]
 const priceTracking = () => ({
   priceSource: priceSource("price_source").notNull().default("estimate"),
   priceUpdatedAt: timestamp("price_updated_at", { withTimezone: true }),
-  /** Product page in an online shop; "Povuci cene" reads the price from it. */
+  /** Product page in an online shop; the administrator's "Povuci cene" reads the price from it. */
   sourceUrl: text("source_url"),
-  /** Locked prices are never changed by "Povuci cene". */
+  /** Locked prices are never changed by "Povuci cene"; one typed by hand over a shop price is locked. */
   priceLocked: boolean("price_locked").notNull().default(false),
   /** Added by the user, not copied from the default price list: it may be edited and deleted. */
   custom: boolean("custom").notNull().default(false),
