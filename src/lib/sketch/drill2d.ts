@@ -1,3 +1,5 @@
+import { tr } from "@/lib/i18n";
+import { toUnit } from "@/lib/format";
 import { holeCentre } from "@/lib/holes";
 import { sectionFrame, sectionReach, type SectionFrame } from "@/lib/joints";
 import { panelNormal, panelPoint, panelSize } from "@/lib/panels";
@@ -52,7 +54,7 @@ const plateFaces = (view: ViewDef, plate: PanelDraft) => Math.abs(dot(towardView
 /** "u pogledu „Odozgo“" for the first view where `ok`, else "u 3D". */
 function elsewhere(ok: (view: ViewDef) => boolean): string {
   const v = VIEWS.find(ok);
-  return v ? `u pogledu „${v.short}“` : "u 3D";
+  return v ? tr("u pogledu „{0}“", v.short) : tr("u 3D");
 }
 
 /** The drill has to come this square to a side, as the cosine of the angle (as in 3D). */
@@ -85,11 +87,23 @@ export function aimBar(
   const f = sectionFrame(m.a, m.b, m);
   if (!f) return null;
   const out = towardViewer(view);
-  if (Math.abs(dot(out, f.dir)) > 0.5) return { error: `Šipka se ovde vidi s kraja: buši je ${elsewhere((v) => barFaces(v, f))}` };
+  if (Math.abs(dot(out, f.dir)) > 0.5)
+    return {
+      error: tr(
+        "Šipka se ovde vidi s kraja: buši je {0}",
+        elsewhere((v) => barFaces(v, f)),
+      ),
+    };
   const [nx, ny] = [dot(out, f.ex), dot(out, f.ey)];
   const axis = Math.abs(nx) > Math.abs(ny) ? ("x" as const) : ("y" as const);
   const along = axis === "x" ? nx : ny;
-  if (Math.abs(along) < SQUARE) return { error: `Nijedna strana šipke ne gleda pravo u ovaj pogled: buši je ${elsewhere((v) => barFaces(v, f))}` };
+  if (Math.abs(along) < SQUARE)
+    return {
+      error: tr(
+        "Nijedna strana šipke ne gleda pravo u ovaj pogled: buši je {0}",
+        elsewhere((v) => barFaces(v, f)),
+      ),
+    };
   const side = (along > 0 ? 1 : -1) as 1 | -1;
 
   const [a2, b2] = [project(view, m.a), project(view, m.b)];
@@ -110,10 +124,10 @@ export function aimBar(
   const at = settle(
     t * length,
     [
-      { v: length / 2, label: "sredina šipke" },
+      { v: length / 2, label: tr("sredina šipke") },
       ...had.flatMap((h) => [
-        { v: length - h.at, label: "simetrično sa rupom" },
-        { v: h.at, label: "u ravni rupe" },
+        { v: length - h.at, label: tr("simetrično sa rupom") },
+        { v: h.at, label: tr("u ravni rupe") },
       ]),
     ],
     reach,
@@ -124,10 +138,10 @@ export function aimBar(
   // A side only a few pixels wide on screen can't be aimed across: the hole goes in its middle.
   const off =
     round || (wide * 2) / px < 24
-      ? { v: 0, label: round ? "" : "po sredini" }
+      ? { v: 0, label: round ? "" : tr("po sredini") }
       : settle(
           offRaw,
-          [{ v: 0, label: "po sredini" }, ...had.filter((h) => h.axis === axis).map((h) => ({ v: h.off ?? 0, label: "u liniji sa rupom" }))],
+          [{ v: 0, label: tr("po sredini") }, ...had.filter((h) => h.axis === axis).map((h) => ({ v: h.off ?? 0, label: tr("u liniji sa rupom") }))],
           Math.min(reach, wide * 0.5),
           px < 0.5 ? 1 : 5,
         );
@@ -149,7 +163,7 @@ export function aimBar(
     spot,
     c: project(view, centre),
     r: d / 2,
-    label: say(`${mm} mm od kraja`, at.label, off.label),
+    label: say(tr("{0} mm od kraja", toUnit(mm)), at.label, off.label),
     dims: dimsAlong(
       spot.at,
       had.map((h) => h.at),
@@ -162,7 +176,13 @@ export function aimBar(
 /** Where a click at `p` on plate `index` would drill, or why it can't. */
 export function aimPlate(view: ViewDef, plate: PanelDraft, index: number, p: P2, d: number, px: number): DrillAim2D | { error: string } {
   const along = dot(towardViewer(view), panelNormal(plate));
-  if (Math.abs(along) < SQUARE) return { error: `Ploča se ovde vidi s ivice: buši je ${elsewhere((v) => plateFaces(v, plate))}` };
+  if (Math.abs(along) < SQUARE)
+    return {
+      error: tr(
+        "Ploča se ovde vidi s ivice: buši je {0}",
+        elsewhere((v) => plateFaces(v, plate)),
+      ),
+    };
   const { w, h } = panelSize(plate);
   const [eu, ev] = [unitVector(plate.u), unitVector(plate.v)];
   const rel = sub(unproject(view, p, plate.origin), plate.origin);
@@ -172,10 +192,10 @@ export function aimPlate(view: ViewDef, plate: PanelDraft, index: number, p: P2,
   const x = settle(
     dot(rel, eu),
     [
-      { v: w / 2, label: "sredina širine" },
+      { v: w / 2, label: tr("sredina širine") },
       ...had.flatMap((q) => [
-        { v: q.x, label: "u liniji sa rupom" },
-        { v: w - q.x, label: "simetrično" },
+        { v: q.x, label: tr("u liniji sa rupom") },
+        { v: w - q.x, label: tr("simetrično") },
       ]),
     ],
     reach,
@@ -184,24 +204,24 @@ export function aimPlate(view: ViewDef, plate: PanelDraft, index: number, p: P2,
   const y = settle(
     dot(rel, ev),
     [
-      { v: h / 2, label: "sredina visine" },
+      { v: h / 2, label: tr("sredina visine") },
       ...had.flatMap((q) => [
-        { v: q.y, label: "u liniji sa rupom" },
-        { v: h - q.y, label: "simetrično" },
+        { v: q.y, label: tr("u liniji sa rupom") },
+        { v: h - q.y, label: tr("simetrično") },
       ]),
     ],
     reach,
     step,
   );
   const spot = { kind: "plate" as const, index, x: r1(clamp(x.v, 0, w)), y: r1(clamp(y.v, 0, h)), side: (along > 0 ? 1 : -1) as 1 | -1 };
-  const edge = (v: number, size: number) => Math.round(Math.min(v, size - v));
+  const edge = (v: number, size: number) => toUnit(Math.min(v, size - v));
   /** Holes this near the hole's row or column count as in line with it. */
   const line = Math.max(d, 20);
   return {
     spot,
     c: project(view, panelPoint(plate, [spot.x, spot.y])),
     r: d / 2,
-    label: say(`${edge(spot.x, w)} i ${edge(spot.y, h)} mm od ivica`, x.label, y.label),
+    label: say(tr("{0} i {1} mm od ivica", edge(spot.x, w), edge(spot.y, h)), x.label, y.label),
     // Across to the edges, or to a hole in the same row or column on the way.
     dims: [
       ...dimsAlong(

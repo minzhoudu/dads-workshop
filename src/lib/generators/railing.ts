@@ -1,26 +1,13 @@
 import { faceSize } from "../geometry";
 import type { MemberDraft } from "../types";
-import {
-  bar,
-  bool,
-  estimateLabor,
-  fmtMm,
-  num,
-  paintField,
-  paintItems,
-  posts,
-  spread,
-  str,
-  surfaceArea,
-} from "./helpers";
+import { bar, bool, estimateLabor, fmtMm, num, paintField, paintItems, posts, spread, str, surfaceArea } from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
 
 export const railingGenerator: Generator = {
   key: "railing",
   name: "Ograda za terasu / stepenište",
   category: "Rukohvati",
-  description:
-    "Zaštitna ograda sa rukohvatom, donjom prečkom i vertikalnim stubićima. Sa usponom > 0 postaje kosa ograda za stepenište.",
+  description: "Zaštitna ograda sa rukohvatom, donjom prečkom i vertikalnim stubićima. Sa usponom > 0 postaje kosa ograda za stepenište.",
   fields: [
     { key: "length", label: "Dužina (horizontalno)", type: "number", unit: "mm", min: 500, max: 30000, step: 10, default: 4000 },
     {
@@ -102,15 +89,11 @@ export const railingGenerator: Generator = {
       const x0 = centers[i] + p / 2;
       const x1 = centers[i + 1] - p / 2;
       const panel = `Polje ${i + 1}`;
-      members.push(
-        bar(`${panel}`, "Donja prečka", railCode, [x0, floor(x0) + bottomRailY, 0], [x1, floor(x1) + bottomRailY, 0]),
-      );
+      members.push(bar(`${panel}`, "Donja prečka", railCode, [x0, floor(x0) + bottomRailY, 0], [x1, floor(x1) + bottomRailY, 0]));
       const s = spread(x1 - x0, bw, num(params, "maxGap"));
       for (const c of s.centers) {
         const x = x0 + c;
-        members.push(
-          bar(`${panel}`, "Stubić", balCode, [x, floor(x) + bottomRailY + r / 2, 0], [x, floor(x) + H - h, 0]),
-        );
+        members.push(bar(`${panel}`, "Stubić", balCode, [x, floor(x) + bottomRailY + r / 2, 0], [x, floor(x) + H - h, 0]));
       }
       if (i === 0) notes.push(`Stubići: ${s.count} kom po polju, svetli razmak ${fmtMm(s.gap)}.`);
     }

@@ -68,9 +68,7 @@ export const gateSetGenerator: Generator = {
       a: [m.a[0] + x0 + SIDE_GAP, m.a[1], m.a[2] + z],
       b: [m.b[0] + x0 + SIDE_GAP, m.b[1], m.b[2] + z],
     });
-    const slideMembers = slide.members.map((m) =>
-      m.group === "Stubovi" ? m : { ...m, group: `Klizna kapija – ${m.group}` },
-    );
+    const slideMembers = slide.members.map((m) => (m.group === "Stubovi" ? m : { ...m, group: `Klizna kapija – ${m.group}` }));
     const members: MemberDraft[] = [
       ...slideMembers,
       ...walk.members.map(shift),

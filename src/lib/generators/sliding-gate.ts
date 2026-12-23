@@ -69,7 +69,13 @@ export const slidingGateGenerator: Generator = {
       help: "Aplikacija rasporedi šipke ravnomerno tako da razmak ne pređe ovu vrednost.",
     },
     { key: "middleRail", label: "Srednja prečka", type: "boolean", default: true, help: "Samo kod vertikalne ispune i lima." },
-    { key: "posts", label: "Stubovi uz kapiju (2 kom)", type: "boolean", default: true, help: "Na ankersku ploču. Isključite ako kapija ide uz zidane stubove." },
+    {
+      key: "posts",
+      label: "Stubovi uz kapiju (2 kom)",
+      type: "boolean",
+      default: true,
+      help: "Na ankersku ploču. Isključite ako kapija ide uz zidane stubove.",
+    },
     { key: "postProfile", label: "Profil stubova", type: "profile", default: "KV-80x80x3" },
     { key: "rack", label: "Zupčasta letva za motor", type: "boolean", default: false },
     cornerField,
@@ -107,9 +113,7 @@ export const slidingGateGenerator: Generator = {
     const first = members.length;
     stileXs.forEach((x, i) => {
       const end = i === 0 || i === stileXs.length - 1;
-      members.push(
-        bar("Ram", end ? (i === 0 ? "Zadnji stub krila" : "Čeoni stub krila") : "Međustub", frameCode, [x, f, 0], [x, end ? H : H - f, 0]),
-      );
+      members.push(bar("Ram", end ? (i === 0 ? "Zadnji stub krila" : "Čeoni stub krila") : "Međustub", frameCode, [x, f, 0], [x, end ? H : H - f, 0]));
     });
     const last = members.length - 1;
     const top = members.length;

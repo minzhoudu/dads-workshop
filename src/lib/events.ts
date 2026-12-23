@@ -1,19 +1,42 @@
+import { tr } from "@/lib/i18n";
 import { lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { events } from "@/db/schema";
 
 export const EVENT_LABELS = {
-  registered: "Nov zahtev za nalog",
-  approved: "Nalog odobren",
-  rejected: "Zahtev odbijen",
-  blocked: "Nalog blokiran",
-  unblocked: "Nalog odblokiran",
-  account_deleted: "Nalog obrisan",
-  signed_in: "Prijava",
-  limited: "Previše pokušaja",
-  prices_refreshed: "Cene povučene",
-  project_created: "Nov projekat",
-  project_deleted: "Projekat obrisan",
+  get registered() {
+    return tr("Nov zahtev za nalog");
+  },
+  get approved() {
+    return tr("Nalog odobren");
+  },
+  get rejected() {
+    return tr("Zahtev odbijen");
+  },
+  get blocked() {
+    return tr("Nalog blokiran");
+  },
+  get unblocked() {
+    return tr("Nalog odblokiran");
+  },
+  get account_deleted() {
+    return tr("Nalog obrisan");
+  },
+  get signed_in() {
+    return tr("Prijava");
+  },
+  get limited() {
+    return tr("Previše pokušaja");
+  },
+  get prices_refreshed() {
+    return tr("Cene povučene");
+  },
+  get project_created() {
+    return tr("Nov projekat");
+  },
+  get project_deleted() {
+    return tr("Projekat obrisan");
+  },
 } as const;
 
 export type EventKind = keyof typeof EVENT_LABELS;

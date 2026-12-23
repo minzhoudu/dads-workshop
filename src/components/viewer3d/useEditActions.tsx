@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { AddPieceDialog } from "@/components/sketch/AddPieceDialog";
 import type { MenuItem } from "@/components/sketch/ContextMenu";
@@ -20,33 +21,105 @@ import { boxOf, centreShift, distributeShifts, gapsAround, inMiddle, mirrorAcros
 /** The axes as the menus name them. */
 const ALONG = ["levo–desno ↔", "gore–dole ↕", "napred–nazad ⤢"] as const;
 const BESIDE: { axis: Axis; sign: Sign; label: string }[] = [
-  { axis: 0, sign: 1, label: "Desno od izabranog →" },
-  { axis: 0, sign: -1, label: "Levo od izabranog ←" },
-  { axis: 1, sign: 1, label: "Iznad izabranog ↑" },
-  { axis: 1, sign: -1, label: "Ispod izabranog ↓" },
-  { axis: 2, sign: 1, label: "Ispred izabranog" },
-  { axis: 2, sign: -1, label: "Iza izabranog" },
+  {
+    axis: 0,
+    sign: 1,
+    get label() {
+      return tr("Desno od izabranog →");
+    },
+  },
+  {
+    axis: 0,
+    sign: -1,
+    get label() {
+      return tr("Levo od izabranog ←");
+    },
+  },
+  {
+    axis: 1,
+    sign: 1,
+    get label() {
+      return tr("Iznad izabranog ↑");
+    },
+  },
+  {
+    axis: 1,
+    sign: -1,
+    get label() {
+      return tr("Ispod izabranog ↓");
+    },
+  },
+  {
+    axis: 2,
+    sign: 1,
+    get label() {
+      return tr("Ispred izabranog");
+    },
+  },
+  {
+    axis: 2,
+    sign: -1,
+    get label() {
+      return tr("Iza izabranog");
+    },
+  },
 ];
 const AXES3 = [0, 1, 2] as const;
 
 /** The ways a row of copies goes in the 3D view: along the model's axes. */
 const MODEL_DIRS: RowDir[] = [
-  { key: "x+", label: "→ desno", d: [1, 0, 0] },
-  { key: "x-", label: "← levo", d: [-1, 0, 0] },
-  { key: "y+", label: "↑ gore", d: [0, 1, 0] },
-  { key: "y-", label: "↓ dole", d: [0, -1, 0] },
-  { key: "z+", label: "napred", d: [0, 0, 1] },
-  { key: "z-", label: "nazad", d: [0, 0, -1] },
+  {
+    key: "x+",
+    get label() {
+      return tr("→ desno");
+    },
+    d: [1, 0, 0],
+  },
+  {
+    key: "x-",
+    get label() {
+      return tr("← levo");
+    },
+    d: [-1, 0, 0],
+  },
+  {
+    key: "y+",
+    get label() {
+      return tr("↑ gore");
+    },
+    d: [0, 1, 0],
+  },
+  {
+    key: "y-",
+    get label() {
+      return tr("↓ dole");
+    },
+    d: [0, -1, 0],
+  },
+  {
+    key: "z+",
+    get label() {
+      return tr("napred");
+    },
+    d: [0, 0, 1],
+  },
+  {
+    key: "z-",
+    get label() {
+      return tr("nazad");
+    },
+    d: [0, 0, -1],
+  },
 ];
 
 /** The ways a row of copies goes in a 2D view: across and up the screen. */
 function screenDirs(view: ViewDef): RowDir[] {
   const at = (x: number, y: number) => worldDelta(view, [x, y]);
   return [
-    { key: "right", label: "→ desno", d: at(1, 0) },
-    { key: "left", label: "← levo", d: at(-1, 0) },
-    { key: "up", label: "↑ gore", d: at(0, -1) },
-    { key: "down", label: "↓ dole", d: at(0, 1) },
+    { key: "right", label: tr("→ desno"), d: at(1, 0) },
+    { key: "left", label: tr("← levo"), d: at(-1, 0) },
+    { key: "up", label: tr("↑ gore"), d: at(0, -1) },
+    { key: "down", label: tr("↓ dole"), d: at(0, 1) },
   ];
 }
 
@@ -105,8 +178,8 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
     const plan = bars.length >= 2 ? planFill(members, byCode, bars, panelCentre(p)) : null;
     if (!plan || "error" in plan) {
       void showMessage({
-        title: "Ploča se ne može menjati",
-        message: `Ne nalazim šipke na kojima ploča leži${plan ? ` (${plan.error})` : ""}. Ukloni je i ponovo je stavi alatom Ploča (klik unutar rama).`,
+        title: tr("Ploča se ne može menjati"),
+        message: tr("Ne nalazim šipke na kojima ploča leži{0}. Ukloni je i ponovo je stavi alatom Ploča (klik unutar rama).", plan ? ` (${plan.error})` : ""),
       });
       return;
     }
@@ -132,10 +205,16 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
     return [
       ...(p.cut
         ? []
-        : [{ label: "Izmeni…", title: "Gde stoji (preko šipki ili u otvoru), sa koje strane, uvlačenje ivica i materijal", onClick: () => editFill(k) }]),
-      { label: p.cut ? "Izmeni oblik i rupe…" : "Oblik i rupe…", title: "Mere, materijal, zaobljeni uglovi i rupe", onClick: () => editShape(k) },
+        : [
+            {
+              label: tr("Izmeni…"),
+              title: tr("Gde stoji (preko šipki ili u otvoru), sa koje strane, uvlačenje ivica i materijal"),
+              onClick: () => editFill(k),
+            },
+          ]),
+      { label: p.cut ? tr("Izmeni oblik i rupe…") : tr("Oblik i rupe…"), title: tr("Mere, materijal, zaobljeni uglovi i rupe"), onClick: () => editShape(k) },
       {
-        label: "Materijal",
+        label: tr("Materijal"),
         items: PANEL_MATERIALS.map((mat) => ({ label: `${mat.code === p.material ? "✓ " : ""}${mat.label}`, onClick: () => setMaterial(k, mat.code) })),
       },
     ];
@@ -155,12 +234,12 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
     if (r.moved) apply(r.members);
     else
       void showMessage({
-        title: "Nema šta da se menja",
+        title: tr("Nema šta da se menja"),
         message: r.skipped
-          ? "Izabrane šipke se sastaju u uglovima ili su u gerungu; tu izaberi obe šipke, pa desnim klikom izaberi spoj (gerung ili sučeono)."
+          ? tr("Izabrane šipke se sastaju u uglovima ili su u gerungu; tu izaberi obe šipke, pa desnim klikom izaberi spoj (gerung ili sučeono).")
           : to === "face"
-            ? "Krajevi izabranih šipki već staju uz ivicu, ili ne ulaze u drugu šipku."
-            : "Krajevi izabranih šipki su već tu, ili ne ulaze u drugu šipku.",
+            ? tr("Krajevi izabranih šipki već staju uz ivicu, ili ne ulaze u drugu šipku.")
+            : tr("Krajevi izabranih šipki su već tu, ili ne ulaze u drugu šipku."),
       });
   }
 
@@ -168,17 +247,21 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
     const n = sel.length;
     return [
       {
-        label: n > 1 ? `Okreni profil 90° (${n})` : "Okreni profil 90°",
+        label: n > 1 ? tr("Okreni profil 90° ({0})", n) : tr("Okreni profil 90°"),
         disabled: !sel.some((i) => canTurn(byCode.get(members[i].profileCode))),
-        title: "Pravougaona cev se okreće oko svoje ose: uspravna postaje položena i obrnuto",
+        title: tr("Pravougaona cev se okreće oko svoje ose: uspravna postaje položena i obrnuto"),
         onClick: () => turnProfiles(sel),
       },
       {
-        label: n > 1 ? `Krajevi šipki (${n})` : "Krajevi šipke",
+        label: n > 1 ? tr("Krajevi šipki ({0})", n) : tr("Krajevi šipke"),
         items: [
-          { label: "Do ivice šipke", title: "Kraj staje uz bližu stranu šipke u koju ulazi; tačna mera za sečenje", onClick: () => moveEnds(sel, "face") },
-          { label: "Do sredine šipke", title: "Kraj na osi šipke u koju ulazi (mera od sredine do sredine)", onClick: () => moveEnds(sel, "centre") },
-          { label: "Kroz, do spoljne ivice", title: "Kraj prolazi kroz šipku do njene dalje strane", onClick: () => moveEnds(sel, "outer") },
+          {
+            label: tr("Do ivice šipke"),
+            title: tr("Kraj staje uz bližu stranu šipke u koju ulazi; tačna mera za sečenje"),
+            onClick: () => moveEnds(sel, "face"),
+          },
+          { label: tr("Do sredine šipke"), title: tr("Kraj na osi šipke u koju ulazi (mera od sredine do sredine)"), onClick: () => moveEnds(sel, "centre") },
+          { label: tr("Kroz, do spoljne ivice"), title: tr("Kraj prolazi kroz šipku do njene dalje strane"), onClick: () => moveEnds(sel, "outer") },
         ],
       },
     ];
@@ -201,7 +284,7 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
   function makeRow(sel: number[], { count, spacing }: RowSettings, d: Vec3) {
     const step: Vec3 = [d[0] * spacing, d[1] * spacing, d[2] * spacing];
     const r = copied({ members, panels }, byCode, { members: sel, plate: null }, { kind: "shift", d: step }, { n: count, divide: false }, open);
-    if ("error" in r) void showMessage({ title: "Kopije nisu napravljene", message: r.error });
+    if ("error" in r) void showMessage({ title: tr("Kopije nisu napravljene"), message: r.error });
     else applyDrawing(r.members, r.panels, undefined, () => onSelect([...sel, ...r.target.members]));
   }
 
@@ -224,41 +307,41 @@ export function useEditActions({ members, panels, byCode, profiles, open, select
     const across = AXES3.filter((axis) => !inMiddle(members, sel, axis, open));
     return [
       {
-        label: "Raspored",
+        label: tr("Raspored"),
         items: [
           ...AXES3.map((axis) => ({
-            label: `Jednaki razmaci ${ALONG[axis]}`,
+            label: tr("Jednaki razmaci {0}", ALONG[axis]),
             disabled: !spread[axis],
-            title: "Za bar tri izabrana dela ili sklopa: krajnji ostaju, srednji se raspoređuju na jednake razmake",
+            title: tr("Za bar tri izabrana dela ili sklopa: krajnji ostaju, srednji se raspoređuju na jednake razmake"),
             onClick: () => apply(shifted(members, spread[axis]!)),
           })),
           "separator",
           ...AXES3.map((axis) => ({
-            label: `Na sredinu između suseda ${ALONG[axis]}`,
+            label: tr("Na sredinu između suseda {0}", ALONG[axis]),
             disabled: !centre[axis],
             onClick: () => move(axis, centre[axis]!),
           })),
         ],
       },
       {
-        label: "Kopije i nizovi",
+        label: tr("Kopije i nizovi"),
         items: [
-          { label: "Niz kopija…", title: "Npr. letvice ograde: koliko još komada, na kom razmaku i u kom pravcu", onClick: () => startRow(sel, seen) },
+          { label: tr("Niz kopija…"), title: tr("Npr. letvice ograde: koliko još komada, na kom razmaku i u kom pravcu"), onClick: () => startRow(sel, seen) },
           "separator",
           ...BESIDE.map((b) => ({
-            label: `Ogledalo ${b.label.toLowerCase()}`,
-            title: "Kopija u ogledalu tik uz izabrano",
+            label: tr("Ogledalo {0}", b.label.toLowerCase()),
+            title: tr("Kopija u ogledalu tik uz izabrano"),
             onClick: () => addMirrored(mirrorBeside({ members, panels }, sel, byCode, b.axis, b.sign, open)),
           })),
           ...(across.length
             ? ([
                 "separator",
                 ...across.map((axis) => ({
-                  label: `Kopiraj na drugu stranu ${ALONG[axis]}`,
-                  title: "Na isto mesto sa druge strane celog modela, npr. noga sa leve na desnu stranu",
+                  label: tr("Kopiraj na drugu stranu {0}", ALONG[axis]),
+                  title: tr("Na isto mesto sa druge strane celog modela, npr. noga sa leve na desnu stranu"),
                   onClick: () => addMirrored(mirrorAcross({ members, panels }, sel, axis, open)),
                 })),
-                ...across.map((axis) => ({ label: `Prebaci na drugu stranu ${ALONG[axis]}`, onClick: () => toOtherSide(sel, axis) })),
+                ...across.map((axis) => ({ label: tr("Prebaci na drugu stranu {0}", ALONG[axis]), onClick: () => toOtherSide(sel, axis) })),
               ] satisfies MenuItem[])
             : []),
         ],

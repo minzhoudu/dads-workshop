@@ -1,3 +1,7 @@
+import { tr } from "@/lib/i18n";
+import { localCard } from "@/lib/i18n/project";
+import { activatePrefs } from "@/lib/i18n/server";
+import { prefs } from "next/root-params";
 import Link from "next/link";
 import { Suspense } from "react";
 import { listProjects } from "@/db/queries";
@@ -5,16 +9,17 @@ import { getCurrentUser } from "@/lib/session";
 import { GridSkeleton } from "@/components/GridSkeleton";
 import { ProjectGrid } from "@/components/ProjectGrid";
 
-export default function HomePage() {
+export default async function HomePage() {
+  activatePrefs(await prefs());
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Moji projekti</h1>
-          <p className="mt-1 text-sm text-steel-300">Poslovi za kupce, ponude i projekti u izradi.</p>
+          <h1 className="text-2xl font-semibold">{tr("Moji projekti")}</h1>
+          <p className="mt-1 text-sm text-steel-300">{tr("Poslovi za kupce, ponude i projekti u izradi.")}</p>
         </div>
         <Link href="/novi" className="btn btn-primary">
-          + Novi projekat
+          {tr("+ Novi projekat")}
         </Link>
       </div>
       <Suspense fallback={<GridSkeleton />}>
@@ -26,17 +31,18 @@ export default function HomePage() {
 
 async function MyProjects() {
   const rows = await listProjects("mine", (await getCurrentUser()).id);
+  activatePrefs(await prefs());
   return (
     <ProjectGrid
-      projects={rows}
+      projects={rows.map(localCard)}
       menu
       emptyMessage={
         <>
-          Još nemate projekata.{" "}
+          {tr("Još nemate projekata.")}{" "}
           <Link href="/novi" className="text-spark-400 underline">
-            Napravite prvi
+            {tr("Napravite prvi")}
           </Link>{" "}
-          – izaberite najsličniji gotov projekat i prilagodite mere.
+          {tr("– izaberite najsličniji gotov projekat i prilagodite mere.")}
         </>
       }
     />

@@ -14,7 +14,9 @@ function viewport() {
 }
 
 /** The rows of a menu that can be picked, without those of its submenus. */
-const rowsOf = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>(":scope > [role=menuitem]:not(:disabled), :scope > div > [role=menuitem]:not(:disabled)")];
+const rowsOf = (menu: HTMLElement) => [
+  ...menu.querySelectorAll<HTMLElement>(":scope > [role=menuitem]:not(:disabled), :scope > div > [role=menuitem]:not(:disabled)"),
+];
 
 const PANEL = "z-50 min-w-56 rounded-lg border border-steel-600 bg-steel-850 py-1 text-sm shadow-2xl shadow-black/60";
 
@@ -120,7 +122,15 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   }, [onClose]);
 
   return (
-    <div ref={ref} role="menu" tabIndex={-1} className={`fixed outline-none ${PANEL}`} style={{ left: x, top: y }} onKeyDown={onKeys} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      ref={ref}
+      role="menu"
+      tabIndex={-1}
+      className={`fixed outline-none ${PANEL}`}
+      style={{ left: x, top: y }}
+      onKeyDown={onKeys}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <Items items={items} onPick={onPick} />
     </div>
   );

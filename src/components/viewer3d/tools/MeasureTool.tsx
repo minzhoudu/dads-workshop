@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { Html } from "@react-three/drei";
 import { useMemo, useState } from "react";
 import { measure } from "@/lib/format";
@@ -28,7 +29,7 @@ function TapeLine({ from, to }: { from: Vec3; to: Vec3 }) {
       <Dot p={to} color={SNAPPED} />
       <Html position={add(from, mul(d, 0.5))} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
         <div className="pointer-events-none rounded bg-steel-950/90 px-2 py-1 text-center font-mono text-xs whitespace-nowrap text-amber-200 ring-1 ring-amber-300/40">
-          <div className="text-sm font-semibold">{measure(l)} mm</div>
+          <div className="text-sm font-semibold">{tr("{0} mm", measure(l))}</div>
           {axis === null && l > 0.05 && (
             <div className="text-[10px]">
               {[0, 1, 2].map((k) => (
@@ -47,7 +48,10 @@ function TapeLine({ from, to }: { from: Vec3; to: Vec3 }) {
 /** The tape measure: the distance between two points caught on corners, edges, middles and holes. Nothing is changed. */
 export function MeasureTool({ ref, status, members, panels, byCode, cuts, bars, plates, guides }: ToolProps) {
   const [tape, setTape] = useState<{ from: Vec3; to: Vec3 | null } | null>(null);
-  const scene = useMemo(() => measureScene(snapScene(members, panels, byCode, cuts, bars, plates, guides), members, panels, byCode, cuts), [members, panels, byCode, cuts, bars, plates, guides]);
+  const scene = useMemo(
+    () => measureScene(snapScene(members, panels, byCode, cuts, bars, plates, guides), members, panels, byCode, cuts),
+    [members, panels, byCode, cuts, bars, plates, guides],
+  );
   const from = tape && !tape.to ? tape.from : null;
 
   const finger = onTouch();
@@ -60,7 +64,7 @@ export function MeasureTool({ ref, status, members, panels, byCode, cuts, bars, 
     click: (eye, at, held) => {
       if (from) {
         const r = measureTo(eye, scene, at.x, at.y, from, held);
-        if (!r) return tool.setNote(`${finger ? "Dodirni" : "Klikni"} deo modela: ugao, ivicu, rupu ili stranu`);
+        if (!r) return tool.setNote(tr("{0} deo modela: ugao, ivicu, rupu ili stranu", finger ? tr("Dodirni") : tr("Klikni")));
         tool.clear();
         setTape({ from, to: r.to });
         return;
@@ -79,12 +83,12 @@ export function MeasureTool({ ref, status, members, panels, byCode, cuts, bars, 
     hint: () =>
       from
         ? finger
-          ? "Dodirni drugu tačku"
-          : "Klikni drugu tačku · strelice: samo po visini (↑), širini (→) ili dubini (←) · Shift drži pravac · Esc prekida"
+          ? tr("Dodirni drugu tačku")
+          : tr("Klikni drugu tačku · strelice: samo po visini (↑), širini (→) ili dubini (←) · Shift drži pravac · Esc prekida")
         : tape
-          ? `Izmereno. ${finger ? "Dodirni" : "Klikni"} sledeću tačku za novo merenje${finger ? "" : " · Esc briše"}`
-          : `${finger ? "Dodirni" : "Klikni"} prvu tačku: lepi se za uglove, ivice, sredine i centre rupa`,
-    measure: "Rastojanje",
+          ? tr("Izmereno. {0} sledeću tačku za novo merenje{1}", finger ? tr("Dodirni") : tr("Klikni"), finger ? "" : ` ${tr("· Esc briše")}`)
+          : tr("{0} prvu tačku: lepi se za uglove, ivice, sredine i centre rupa", finger ? tr("Dodirni") : tr("Klikni")),
+    measure: tr("Rastojanje"),
     live: (u) => {
       const to = tape?.to ?? (u && "to" in u ? u.to?.to : null);
       if (!tape || !to) return null;

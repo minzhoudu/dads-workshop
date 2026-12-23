@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { useMemo, useState } from "react";
 import { measure } from "@/lib/format";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
@@ -5,7 +6,7 @@ import { movingParts, platesOf, type Change, type Target } from "@/lib/viewer3d/
 import { AXES, grabAt, moveTo, snapScene, type Grab, type MoveResult } from "@/lib/viewer3d/infer";
 import { parseMeasure } from "@/lib/viewer3d/typed";
 import { mul, unitVector } from "@/lib/viewer3d/vec";
-import { BAD_MEASURE, badMeasure } from "./DrawTool";
+import { badMeasureNote, badMeasure } from "./DrawTool";
 import { Dot, FREE, Mark, SNAPPED, Stroke } from "./marks";
 import { useChange } from "./useChange";
 import { usePreview, type Parts } from "./usePreview";
@@ -113,13 +114,13 @@ export function MoveTool({
       const many = change.copies(text);
       if (many !== undefined) return many;
       const v = parseMeasure(text);
-      if (v === null || badMeasure(v)) return BAD_MEASURE;
+      if (v === null || badMeasure(v)) return badMeasureNote();
       if (op) {
         const r = pointed && moveTo(eye, snaps, pointed.x, pointed.y, op.from, held);
-        return r && r.length >= 0.05 ? commit(op, mul(unitVector(r.d), v)) : "Prvo pomeri kursor u pravcu u kom ide, pa ukucaj meru";
+        return r && r.length >= 0.05 ? commit(op, mul(unitVector(r.d), v)) : tr("Prvo pomeri kursor u pravcu u kom ide, pa ukucaj meru");
       }
       const f = change.standing();
-      return f?.change.kind === "shift" ? change.redo({ kind: "shift", d: mul(unitVector(f.change.d), v) }) : "Prvo klikni deo koji pomeraš";
+      return f?.change.kind === "shift" ? change.redo({ kind: "shift", d: mul(unitVector(f.change.d), v) }) : tr("Prvo klikni deo koji pomeraš");
     },
     cancel: () => setBegun(null),
     direction: (u) => (u && "to" in u && u.to && u.to.length >= 0.05 ? unitVector(u.to.d) : null),
@@ -128,14 +129,17 @@ export function MoveTool({
     hint: () =>
       op
         ? finger
-          ? "Dodirni gde ide, ili posle toga upiši meru u polje dole"
-          : `Klikni gde ta tačka ide, ili ukucaj za koliko pa Enter · ${copy ? "pravi se kopija" : "Ctrl pravi kopiju"} · strelice drže pravac (↑ visina, → širina, ← dubina), Shift trenutni · Esc prekida`
+          ? tr("Dodirni gde ide, ili posle toga upiši meru u polje dole")
+          : tr(
+              "Klikni gde ta tačka ide, ili ukucaj za koliko pa Enter · {0} · strelice drže pravac (↑ visina, → širina, ← dubina), Shift trenutni · Esc prekida",
+              copy ? tr("pravi se kopija") : tr("Ctrl pravi kopiju"),
+            )
         : change.standing()?.copies
-          ? "Kopija je tu: ukucaj x5 za pet u nizu, ili /5 za pet do tog mesta · ili klikni sledeći deo"
+          ? tr("Kopija je tu: ukucaj x5 za pet u nizu, ili /5 za pet do tog mesta · ili klikni sledeći deo")
           : finger
-            ? "Dodirni deo koji pomeraš · dva prsta okreću model"
-            : "Klikni deo baš za onu tačku kojom treba da legne na mesto · Ctrl pravi kopiju · Esc za kraj",
-    measure: "Pomeraj",
+            ? tr("Dodirni deo koji pomeraš · dva prsta okreću model")
+            : tr("Klikni deo baš za onu tačku kojom treba da legne na mesto · Ctrl pravi kopiju · Esc za kraj"),
+    measure: tr("Pomeraj"),
     live: (u) => {
       const r = u && "to" in u ? u.to : null;
       return r && { value: measure(r.length), color: r.axis !== null ? AXES[r.axis].color : null };
@@ -153,7 +157,7 @@ export function MoveTool({
       {op && to && to.length >= 0.05 && <Stroke points={[op.from, to.to]} color={color} bold={!!held} />}
       {op && <Dot p={op.from} color={FREE} />}
       {spot && <Mark p={spot.p} label={spot.label} color={SNAPPED} />}
-      {to && <Mark p={to.to} value={`${copy ? "+ " : ""}${measure(to.length)} mm`} label={to.label} color={to.free ? color : SNAPPED} />}
+      {to && <Mark p={to.to} value={tr("{0}{1} mm", copy ? "+ " : "", measure(to.length))} label={to.label} color={to.free ? color : SNAPPED} />}
     </>
   );
 }

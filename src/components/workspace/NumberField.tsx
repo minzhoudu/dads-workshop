@@ -1,7 +1,9 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useState } from "react";
-import { inputNumber, parseNumber } from "@/lib/format";
+import { inputLength, inputNumber, parseLength, parseNumber } from "@/lib/format";
+import { getPrefs, tx } from "@/lib/i18n";
 
 /** What the database can hold; a bigger number would only be refused on saving. */
 const BIGGEST = 999_999_999;
@@ -11,6 +13,7 @@ const BIGGEST = 999_999_999;
  * generators. With `late` it reports only once the number is finished (Enter or leaving the field),
  * for measures where the numbers passed on the way ("1", "12" towards "1200") would do damage;
  * Escape then takes the typing back.
+ * Lengths come and go in mm; the field shows them and takes them in the unit the user has chosen.
  */
 export function NumberField({
   value,
@@ -23,6 +26,7 @@ export function NumberField({
   label,
   className = "",
   mixed = false,
+  length = unit === "mm" || unit === "Ø",
 }: {
   value: number;
   min?: number;
@@ -37,8 +41,11 @@ export function NumberField({
   className?: string;
   /** Several things with different values: the field starts empty and any number typed is reported. */
   mixed?: boolean;
+  /** The value is a length in mm; needed only where `unit` does not say so. */
+  length?: boolean;
 }) {
-  const shown = mixed ? "" : inputNumber(value);
+  const show = length ? inputLength : inputNumber;
+  const shown = mixed ? "" : show(value);
   const [text, setText] = useState(shown);
   const [last, setLast] = useState({ value, mixed });
   if (value !== last.value || mixed !== last.mixed) {
@@ -47,14 +54,15 @@ export function NumberField({
   }
 
   const read = (t: string) => {
-    const n = parseNumber(t, dotDecimal);
+    const n = length ? parseLength(t) : parseNumber(t, dotDecimal);
     return n !== null && (min === undefined || n >= min) && n <= max ? n : null;
   };
   const valid = read(text) !== null || (mixed && text === "");
 
   function report(t: string) {
     const n = read(t);
-    if (n === null || (n === value && !mixed)) return;
+    // In other units the field shows a rounded value; leaving it as it was must not change the piece.
+    if (n === null || ((n === value || t === shown) && !mixed)) return;
     setLast({ value: n, mixed: false });
     onChange(n);
   }
@@ -68,7 +76,7 @@ export function NumberField({
         aria-invalid={!valid || undefined}
         className={`input tabular-nums ${unit ? "pr-10" : ""} ${valid ? "" : "border-red-600 focus:border-red-500"}`}
         value={text}
-        placeholder={mixed ? "različite" : undefined}
+        placeholder={mixed ? tr("različite") : undefined}
         onChange={(e) => {
           setText(e.target.value);
           if (!late) report(e.target.value);
@@ -85,11 +93,13 @@ export function NumberField({
               }
             : undefined
         }
-        title={
-          !valid && min !== undefined ? (max < BIGGEST ? `Dozvoljeno ${inputNumber(min)} – ${inputNumber(max)}` : `Najmanje ${inputNumber(min)}`) : undefined
-        }
+        title={!valid && min !== undefined ? (max < BIGGEST ? tr("Dozvoljeno {0} – {1}", show(min), show(max)) : tr("Najmanje {0}", show(min))) : undefined}
       />
-      {unit && <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-steel-500">{unit}</span>}
+      {unit && (
+        <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-steel-500">
+          {unit === "mm" ? getPrefs().units : tx(unit)}
+        </span>
+      )}
     </div>
   );
 }

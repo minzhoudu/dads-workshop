@@ -1,5 +1,6 @@
+import { tr } from "@/lib/i18n";
 import { useMemo, useState } from "react";
-import { measure } from "@/lib/format";
+import { short } from "@/lib/format";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
 import { spotAt, turnTo, type Spot, type TurnResult } from "@/lib/viewer3d/aims";
 import { platesOf, type Change, type Target } from "@/lib/viewer3d/change";
@@ -68,7 +69,10 @@ export function TurnTool({
   // While the pieces turn, their old places are not to snap to.
   const parts = zero && !copy ? op!.parts : null;
   const rest = useMemo(
-    () => (parts ? { ...snaps, bars: snaps.bars.filter((b) => !parts.members.includes(b.index)), plates: snaps.plates.filter((p) => !parts.plates.includes(p.index)) } : snaps),
+    () =>
+      parts
+        ? { ...snaps, bars: snaps.bars.filter((b) => !parts.members.includes(b.index)), plates: snaps.plates.filter((p) => !parts.plates.includes(p.index)) }
+        : snaps,
     [snaps, parts],
   );
 
@@ -89,7 +93,7 @@ export function TurnTool({
       // A plate in a frame turns only with its bars.
       if (selection.plate !== null) target = targetOf({ p: spot.p, label: "", plate: selection.plate });
     } else if (spot.bar === undefined && spot.plate === undefined) {
-      tool.setNote("Klikni deo koji okrećeš, ili ga prvo izaberi pa klikni centar bilo gde");
+      tool.setNote(tr("Klikni deo koji okrećeš, ili ga prvo izaberi pa klikni centar bilo gde"));
       return;
     } else target = targetOf(spot);
     if ("error" in target) {
@@ -98,7 +102,15 @@ export function TurnTool({
     }
     onSelect(target);
     tool.clear();
-    setBegun({ members, panels, c: spot.p, across: spot.plane.n, target, parts: { members: target.members, plates: platesOf({ members, panels }, target) }, zero: null });
+    setBegun({
+      members,
+      panels,
+      c: spot.p,
+      across: spot.plane.n,
+      target,
+      parts: { members: target.members, plates: platesOf({ members, panels }, target) },
+      zero: null,
+    });
   }
 
   const finger = onTouch();
@@ -122,32 +134,40 @@ export function TurnTool({
       const many = change.copies(text);
       if (many !== undefined) return many;
       const v = parseAngle(text);
-      if (v === null) return "Upiši ugao u stepenima, na primer 45 ili -30";
+      if (v === null) return tr("Upiši ugao u stepenima, na primer 45 ili -30");
       if (op && axis) {
         // With an arm being turned, the angle goes the way it is turned; before that, counter-clockwise.
         const r = zero && pointed && turnTo(eye, rest, pointed.x, pointed.y, op.c, axis, zero.dir);
         return commit(op, axis, r && r.deg < 0 ? -v : v);
       }
       const f = change.standing();
-      return f?.change.kind === "turn" ? change.redo({ ...f.change, deg: f.change.deg < 0 ? -v : v }) : "Prvo klikni centar okretanja";
+      return f?.change.kind === "turn" ? change.redo({ ...f.change, deg: f.change.deg < 0 ? -v : v }) : tr("Prvo klikni centar okretanja");
     },
     cancel: () => setBegun(null),
     onAxis: onFacing,
     onCtrl: () => onCopy(!copy),
     canRetype: () => !!change.standing(),
     hint: () => {
-      if (zero) return finger ? "Dodirni dokle se okreće, ili upiši ugao u polje dole" : `Klikni dokle se okreće, ili ukucaj ugao pa Enter · ${copy ? "pravi se kopija" : "Ctrl pravi kopiju"} · Esc prekida`;
-      if (op) return finger ? "Dodirni odakle se meri ugao, ili upiši ugao u polje dole" : "Klikni odakle se meri ugao, ili odmah ukucaj ugao pa Enter · strelice biraju osu (↑ visina, → širina, ← dubina) · Esc prekida";
-      if (change.standing()?.copies) return "Kopija je tu: ukucaj x5 za pet u krug, ili /5 za pet do tog ugla";
-      const keys = finger ? "" : " · strelice biraju osu (↑ visina, → širina, ← dubina) · Ctrl pravi kopiju";
-      return chosen ? `Klikni centar oko kog se okreće izabrano (${chosen})${keys}` : `Klikni deo koji okrećeš, za tačku oko koje se okreće${keys}`;
+      if (zero)
+        return finger
+          ? tr("Dodirni dokle se okreće, ili upiši ugao u polje dole")
+          : tr("Klikni dokle se okreće, ili ukucaj ugao pa Enter · {0} · Esc prekida", copy ? tr("pravi se kopija") : tr("Ctrl pravi kopiju"));
+      if (op)
+        return finger
+          ? tr("Dodirni odakle se meri ugao, ili upiši ugao u polje dole")
+          : tr("Klikni odakle se meri ugao, ili odmah ukucaj ugao pa Enter · strelice biraju osu (↑ visina, → širina, ← dubina) · Esc prekida");
+      if (change.standing()?.copies) return tr("Kopija je tu: ukucaj x5 za pet u krug, ili /5 za pet do tog ugla");
+      const keys = finger ? "" : ` ${tr("· strelice biraju osu (↑ visina, → širina, ← dubina) · Ctrl pravi kopiju")}`;
+      return chosen
+        ? tr("Klikni centar oko kog se okreće izabrano ({0}){1}", chosen, keys)
+        : tr("Klikni deo koji okrećeš, za tačku oko koje se okreće{0}", keys);
     },
-    measure: "Ugao",
+    measure: tr("Ugao"),
     unit: "°",
     live: (u) => {
       if (!zero || !u || !("arm" in u) || !u.arm) return null;
       const k = axis && axisOf(axis);
-      return { value: measure(u.arm.deg), color: k !== null ? AXES[k].color : null };
+      return { value: short(u.arm.deg), color: k !== null ? AXES[k].color : null };
     },
   });
   const { under } = tool;
@@ -167,7 +187,7 @@ export function TurnTool({
       {spot && <Mark p={spot.p} label={spot.label} color={SNAPPED} />}
       {op && zero && <Stroke points={[op.c, zero.to]} color={FREE} />}
       {op && arm && <Stroke points={[op.c, arm.to]} color={color} />}
-      {arm && <Mark p={arm.to} value={zero ? `${copy ? "+ " : ""}${measure(arm.deg)}°` : null} label={arm.label} color={arm.label ? SNAPPED : color} />}
+      {arm && <Mark p={arm.to} value={zero ? `${copy ? "+ " : ""}${short(arm.deg)}°` : null} label={arm.label} color={arm.label ? SNAPPED : color} />}
     </>
   );
 }

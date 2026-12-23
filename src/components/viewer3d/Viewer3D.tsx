@@ -1,9 +1,10 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { Canvas, type ThreeEvent } from "@react-three/fiber";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EdgesGeometry, type BufferGeometry, type Matrix4, Mesh, Vector3 } from "three";
-import { number, parseNumber } from "@/lib/format";
+import { parseLength, toUnit } from "@/lib/format";
 import { DRAG_KEY } from "@/lib/useHistory";
 import { canSlide, SLIDE_PX, slideAt, slideStart, slideText, slidTo, typedSlide, type SlideAt, type SlideThing } from "@/lib/slide";
 import { PANEL_COLORS, PANEL_MATERIALS, panelCorners, panelMaterial } from "@/lib/panels";
@@ -664,31 +665,34 @@ export default function Viewer3D({
               ? []
               : [
                   {
-                    label: `Rupe na ovoj strani…${many}`,
-                    title: all.length > 1 ? "Iste rupe na ovoj strani svih izabranih delova" : "Jedna ili više rupa odavde, na meru; po želji i kroz deo ispod",
+                    label: tr("Rupe na ovoj strani…{0}", many),
+                    title:
+                      all.length > 1
+                        ? tr("Iste rupe na ovoj strani svih izabranih delova")
+                        : tr("Jedna ili više rupa odavde, na meru; po želji i kroz deo ispod"),
                     onClick: () => (takeAll(), setHolesFor({ indices: all, side: sideWord(m, f) })),
                   },
-                  { label: "Buši klikom", shortcut: "H", title: "Rupa ide baš tamo gde klikneš", onClick: () => void chooseTool("hole") },
+                  { label: tr("Buši klikom"), shortcut: "H", title: tr("Rupa ide baš tamo gde klikneš"), onClick: () => void chooseTool("hole") },
                 ]),
             {
-              label: `${f.end ? "Okov na ovaj kraj…" : "Okov na ovu stranu…"}${many}`,
-              title: "Šarka, reza, točak, kapa…",
+              label: `${f.end ? tr("Okov na ovaj kraj…") : tr("Okov na ovu stranu…")}${many}`,
+              title: tr("Šarka, reza, točak, kapa…"),
               onClick: () => (takeAll(), setFitFor({ indices: all, side: f.end ? undefined : sideWord(m, f), end: f.end })),
             },
             {
-              label: f.end ? "Limeni deo na ovaj kraj…" : "Limeni deo na ovu stranu…",
-              title: "Pločica koja leži na njoj: oblik i rupe po meri",
+              label: f.end ? tr("Limeni deo na ovaj kraj…") : tr("Limeni deo na ovu stranu…"),
+              title: tr("Pločica koja leži na njoj: oblik i rupe po meri"),
               onClick: () => (take(), actions.newPlate(places)),
             },
             {
-              label: "Poravnaj sa drugom stranom…",
+              label: tr("Poravnaj sa drugom stranom…"),
               shortcut: "A",
-              title: "Pa klikni stranu uz koju treba da legne, ili sa kojom treba da bude u ravni",
+              title: tr("Pa klikni stranu uz koju treba da legne, ili sa kojom treba da bude u ravni"),
               onClick: () => void chooseTool("align", f),
             },
           ] satisfies MenuItem[])
         : []),
-      { label: "Pogledaj pravo na stranu", title: "Kamera staje tačno naspram ove strane", onClick: () => lookAt(f) },
+      { label: tr("Pogledaj pravo na stranu"), title: tr("Kamera staje tačno naspram ove strane"), onClick: () => lookAt(f) },
     ];
   }
 
@@ -709,7 +713,7 @@ export default function Viewer3D({
   /** The right-click menu: for the piece under the pointer (and the rest of the selection), or for the view. */
   function menuItems(index: number | null, hole?: number, fitting?: number, plate?: number, side?: PickedFace): MenuItem[] {
     const sel = index === null ? selected : selSet.has(index) ? selected : [index];
-    const showAll = { label: "Prikaži sve", disabled: hiddenCount === 0, onClick: showEverything };
+    const showAll = { label: tr("Prikaži sve"), disabled: hiddenCount === 0, onClick: showEverything };
     const editing = !!edit?.editing;
     if (index === null && plate !== undefined && panels[plate]) {
       const p = panels[plate];
@@ -719,34 +723,38 @@ export default function Viewer3D({
               ...actions.plateMenu(plate),
               ...assemblies.plateMenu(plate),
               "separator",
-              { label: "Kopiraj", shortcut: "Ctrl+C", onClick: () => setClipboard([], [p]) },
-              { label: "Dupliraj", shortcut: "Ctrl+D", title: "Ista ploča pored ove", onClick: () => duplicatePlate(plate) },
-              { label: "Iseci", shortcut: editing ? "Ctrl+X" : undefined, onClick: () => cutPlate(plate) },
+              { label: tr("Kopiraj"), shortcut: "Ctrl+C", onClick: () => setClipboard([], [p]) },
+              { label: tr("Dupliraj"), shortcut: "Ctrl+D", title: tr("Ista ploča pored ove"), onClick: () => duplicatePlate(plate) },
+              { label: tr("Iseci"), shortcut: editing ? "Ctrl+X" : undefined, onClick: () => cutPlate(plate) },
               "separator",
-              { label: "Ukloni ploču", shortcut: editing ? "Del" : undefined, danger: true, onClick: () => removePlate(plate) },
+              { label: tr("Ukloni ploču"), shortcut: editing ? tr("Del") : undefined, danger: true, onClick: () => removePlate(plate) },
               "separator",
             ] satisfies MenuItem[])
           : []),
-        { label: "Sakrij ovu ploču", onClick: () => hidePlates([plate]) },
+        { label: tr("Sakrij ovu ploču"), onClick: () => hidePlates([plate]) },
         showAll,
       ];
     }
     if (index === null) {
       return [
         ...(edit && (getClipboard().length || getClipboardPlates().length)
-          ? ([{ label: "Nalepi", shortcut: "Ctrl+V", onClick: pasteCopies }, "separator"] satisfies MenuItem[])
+          ? ([{ label: tr("Nalepi"), shortcut: "Ctrl+V", onClick: pasteCopies }, "separator"] satisfies MenuItem[])
           : []),
-        ...(edit ? [{ label: "Dodaj šipku po merama…", title: "Početak, dužina i ugao ukucani umesto crtanja", onClick: actions.addTyped }] : []),
-        ...(edit ? [{ label: "Ubaci moj deo…", title: "Deo koji si sačuvao u Moje delove, po želji u ogledalu", onClick: () => setPartsOpen(true) }] : []),
-        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => onSelect(everything()) },
-        ...(selected.length ? [{ label: "Poništi izbor", shortcut: "Esc", onClick: () => onSelect([]) }] : []),
+        ...(edit ? [{ label: tr("Dodaj šipku po merama…"), title: tr("Početak, dužina i ugao ukucani umesto crtanja"), onClick: actions.addTyped }] : []),
+        ...(edit
+          ? [{ label: tr("Ubaci moj deo…"), title: tr("Deo koji si sačuvao u Moje delove, po želji u ogledalu"), onClick: () => setPartsOpen(true) }]
+          : []),
+        { label: tr("Izaberi sve"), shortcut: "Ctrl+A", onClick: () => onSelect(everything()) },
+        ...(selected.length ? [{ label: tr("Poništi izbor"), shortcut: tr("Esc"), onClick: () => onSelect([]) }] : []),
         ...(open ? assemblies.menu([]) : []),
         showAll,
-        ...(guides.length ? [{ label: `Obriši pomoćne linije (${guides.length})`, onClick: () => setGuides([]) }] : []),
+        ...(guides.length ? [{ label: tr("Obriši pomoćne linije ({0})", guides.length), onClick: () => setGuides([]) }] : []),
         "separator",
-        { label: "Uklopi prikaz", onClick: () => fitPreset(preset) },
-        ...(selected.length ? [{ label: "Približi izabrano", onClick: () => zoomTo(selected) }] : []),
-        ...(edit && !editing ? (["separator", { label: "✎ Uredi", title: edit.editHint, onClick: () => void edit.onStartEdit() }] satisfies MenuItem[]) : []),
+        { label: tr("Uklopi prikaz"), onClick: () => fitPreset(preset) },
+        ...(selected.length ? [{ label: tr("Približi izabrano"), onClick: () => zoomTo(selected) }] : []),
+        ...(edit && !editing
+          ? (["separator", { label: tr("✎ Uredi"), title: edit.editHint, onClick: () => void edit.onStartEdit() }] satisfies MenuItem[])
+          : []),
       ];
     }
     const n = sel.length;
@@ -755,12 +763,12 @@ export default function Viewer3D({
       edit && drilled && hole !== undefined
         ? [
             {
-              label: `Izmeni rupu Ø${number(drilled.d)}…`,
-              title: "Prečnik, mesto, strana sa koje se buši",
+              label: tr("Izmeni rupu Ø{0}…", toUnit(drilled.d)),
+              title: tr("Prečnik, mesto, strana sa koje se buši"),
               onClick: () => (onSelect([index]), setHolesFor({ indices: [index], hole })),
             },
             {
-              label: "Ukloni rupu",
+              label: tr("Ukloni rupu"),
               danger: true,
               onClick: () =>
                 edit.apply(
@@ -782,12 +790,12 @@ export default function Viewer3D({
       edit && fitted && fitting !== undefined
         ? [
             {
-              label: `Izmeni okov „${fitName.length > 32 ? `${fitName.slice(0, 31)}…` : fitName}“…`,
+              label: tr("Izmeni okov „{0}“…", fitName.length > 32 ? `${fitName.slice(0, 31)}…` : fitName),
               title: fitName,
               onClick: () => (onSelect([index]), setFitFor({ indices: [index], fitting })),
             },
             {
-              label: "Skini ovaj okov",
+              label: tr("Skini ovaj okov"),
               danger: true,
               onClick: () =>
                 edit.apply(
@@ -810,25 +818,25 @@ export default function Viewer3D({
         ? [
             {
               label: `${faceTitle(members[index], side.face)} (${faceSize(members[index], byCode.get(members[index].profileCode)!, side.face)})`,
-              title: "Ova strana šipke, baš ona na koju si kliknuo",
+              title: tr("Ova strana šipke, baš ona na koju si kliknuo"),
               items: faceActions(side),
             } satisfies MenuItem,
           ]
         : []),
       ...(edit
         ? jointMenuItems(members, sel, byCode, (r) => {
-            if ("error" in r) void showMessage({ title: "Spoj nije moguć", message: jointError(members, r) });
+            if ("error" in r) void showMessage({ title: tr("Spoj nije moguć"), message: jointError(members, r) });
             else edit.apply(r);
           })
         : []),
       ...assemblies.menu(sel),
       ...(edit ? actions.arrangeMenu(sel) : []),
       {
-        label: "Prikaz",
+        label: tr("Prikaz"),
         items: [
-          { label: n > 1 ? `Sakrij izabrane (${n})` : "Sakrij ovaj deo", onClick: () => (hidePieces(sel), onSelect([])) },
+          { label: n > 1 ? tr("Sakrij izabrane ({0})", n) : tr("Sakrij ovaj deo"), onClick: () => (hidePieces(sel), onSelect([])) },
           {
-            label: n > 1 ? `Prikaži samo izabrane (${n})` : "Prikaži samo ovaj deo",
+            label: n > 1 ? tr("Prikaži samo izabrane ({0})", n) : tr("Prikaži samo ovaj deo"),
             onClick: () => {
               hidePieces(members.flatMap((_, i) => (sel.includes(i) ? [] : [i])));
               hidePlates(panels.map((_, k) => k));
@@ -838,23 +846,28 @@ export default function Viewer3D({
           showAll,
         ],
       },
-      ...(edit ? [{ label: "Crtež sa merama", title: "Kotirani crtež sklopa ili dela iz krojne liste", onClick: () => edit.onOpenDrawing(sel) }] : []),
-      { label: n > 1 ? `Približi izabrane (${n})` : "Približi ovaj deo", onClick: () => zoomTo(sel) },
+      ...(edit ? [{ label: tr("Crtež sa merama"), title: tr("Kotirani crtež sklopa ili dela iz krojne liste"), onClick: () => edit.onOpenDrawing(sel) }] : []),
+      { label: n > 1 ? tr("Približi izabrane ({0})", n) : tr("Približi ovaj deo"), onClick: () => zoomTo(sel) },
       {
-        label: "Kopiraj",
+        label: tr("Kopiraj"),
         shortcut: "Ctrl+C",
-        title: "Sa pločama koje leže na izabranim delovima; nalepi se ovde ili u drugom projektu",
+        title: tr("Sa pločama koje leže na izabranim delovima; nalepi se ovde ili u drugom projektu"),
         onClick: () => copyPieces(sel),
       },
       ...(edit
         ? ([
-            { label: "Dupliraj", shortcut: "Ctrl+D", title: "Kopija pored, sa pločama na njima", onClick: () => duplicatePieces(sel) },
-            { label: "Iseci", shortcut: editing ? "Ctrl+X" : undefined, title: "Sa pločama koje leže na izabranim delovima", onClick: () => cutPieces(sel) },
+            { label: tr("Dupliraj"), shortcut: "Ctrl+D", title: tr("Kopija pored, sa pločama na njima"), onClick: () => duplicatePieces(sel) },
+            {
+              label: tr("Iseci"),
+              shortcut: editing ? "Ctrl+X" : undefined,
+              title: tr("Sa pločama koje leže na izabranim delovima"),
+              onClick: () => cutPieces(sel),
+            },
           ] satisfies MenuItem[])
         : []),
       {
-        label: n > 1 ? `Sačuvaj kao moj deo (${n})…` : "Sačuvaj kao moj deo…",
-        title: "Izabrani delovi postaju tvoj deo, koji ubacuješ u bilo koji projekat (i u ogledalu)",
+        label: n > 1 ? tr("Sačuvaj kao moj deo ({0})…", n) : tr("Sačuvaj kao moj deo…"),
+        title: tr("Izabrani delovi postaju tvoj deo, koji ubacuješ u bilo koji projekat (i u ogledalu)"),
         onClick: () => (onSelect(sel), setSavePartFor(sel)),
       },
       ...(edit
@@ -862,24 +875,24 @@ export default function Viewer3D({
             "separator",
             ...actions.barMenu(sel),
             {
-              label: n > 1 ? `Nasloni na šipku ispod (${n})` : "Nasloni na šipku ispod",
+              label: n > 1 ? tr("Nasloni na šipku ispod ({0})", n) : tr("Nasloni na šipku ispod"),
               disabled: !canLean(members, sel, byCode),
-              title: canLean(members, sel, byCode) ? LEAN_TITLE : LEAN_NONE,
+              title: canLean(members, sel, byCode) ? tr(LEAN_TITLE) : tr(LEAN_NONE),
               onClick: () => leanSelection(members, sel, byCode, edit.apply),
             },
             {
-              label: n > 1 ? `Rupe… (${n})` : "Rupe…",
-              title: "Bušenje rupa: prečnik, broj, strana sa koje se buši",
+              label: n > 1 ? tr("Rupe… ({0})", n) : tr("Rupe…"),
+              title: tr("Bušenje rupa: prečnik, broj, strana sa koje se buši"),
               onClick: () => (onSelect(sel), setHolesFor({ indices: sel })),
             },
             {
-              label: n > 1 ? `Okov… (${n})` : "Okov…",
-              title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
+              label: n > 1 ? tr("Okov… ({0})", n) : tr("Okov…"),
+              title: tr("Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu"),
               onClick: () => (onSelect(sel), setFitFor({ indices: sel })),
             },
             {
-              label: n > 1 ? `Ukloni (${n})` : "Ukloni",
-              shortcut: editing ? "Del" : undefined,
+              label: n > 1 ? tr("Ukloni ({0})", n) : tr("Ukloni"),
+              shortcut: editing ? tr("Del") : undefined,
               danger: true,
               onClick: () => removePieces(sel),
             },
@@ -1002,7 +1015,7 @@ export default function Viewer3D({
         if (s.moved) apply(base, s.key);
         end();
       } else if (ev.key === "Enter") {
-        const mm = parseNumber(s.typed);
+        const mm = parseLength(s.typed);
         const t = mm === null ? null : typedSlide(base[index], thing, s.at.at, mm);
         if (t) {
           s.moved = true;
@@ -1012,7 +1025,7 @@ export default function Viewer3D({
       } else if (ev.key === "Backspace") {
         s.typed = s.typed.slice(0, -1);
         show();
-      } else if (/^[0-9.,]$/.test(ev.key)) {
+      } else if (/^[0-9.,/ ]$/.test(ev.key) && (s.typed || ev.key !== " ")) {
         s.typed += ev.key;
         show();
       }
@@ -1258,34 +1271,34 @@ export default function Viewer3D({
   /** What the move tool takes along with the piece or plate it grabbed. */
   function targetOf(g: Grab): { members: number[]; plate: number | null } | { error: string } {
     if (g.bar !== undefined) {
-      if (isLocked(g.bar)) return { error: `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa` };
+      if (isLocked(g.bar)) return { error: tr("Ovaj deo nije u sklopu „{0}“. Esc izlazi iz sklopa", titleOf(open!)) };
       return { members: selSet.has(g.bar) ? selected : whole([g.bar]), plate: null };
     }
     const k = g.plate!;
     const owner = plateOwner(members, panels[k], open);
     if (owner) return { members: assemblyIndices(members, owner), plate: null };
-    if (plateLocked(panels[k], open)) return { error: `Ova ploča nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa` };
-    return panels[k].cut ? { members: [], plate: k } : { error: "Ploča u ramu se pomera zajedno sa svojim šipkama" };
+    if (plateLocked(panels[k], open)) return { error: tr("Ova ploča nije u sklopu „{0}“. Esc izlazi iz sklopa", titleOf(open!)) };
+    return panels[k].cut ? { members: [], plate: k } : { error: tr("Ploča u ramu se pomera zajedno sa svojim šipkama") };
   }
 
   /** Why a hole can't be drilled there. */
   function drillLock(spot: DrillSpot): string | null {
     const out = spot.kind === "bar" ? isLocked(spot.index) : plateLocked(panels[spot.index], open);
-    return out ? `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa` : null;
+    return out ? tr("Ovaj deo nije u sklopu „{0}“. Esc izlazi iz sklopa", titleOf(open!)) : null;
   }
 
   /** Why the end or edge pointed at can't be pulled. In an assembly it takes opening it first. */
   function pullLock(spot: PullSpot): string | null {
     if (spot.kind === "bar") {
-      if (isLocked(spot.index)) return `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa`;
+      if (isLocked(spot.index)) return tr("Ovaj deo nije u sklopu „{0}“. Esc izlazi iz sklopa", titleOf(open!));
       const name = unitOf(members[spot.index].assembly, open);
-      return name && !options.whole ? `Šipka je u sklopu „${titleOf(name)}“. Uđi u njega duplim klikom (alat Izbor), pa je povuci` : null;
+      return name && !options.whole ? tr("Šipka je u sklopu „{0}“. Uđi u njega duplim klikom (alat Izbor), pa je povuci", titleOf(name)) : null;
     }
     const p = panels[spot.index];
     const owner = plateOwner(members, p, open);
-    if (owner) return `Ploča je u sklopu „${titleOf(owner)}“. Uđi u njega duplim klikom (alat Izbor), pa je povuci`;
-    if (plateLocked(p, open)) return `Ova ploča nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa`;
-    return p.cut ? null : "Ploča u ramu sama prati svoje šipke, pa povuci njih";
+    if (owner) return tr("Ploča je u sklopu „{0}“. Uđi u njega duplim klikom (alat Izbor), pa je povuci", titleOf(owner));
+    if (plateLocked(p, open)) return tr("Ova ploča nije u sklopu „{0}“. Esc izlazi iz sklopa", titleOf(open!));
+    return p.cut ? null : tr("Ploča u ramu sama prati svoje šipke, pa povuci njih");
   }
 
   const info = selected.length === 1 ? members[selected[0]] : null;
@@ -1317,35 +1330,36 @@ export default function Viewer3D({
             </button>
           ))}
         </div>
-        <button className="btn btn-ghost px-2.5 py-1.5 text-xs" onClick={() => fitPreset(preset)} title="Vrati ceo model u kadar">
-          ⤢ Uklopi
+        <button className="btn btn-ghost px-2.5 py-1.5 text-xs" onClick={() => fitPreset(preset)} title={tr("Vrati ceo model u kadar")}>
+          {tr("⤢ Uklopi")}
         </button>
         <button
           className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${groupsOpen ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 text-steel-300 hover:border-steel-400"}`}
           onClick={() => setGroupsOpen(!groupsOpen)}
           aria-pressed={groupsOpen}
         >
-          ☰ Lista delova{hiddenCount > 0 && <span className="ml-1 text-spark-300">({hiddenCount} skriveno)</span>}
+          {tr("☰ Lista delova")}
+          {hiddenCount > 0 && <span className="ml-1 text-spark-300">{tr("({0} skriveno)", hiddenCount)}</span>}
         </button>
         {edit && (
           <button
             className="rounded-md border border-steel-600 px-2.5 py-1.5 text-xs font-semibold text-steel-300 hover:border-steel-400"
             onClick={() => setPartsOpen(true)}
-            title="Delovi koje si sačuvao, da ih ubaciš u ovaj projekat"
+            title={tr("Delovi koje si sačuvao, da ih ubaciš u ovaj projekat")}
           >
-            ⧉ Moji delovi
+            {tr("⧉ Moji delovi")}
           </button>
         )}
         <label className="flex items-center gap-1.5 text-xs text-steel-400">
-          Boja
+          {tr("Boja")}
           <select className="input w-auto py-1 text-xs" value={colorMode} onChange={(e) => setColorMode(e.target.value as ColorMode)}>
-            <option value="steel">čelik</option>
-            <option value="assembly">po sklopu</option>
-            <option value="profile">po profilu</option>
+            <option value="steel">{tr("čelik")}</option>
+            <option value="assembly">{tr("po sklopu")}</option>
+            <option value="profile">{tr("po profilu")}</option>
           </select>
         </label>
-        <label className="flex items-center gap-2 text-xs text-steel-400" title="Razmakni delove da se vidi kako se sklapaju">
-          Rastavi
+        <label className="flex items-center gap-2 text-xs text-steel-400" title={tr("Razmakni delove da se vidi kako se sklapaju")}>
+          {tr("Rastavi")}
           <input
             type="range"
             min={0}
@@ -1362,24 +1376,24 @@ export default function Viewer3D({
           <button
             className="rounded-md border border-spark-500/50 bg-spark-500/10 px-2.5 py-1.5 text-xs font-semibold text-spark-200 hover:bg-spark-500/20"
             onClick={showEverything}
-            title="Vrati delove i ploče sakrivene desnim klikom ili u listi"
+            title={tr("Vrati delove i ploče sakrivene desnim klikom ili u listi")}
           >
-            Prikaži skrivene delove ({hiddenCount})
+            {tr("Prikaži skrivene delove ({0})", hiddenCount)}
           </button>
         )}
         {edit && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {edit.editing ? (
               <>
-                <span className="rounded-full bg-spark-500/15 px-2.5 py-1 text-xs font-semibold text-spark-300">Režim uređivanja</span>
+                <span className="rounded-full bg-spark-500/15 px-2.5 py-1 text-xs font-semibold text-spark-300">{tr("Režim uređivanja")}</span>
                 {edit.saveStatus}
                 <div className="flex">
                   <button
                     className="btn btn-ghost px-2.5 py-1.5 text-xs"
                     disabled={!edit.canUndo}
                     onClick={edit.onUndo}
-                    title="Poništi (Ctrl+Z)"
-                    aria-label="Poništi"
+                    title={tr("Poništi (Ctrl+Z)")}
+                    aria-label={tr("Poništi")}
                   >
                     ↶
                   </button>
@@ -1387,22 +1401,22 @@ export default function Viewer3D({
                     className="btn btn-ghost px-2.5 py-1.5 text-xs"
                     disabled={!edit.canRedo}
                     onClick={edit.onRedo}
-                    title="Vrati (Ctrl+Y)"
-                    aria-label="Vrati"
+                    title={tr("Vrati (Ctrl+Y)")}
+                    aria-label={tr("Vrati")}
                   >
                     ↷
                   </button>
                 </div>
                 <button className="btn btn-ghost" onClick={edit.onCancel} disabled={edit.saving}>
-                  Otkaži
+                  {tr("Otkaži")}
                 </button>
                 <button className="btn btn-primary" onClick={edit.onSave} disabled={edit.saving}>
-                  {edit.saving ? "Čuvam…" : edit.saveLabel}
+                  {edit.saving ? tr("Čuvam…") : edit.saveLabel}
                 </button>
               </>
             ) : (
               <button className="btn btn-ghost" onClick={() => void edit.onStartEdit()} title={edit.editHint}>
-                ✎ Uredi
+                {tr("✎ Uredi")}
               </button>
             )}
           </div>
@@ -1822,10 +1836,10 @@ export default function Viewer3D({
             <div className="text-[11px] text-steel-400">
               {slideView.typed ? (
                 <>
-                  <span className="font-mono text-spark-300">{slideView.typed} mm</span> od bližeg kraja · Enter
+                  <span className="font-mono text-spark-300">{tr("{0} mm", slideView.typed)}</span> {tr("od bližeg kraja · Enter")}
                 </>
               ) : (
-                "kucaj meru od bližeg kraja · Esc vraća"
+                tr("kucaj meru od bližeg kraja · Esc vraća")
               )}
             </div>
           </div>
@@ -1863,12 +1877,12 @@ export default function Viewer3D({
         {groupsOpen && (
           <div className="absolute top-2 right-2 z-20 max-md:top-[3.75rem] flex max-h-[calc(100%-7rem)] md:max-h-[calc(100%-3.5rem)] w-64 flex-col rounded-md bg-steel-950/90 text-xs ring-1 ring-steel-700">
             <div className="flex items-center justify-between border-b border-steel-800 px-2.5 py-1.5">
-              <span className="font-semibold text-steel-100">Delovi i sklopovi</span>
+              <span className="font-semibold text-steel-100">{tr("Delovi i sklopovi")}</span>
               <span className="flex gap-2">
-                <button className="text-sky-300 hover:underline" title="Prikaži sve skriveno" onClick={showEverything}>
-                  prikaži sve
+                <button className="text-sky-300 hover:underline" title={tr("Prikaži sve skriveno")} onClick={showEverything}>
+                  {tr("prikaži sve")}
                 </button>
-                <button className="text-steel-400 hover:text-steel-200" onClick={() => setGroupsOpen(false)} aria-label="Zatvori">
+                <button className="text-steel-400 hover:text-steel-200" onClick={() => setGroupsOpen(false)} aria-label={tr("Zatvori")}>
                   ✕
                 </button>
               </span>
@@ -1992,37 +2006,43 @@ export default function Viewer3D({
           {modelling ? (
             <ToolHint store={toolStatus} />
           ) : tool === "erase" ? (
-            `Klikni šta se briše: deo, ceo sklop, ploča ili pomoćna linija · Ctrl+Z vraća · Esc za kraj`
+            tr("Klikni šta se briše: deo, ceo sklop, ploča ili pomoćna linija · Ctrl+Z vraća · Esc za kraj")
           ) : tool === "box" ? (
-            "Prevuci pravougaonik: bira sve što dodirne · Alt: samo ono što je celo unutra · Shift ili Ctrl dodaje na izbor · desnim tasterom pomeraš, točkićem okrećeš · Esc za kraj"
+            tr(
+              "Prevuci pravougaonik: bira sve što dodirne · Alt: samo ono što je celo unutra · Shift ili Ctrl dodaje na izbor · desnim tasterom pomeraš, točkićem okrećeš · Esc za kraj",
+            )
           ) : tool === "paint" ? (
-            "Klikni deo koji dobija izabrani profil · Ctrl: svi takvi u njegovom sklopu · Shift: svi takvi u projektu · Alt uzima profil sa dela · Esc za kraj"
+            tr(
+              "Klikni deo koji dobija izabrani profil · Ctrl: svi takvi u njegovom sklopu · Shift: svi takvi u projektu · Alt uzima profil sa dela · Esc za kraj",
+            )
           ) : tool === "select" &&
             edit?.editing &&
             (hoverFit || hoverHole) &&
             !slideView &&
             slidable((hoverFit ?? hoverHole)!, hoverFit ? "fitting" : "hole") ? (
-            `Prevuci ${hoverFit ? "okov" : "rupu"} duž šipke: lepi se za krajeve, sredinu i druge rupe i okove · desni klik za izmenu`
+            tr("Prevuci {0} duž šipke: lepi se za krajeve, sredinu i druge rupe i okove · desni klik za izmenu", hoverFit ? tr("okov") : tr("rupu"))
           ) : face && info && infoProfile ? (
             <>
-              <b className="text-emerald-300">{faceTitle(info, face.face)}</b> · {faceSize(info, infoProfile, face.face)} · klik bira drugu stranu ove šipke ·
-              desni klik za radnje · Esc: cela šipka
+              <b className="text-emerald-300">{faceTitle(info, face.face)}</b>{" "}
+              {tr("· {0} · klik bira drugu stranu ove šipke · desni klik za radnje · Esc: cela šipka", faceSize(info, infoProfile, face.face))}
             </>
           ) : info && infoProfile ? (
             <>
-              <b className="text-spark-300">{info.label || "Šipka"}</b> · {infoProfile.name} · {number(Math.round(cuts[selected[0]].longMm))} mm
+              <b className="text-spark-300">{info.label || tr("Šipka")}</b> {tr("· {0} · {1} mm", infoProfile.name, toUnit(cuts[selected[0]].longMm))}
               {cutSummary(cuts[selected[0]]) && <> · {cutSummary(cuts[selected[0]])}</>}
-              {tool === "select" && <> · dupli klik bira jednu stranu</>}
+              {tool === "select" && <> {tr("· dupli klik bira jednu stranu")}</>}
             </>
           ) : selPlate !== null && panels[selPlate] ? (
             <>
               <b className="text-spark-300">{panels[selPlate].label}</b> · {panelMaterial(panels[selPlate].material).label}
-              {panels[selPlate].cut ? " · strelice pomeraju ploču" : " · ploča u ramu ide sa njegovim šipkama"}
+              {panels[selPlate].cut ? ` ${tr("· strelice pomeraju ploču")}` : ` ${tr("· ploča u ramu ide sa njegovim šipkama")}`}
             </>
           ) : selected.length > 1 ? (
-            `Izabrano ${selected.length}`
+            tr("Izabrano {0}", selected.length)
           ) : (
-            "Okreći levim tasterom ili točkićem, pomeraj desnim ili strelicama (PgUp/PgDn gore/dole, Shift brže), zumiraj okretanjem točkića · desni klik za meni · na telefonu sa dva prsta"
+            tr(
+              "Okreći levim tasterom ili točkićem, pomeraj desnim ili strelicama (PgUp/PgDn gore/dole, Shift brže), zumiraj okretanjem točkića · desni klik za meni · na telefonu sa dva prsta",
+            )
           )}
         </div>
       </div>

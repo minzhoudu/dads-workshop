@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useId, useState } from "react";
 import { listParts, savePart } from "@/app/actions";
 import { Modal } from "@/components/ui/Modal";
@@ -15,7 +16,7 @@ function suggestedName(pieces: MemberDraft[]): string {
   const first = pieces[0]?.assembly;
   const around = first && levels(first).findLast((path) => pieces.every((m) => within(m.assembly, path)));
   if (around) return titleOf(around);
-  return pieces[0]?.label || "Moj deo";
+  return pieces[0]?.label || tr("Moj deo");
 }
 
 /** "Sačuvaj kao moj deo": asks for a name and keeps the selected pieces (and the plates on them) in the user's own parts. */
@@ -48,24 +49,24 @@ export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: Membe
       if ("error" in r) setError(r.error);
       else setDone(trimmed);
     } catch {
-      setError("Čuvanje nije uspelo. Proveri vezu i pokušaj ponovo.");
+      setError(tr("Čuvanje nije uspelo. Proveri vezu i pokušaj ponovo."));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal label="Sačuvaj kao moj deo" className="max-w-md" onClose={onClose} onSubmit={done ? onClose : submit}>
-      <h2 className="card-title">Sačuvaj kao moj deo</h2>
+    <Modal label={tr("Sačuvaj kao moj deo")} className="max-w-md" onClose={onClose} onSubmit={done ? onClose : submit}>
+      <h2 className="card-title">{tr("Sačuvaj kao moj deo")}</h2>
       {done ? (
         <p className="text-sm leading-relaxed text-steel-300">
-          Deo „{done}“ je sačuvan. U bilo kom projektu ga ubacuješ desnim klikom pored modela → <b>Ubaci moj deo…</b> (ili dugmetom <b>Moji delovi</b> iznad
-          modela), po želji i u ogledalu.
+          {tr("Deo „{0}“ je sačuvan. U bilo kom projektu ga ubacuješ desnim klikom pored modela →", done)} <b>{tr("Ubaci moj deo…")}</b> {tr("(ili dugmetom")}{" "}
+          <b>{tr("Moji delovi")}</b> {tr("iznad modela), po želji i u ogledalu.")}
         </p>
       ) : (
         <>
           <label className="label" htmlFor={`${listId}-name`}>
-            Naziv dela ({[piecesWord(pieces.length), platesWord(plates.length)].filter(Boolean).join(" i ")})
+            {tr("Naziv dela ({0})", [piecesWord(pieces.length), platesWord(plates.length)].filter(Boolean).join(" i "))}
           </label>
           <input
             id={`${listId}-name`}
@@ -84,8 +85,11 @@ export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: Membe
           </datalist>
           <p className="mt-2 text-xs text-steel-400">
             {exists
-              ? `Već imaš deo „${trimmed}“ – biće zamenjen ovim.`
-              : `Deo se čuva sa svim merama, profilima, rupama, okovom i spojevima${plates.length ? ", i sa pločama koje leže na njemu" : ""}, i može se ubaciti u bilo koji projekat.`}
+              ? tr("Već imaš deo „{0}“ – biće zamenjen ovim.", trimmed)
+              : tr(
+                  "Deo se čuva sa svim merama, profilima, rupama, okovom i spojevima{0}, i može se ubaciti u bilo koji projekat.",
+                  plates.length ? tr(", i sa pločama koje leže na njemu") : "",
+                )}
           </p>
           {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
         </>
@@ -93,16 +97,16 @@ export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: Membe
       <div className="mt-4 flex justify-end gap-2">
         {done ? (
           <button type="submit" className="btn btn-primary" autoFocus>
-            U redu
+            {tr("U redu")}
           </button>
         ) : (
           <>
             <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Otkaži
+              {tr("Otkaži")}
             </button>
             <button type="submit" className="btn btn-primary" disabled={!trimmed || busy}>
-              <BusyLabel busy={busy} label="Čuvam…">
-                {exists ? "Zameni deo" : "Sačuvaj"}
+              <BusyLabel busy={busy} label={tr("Čuvam…")}>
+                {exists ? tr("Zameni deo") : tr("Sačuvaj")}
               </BusyLabel>
             </button>
           </>

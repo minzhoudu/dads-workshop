@@ -48,7 +48,14 @@ function fitOf(dirs: { d: Vec3; l: number }[], frame: Vec3[]): number {
 function nearestToModel(frame: [Vec3, Vec3, Vec3]): [Vec3, Vec3, Vec3] {
   let best = frame;
   let bestScore = -Infinity;
-  for (const [i, j] of [[0, 1], [1, 0], [0, 2], [2, 0], [1, 2], [2, 1]]) {
+  for (const [i, j] of [
+    [0, 1],
+    [1, 0],
+    [0, 2],
+    [2, 0],
+    [1, 2],
+    [2, 1],
+  ]) {
     for (const si of [1, -1])
       for (const sj of [1, -1]) {
         const x = mul(frame[i], si);
@@ -104,7 +111,13 @@ export function straightAxes(members: MemberDraft[]): [Vec3, Vec3, Vec3] {
 }
 
 /** One assembly out of the project, square to the paper. The cuts are those it has in the whole project. */
-export function assemblyDrawing(members: MemberDraft[], panels: PanelDraft[], byCode: Map<string, ProfileLite>, cuts: MemberCut[], path: string): AssemblyDrawing {
+export function assemblyDrawing(
+  members: MemberDraft[],
+  panels: PanelDraft[],
+  byCode: Map<string, ProfileLite>,
+  cuts: MemberCut[],
+  path: string,
+): AssemblyDrawing {
   const indices = assemblyIndices(members, path);
   const own = indices.map((i) => members[i]);
   const plates = panels.filter((p) => within(p.assembly, path));

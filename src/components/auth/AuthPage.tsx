@@ -4,17 +4,7 @@ import { getSession } from "@/lib/session";
 import { AuthForm } from "./AuthForm";
 
 /** Shared frame of the sign-in and sign-up pages; someone already signed in goes straight home. */
-export function AuthPage({
-  mode,
-  title,
-  intro,
-  next,
-}: {
-  mode: "signin" | "signup";
-  title: string;
-  intro: string;
-  next?: Promise<string | undefined>;
-}) {
+export function AuthPage({ mode, title, intro, next }: { mode: "signin" | "signup"; title: string; intro: string; next?: Promise<string | undefined> }) {
   return (
     <div className="mx-auto max-w-sm space-y-6 pt-6">
       <div>

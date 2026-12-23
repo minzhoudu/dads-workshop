@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { endOnPlate, panelArea, panelCentre, panelKey } from "./panels";
 import type { MemberDraft, PanelDraft, Vec3 } from "./types";
 
@@ -132,10 +133,10 @@ export function fromGroups<M extends { group: string; assembly?: string }, P ext
     const [head, ...rest] = group.split(" – ");
     const short = (x: string) => cleanName(x).slice(0, MAX_ASSEMBLY_NAME).trimEnd();
     const tail = short(rest.join(" – "));
-    const outer = short(head) || "Sklop";
+    const outer = short(head) || tr("Sklop");
     // A group of the whole's own name stays apart: "Krov" and "Krov – rogovi" are two assemblies side by side.
     const nested = tail && !((count.get(head.trim()) ?? 0) >= 2);
-    const base = nested ? pathIn(outer, tail[0].toUpperCase() + tail.slice(1)) : short(group) || "Sklop";
+    const base = nested ? pathIn(outer, tail[0].toUpperCase() + tail.slice(1)) : short(group) || tr("Sklop");
     const free = used.has(base) ? numberedName(base, 2, used) : base;
     used.add(free);
     name.set(group, free);
@@ -228,17 +229,17 @@ export function takenNames(members: { assembly?: string }[], panels: { assembly?
 }
 
 /** A free name in `parent`: "Sklop 3", or `base`, or "`base` 2". */
-export function nextAssemblyName(members: MemberDraft[], panels: PanelDraft[] = [], base = "Sklop", parent: string | null = null): string {
+export function nextAssemblyName(members: MemberDraft[], panels: PanelDraft[] = [], base = tr("Sklop"), parent: string | null = null): string {
   const used = new Set(takenNames(members, panels, parent));
-  if (base !== "Sklop" && !used.has(base)) return base;
-  return numberedName(base, base === "Sklop" ? 1 : 2, used);
+  if (base !== tr("Sklop") && !used.has(base)) return base;
+  return numberedName(base, base === tr("Sklop") ? 1 : 2, used);
 }
 
 /** A name for joining the selection: with one assembly and more, that one's; else "Sklop N". */
 export function suggestAssemblyName(members: MemberDraft[], panels: PanelDraft[], sel: number[], open: string | null = null): string {
   const own = wholeAssemblies(members, sel, open);
   if (own.length === 1) return titleOf(own[0]);
-  return nextAssemblyName(members, panels, "Sklop", open);
+  return nextAssemblyName(members, panels, tr("Sklop"), open);
 }
 
 /** The names that can't be given to the selection joined in `open`: those of the other assemblies there. */

@@ -1,7 +1,8 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { number, parseNumber } from "@/lib/format";
+import { measure, parseNumber } from "@/lib/format";
 import type { MemberDraft } from "@/lib/types";
 
 /** What typing `value` would do (with the side chosen, when there are sides): the new pieces and a sentence, or why not. */
@@ -50,7 +51,7 @@ export function ResizePopup({
   const value = parseNumber(text) ?? NaN;
   const valid = Number.isFinite(value) && (allowZero ? value >= 0 : value > 0);
   const result = valid && Math.abs(value - current) >= 0.05 ? plan(members, value, side) : null;
-  const error = !valid ? "Upiši meru u milimetrima." : result && "error" in result ? result.error : null;
+  const error = !valid ? tr("Upiši meru u milimetrima.") : result && "error" in result ? result.error : null;
 
   function apply() {
     if (result && !("error" in result)) onApply(result.members);
@@ -74,7 +75,7 @@ export function ResizePopup({
     >
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <span className="font-semibold text-steel-100">{title}</span>
-        <span className="text-xs text-steel-400">sada {number(Math.round(current * 10) / 10, current % 1 ? 1 : 0)} mm</span>
+        <span className="text-xs text-steel-400">{tr("sada {0} mm", measure(current))}</span>
       </div>
       <div className="flex items-center gap-2">
         <input
@@ -89,13 +90,13 @@ export function ResizePopup({
               apply();
             }
           }}
-          aria-label="Nova mera u milimetrima"
+          aria-label={tr("Nova mera u milimetrima")}
         />
-        <span className="text-xs text-steel-400">mm</span>
+        <span className="text-xs text-steel-400">{tr("mm")}</span>
       </div>
       {sides && (
         <>
-          <div className="mt-2.5 text-xs text-steel-400">Na koju stranu raste:</div>
+          <div className="mt-2.5 text-xs text-steel-400">{tr("Na koju stranu raste:")}</div>
           <div className="mt-1 flex rounded-md border border-steel-700 p-0.5 text-xs">
             {sides.map((label, k) => (
               <button
@@ -110,15 +111,14 @@ export function ResizePopup({
         </>
       )}
       <p className={`mt-2 min-h-8 text-xs leading-snug ${error ? "text-red-300" : "text-steel-400"}`}>
-        {error ??
-          (result && !("error" in result) ? result.note : "Upiši novu meru i pritisni Enter.")}
+        {error ?? (result && !("error" in result) ? result.note : tr("Upiši novu meru i pritisni Enter."))}
       </p>
       <div className="mt-2 flex justify-end gap-2">
         <button className="btn btn-ghost px-3 py-1.5 text-xs" onClick={onClose}>
-          Odustani
+          {tr("Odustani")}
         </button>
         <button className="btn btn-primary px-3 py-1.5 text-xs" disabled={!result || "error" in result} onClick={apply}>
-          Primeni
+          {tr("Primeni")}
         </button>
       </div>
     </div>

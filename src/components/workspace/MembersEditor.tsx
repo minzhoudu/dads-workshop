@@ -1,9 +1,10 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { pathTitle } from "@/lib/assembly";
 import { cutSummary, resolveCuts } from "@/lib/joints";
-import { number, pieces } from "@/lib/format";
+import { exampleLength, number, pieces, toUnit } from "@/lib/format";
 import { MAX_COORD, MAX_LABEL } from "@/lib/limits";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
 import { InfoTip } from "@/components/InfoTip";
@@ -12,9 +13,24 @@ import { ProfileSelect } from "./ProfileSelect";
 
 /** The three position columns of each end, in words a welder reads at a glance (X, Y, Z in the model). */
 const AXES = [
-  { short: "↔ desno", title: "X – koliko je tačka desno od nulte tačke, mm" },
-  { short: "↕ gore", title: "Y – koliko je tačka iznad nulte tačke (poda), mm" },
-  { short: "⤢ dubina", title: "Z – koliko je tačka napred ili nazad od nulte tačke, mm" },
+  {
+    short: "↔ desno",
+    get title() {
+      return tr("X – koliko je tačka desno od nulte tačke, mm");
+    },
+  },
+  {
+    short: "↕ gore",
+    get title() {
+      return tr("Y – koliko je tačka iznad nulte tačke (poda), mm");
+    },
+  },
+  {
+    short: "⤢ dubina",
+    get title() {
+      return tr("Z – koliko je tačka napred ili nazad od nulte tačke, mm");
+    },
+  },
 ] as const;
 
 /** Which way the piece runs, e.g. "uspravno" or "koso, nagib 30°". */
@@ -23,11 +39,11 @@ function direction(m: MemberDraft): string {
   const len = Math.hypot(d[0], d[1], d[2]);
   if (len < 1e-6) return "—";
   const [x, y, z] = d.map((v) => Math.abs(v) / len);
-  if (y > 0.9995) return "uspravno";
+  if (y > 0.9995) return tr("uspravno");
   if (x > 0.9995) return "vodoravno, levo–desno";
   if (z > 0.9995) return "vodoravno, napred–nazad";
   if (y < 0.0005) return "vodoravno, ukoso";
-  return `koso, nagib ${number(Math.round((Math.asin(y) * 180) / Math.PI))}°`;
+  return tr("koso, nagib {0}°", number(Math.round((Math.asin(y) * 180) / Math.PI)));
 }
 
 export function MembersEditor({
@@ -106,8 +122,8 @@ export function MembersEditor({
     onChange([
       ...members,
       last
-        ? { ...last, label: "Nova šipka", a: [...last.a] as Vec3, b: [...last.b] as Vec3 }
-        : { group: "", label: "Nova šipka", profileCode: defaultCode, a: [0, 0, 0], b: [1000, 0, 0] },
+        ? { ...last, label: tr("Nova šipka"), a: [...last.a] as Vec3, b: [...last.b] as Vec3 }
+        : { group: "", label: tr("Nova šipka"), profileCode: defaultCode, a: [0, 0, 0], b: [1000, 0, 0] },
     ]);
     onSelect([members.length]);
   }
@@ -120,7 +136,7 @@ export function MembersEditor({
   const rowNo = (i: number) => (
     <td
       className={`w-10 cursor-pointer text-center text-xs tabular-nums select-none ${selSet.has(i) ? "text-spark-300 shadow-[inset_3px_0_0_#ff8a3d]" : "text-steel-500 hover:text-steel-200"}`}
-      title="Klik bira deo, Ctrl + klik dodaje još"
+      title={tr("Klik bira deo, Ctrl + klik dodaje još")}
       onClick={(e) => {
         e.stopPropagation();
         pick(i, e);
@@ -129,14 +145,14 @@ export function MembersEditor({
       {i + 1}
     </td>
   );
-  const coord = (v: number) => number(Math.round(v * 10) / 10);
+  const coord = (v: number) => toUnit(v);
   const cuts = resolveCuts(members, byCode);
   /** Length to cut; a mitered piece is measured at its long edge and says how its ends are cut. */
   const lengthCell = (i: number) => {
     const summary = cutSummary(cuts[i]);
     return (
       <td className="text-right whitespace-nowrap">
-        <div className="font-mono font-semibold tabular-nums">{number(Math.round(cuts[i].longMm))}</div>
+        <div className="font-mono font-semibold tabular-nums">{toUnit(cuts[i].longMm)}</div>
         {summary && <div className="text-xs text-spark-300">{summary}</div>}
       </td>
     );
@@ -145,18 +161,20 @@ export function MembersEditor({
   return (
     <section className="card outline-none" tabIndex={-1} onKeyDown={onKeyDown}>
       <h2 className="card-title">
-        Tabela delova
+        {tr("Tabela delova")}
         <span className="font-normal normal-case tracking-normal text-steel-400">
           · {pieces(members.length)}
-          {selected.length > 0 && ` · izabrano ${selected.length}`}
+          {selected.length > 0 && ` ${tr("· izabrano {0}", selected.length)}`}
         </span>
       </h2>
       <div className="mb-4 flex flex-wrap items-start gap-x-4 gap-y-2 text-xs text-steel-400">
         <p className="min-w-0 flex-1">
-          Svaka šipka u predmetu, sa dužinom za sečenje.
-          {readOnly
-            ? " Klik na red je označava na modelu (Ctrl + klik dodaje još). Za izmene klikni „✎ Uredi“ iznad."
-            : " Klik na broj reda bira šipku (Ctrl + klik dodaje još), Backspace ili Delete briše izabrane. Izmene se odmah vide na modelu."}
+          {tr(
+            "Svaka šipka u predmetu, sa dužinom za sečenje.{0}",
+            readOnly
+              ? ` ${tr("Klik na red je označava na modelu (Ctrl + klik dodaje još). Za izmene klikni „✎ Uredi“ iznad.")}`
+              : ` ${tr("Klik na broj reda bira šipku (Ctrl + klik dodaje još), Backspace ili Delete briše izabrane. Izmene se odmah vide na modelu.")}`,
+          )}
         </p>
         <span className="inline-flex items-center gap-2">
           {readOnly && (
@@ -164,22 +182,24 @@ export function MembersEditor({
               className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 font-semibold text-steel-300 hover:border-steel-400"
               onClick={() => setShowPos((v) => !v)}
             >
-              {showPos ? "Sakrij položaj" : "Prikaži položaj"}
+              {showPos ? tr("Sakrij položaj") : tr("Prikaži položaj")}
             </button>
           )}
-          <span className="text-steel-400">Šta je položaj?</span>
-          <InfoTip align="right" label="Šta je položaj šipke">
+          <span className="text-steel-400">{tr("Šta je položaj?")}</span>
+          <InfoTip align="right" label={tr("Šta je položaj šipke")}>
             <p>
-              Za sečenje ti treba samo <b>dužina</b>. Položaj služi programu da zna gde koja šipka stoji, pa da nacrta crtež, 3D i spojeve.
+              {tr("Za sečenje ti treba samo")} <b>{tr("dužina")}</b>
+              {tr(". Položaj služi programu da zna gde koja šipka stoji, pa da nacrta crtež, 3D i spojeve.")}
             </p>
             <p className="mt-2">
-              Za svaku šipku pišu dve tačke: <b>početak</b> i <b>kraj</b>, na sredini profila. Svaka tačka je data sa tri mere u mm, od iste nulte tačke
-              predmeta (obično donji levi ugao):
+              {tr("Za svaku šipku pišu dve tačke:")} <b>{tr("početak")}</b> {tr("i")} <b>{tr("kraj")}</b>
+              {tr(", na sredini profila. Svaka tačka je data sa tri mere u mm, od iste nulte tačke predmeta (obično donji levi ugao):")}
             </p>
             <p className="mt-1">
-              <b>↔ desno</b> – koliko je udesno, <b>↕ gore</b> – koliko je iznad poda, <b>⤢ dubina</b> – koliko je napred ili nazad.
+              <b>{tr("↔ desno")}</b> {tr("– koliko je udesno,")} <b>{tr("↕ gore")}</b> {tr("– koliko je iznad poda,")} <b>{tr("⤢ dubina")}</b>{" "}
+              {tr("– koliko je napred ili nazad.")}
             </p>
-            <p className="mt-2">Primer: stub visok 1 m u levom uglu ide od (0, 0, 0) do (0, 1000, 0).</p>
+            <p className="mt-2">{tr("Primer: stub visok 1 m u levom uglu ide od (0, 0, 0) do (0, {0}, 0).", exampleLength(1000))}</p>
           </InfoTip>
         </span>
       </div>
@@ -192,25 +212,25 @@ export function MembersEditor({
                 #
               </th>
               <th rowSpan={withPos ? 2 : 1} className="w-36">
-                Sklop
+                {tr("Sklop")}
               </th>
               <th rowSpan={withPos ? 2 : 1} className="w-40">
-                Naziv
+                {tr("Naziv")}
               </th>
               <th rowSpan={withPos ? 2 : 1} className="w-56">
-                Profil
+                {tr("Profil")}
               </th>
               <th rowSpan={withPos ? 2 : 1} className="text-right">
-                Dužina
+                {tr("Dužina")}
               </th>
-              {readOnly && <th rowSpan={withPos ? 2 : 1}>Pravac</th>}
+              {readOnly && <th rowSpan={withPos ? 2 : 1}>{tr("Pravac")}</th>}
               {withPos && (
                 <>
                   <th colSpan={3} className="border-l border-steel-800 text-center">
-                    Početak šipke, mm
+                    {tr("Početak šipke, mm")}
                   </th>
                   <th colSpan={3} className="border-l border-steel-800 text-center">
-                    Kraj šipke, mm
+                    {tr("Kraj šipke, mm")}
                   </th>
                 </>
               )}
@@ -250,13 +270,13 @@ export function MembersEditor({
               ) : (
                 <tr key={i} data-row={i} className={selSet.has(i) ? "bg-spark-500/20" : ""} onFocusCapture={() => !selSet.has(i) && onSelect([i])}>
                   {rowNo(i)}
-                  <td className="text-steel-300" title="Sklop se pravi i menja u 3D prikazu (Ctrl+G)">
+                  <td className="text-steel-300" title={tr("Sklop se pravi i menja u 3D prikazu (Ctrl+G)")}>
                     {sklop(m)}
                   </td>
                   <td>
                     <input
                       className="input"
-                      aria-label="Naziv"
+                      aria-label={tr("Naziv")}
                       maxLength={MAX_LABEL}
                       value={m.label}
                       onChange={(e) => update(i, { label: e.target.value }, `row${i}:label`)}
@@ -271,7 +291,7 @@ export function MembersEditor({
                       <td key={`${end}${axis}`} className={axis === 0 ? "border-l border-steel-800" : ""}>
                         <NumberField
                           late
-                          label={`${end === "a" ? "Početak" : "Kraj"} ${"XYZ"[axis]}`}
+                          label={`${end === "a" ? tr("Početak") : tr("Kraj")} ${"XYZ"[axis]}`}
                           value={m[end][axis]}
                           min={-MAX_COORD}
                           max={MAX_COORD}
@@ -283,14 +303,14 @@ export function MembersEditor({
                   <td className="whitespace-nowrap">
                     <button
                       className="mr-2 text-steel-400 hover:text-spark-300"
-                      title="Dupliraj"
+                      title={tr("Dupliraj")}
                       onClick={() => onChange([...members.slice(0, i + 1), { ...m, a: [...m.a] as Vec3, b: [...m.b] as Vec3 }, ...members.slice(i + 1)])}
                     >
                       ⧉
                     </button>
                     <button
                       className="text-steel-500 hover:text-red-400"
-                      title="Ukloni"
+                      title={tr("Ukloni")}
                       onClick={() => {
                         onDelete([i]);
                         onSelect([]);
@@ -307,7 +327,7 @@ export function MembersEditor({
       </div>
       {!readOnly && (
         <button className="btn btn-ghost mt-3" onClick={addBar}>
-          + Dodaj šipku
+          {tr("+ Dodaj šipku")}
         </button>
       )}
     </section>

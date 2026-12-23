@@ -1,5 +1,7 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
+import { usePrefs } from "@/lib/i18n/client";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { setLocked, setPrice, setSourceUrl, type PriceKind } from "@/app/cenovnik/actions";
 import { showMessage } from "@/components/ui/dialogs";
@@ -52,6 +54,7 @@ function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
 }
 
 export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catalog: CatalogRow[] }) {
+  const { lang } = usePrefs();
   const [tab, setTab] = useState<Tab>("profiles");
   const [chip, setChip] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -59,7 +62,8 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
   const [flash, setFlash] = useState<string | null>(null);
 
   const q = query.trim().toLowerCase();
-  const match = (r: { name: string; code: string; custom: boolean }) => !q || r.name.toLowerCase().includes(q) || (!r.custom && r.code.toLowerCase().includes(q));
+  const match = (r: { name: string; code: string; custom: boolean }) =>
+    !q || r.name.toLowerCase().includes(q) || (!r.custom && r.code.toLowerCase().includes(q));
   const profileHits = profiles.filter(match);
   const catalogHits = catalog.filter(match);
 
@@ -84,10 +88,7 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
     setFlash(`${t}-${id}`);
   }
 
-  const groups =
-    tab === "profiles"
-      ? groupBy(profileHits, (p) => KIND_LABELS[p.kind])
-      : groupBy(catalogHits, (c) => c.category);
+  const groups = tab === "profiles" ? groupBy(profileHits, (p) => KIND_LABELS[p.kind]) : groupBy(catalogHits, (c) => c.category);
   const hits: Tracked[] = tab === "profiles" ? profileHits : catalogHits;
   const mine = hits.filter((r) => r.custom).length;
   const current = chip === MINE ? MINE : chip && groups.has(chip) ? chip : null;
@@ -98,13 +99,14 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
       .filter(([, rows]) => rows.length > 0),
   );
   const otherHits = tab === "profiles" ? catalogHits.length : profileHits.length;
-  const categories = [...new Set(catalog.map((c) => c.category))].sort((x, y) => x.localeCompare(y, "sr"));
+  const categories = [...new Set(catalog.map((c) => c.category))].sort((x, y) => x.localeCompare(y, lang));
 
   return (
     <div className="space-y-4">
       <p className="text-xs text-steel-400">
-        Cene sa linkom ka prodavnici Čelik Soko osvežava administrator, za sve korisnike odjednom. Cena koju sami upišete se zaključava 🔒 i ostaje vaša
-        dok je ne otključate.
+        {tr(
+          "Cene sa linkom ka prodavnici Čelik Soko osvežava administrator, za sve korisnike odjednom. Cena koju sami upišete se zaključava 🔒 i ostaje vaša dok je ne otključate.",
+        )}
       </p>
 
       <section className="card !p-0">
@@ -112,8 +114,8 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
           <div className="flex gap-1" role="tablist">
             {(
               [
-                ["profiles", "Profili i šipke", profileHits.length],
-                ["catalog", "Okov, oprema i ostalo", catalogHits.length],
+                ["profiles", tr("Profili i šipke"), profileHits.length],
+                ["catalog", tr("Okov, oprema i ostalo"), catalogHits.length],
               ] as const
             ).map(([t, label, n]) => (
               <button
@@ -128,26 +130,33 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
             ))}
           </div>
           <span className="flex-1 max-sm:hidden" />
-          <input className="input mb-2 min-w-0 flex-1 py-1 sm:max-w-56" aria-label="Pretraži cenovnik" placeholder="Pretraži…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input
+            className="input mb-2 min-w-0 flex-1 py-1 sm:max-w-56"
+            aria-label={tr("Pretraži cenovnik")}
+            placeholder={tr("Pretraži…")}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
           <button className="btn btn-ghost mb-2 py-1" onClick={() => setEditing({ type: tab === "profiles" ? "profile" : "catalog" })}>
-            + {tab === "profiles" ? "Dodaj profil" : "Dodaj stavku"}
+            + {tab === "profiles" ? tr("Dodaj profil") : tr("Dodaj stavku")}
           </button>
         </div>
 
         <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 sm:flex-wrap sm:px-4">
-          <Chip active={!current} onClick={() => setChip(null)} label="Sve" n={hits.length} />
+          <Chip active={!current} onClick={() => setChip(null)} label={tr("Sve")} n={hits.length} />
           {[...groups.entries()].map(([g, rows]) => (
             <Chip key={g} active={current === g} onClick={() => setChip(g)} label={g} n={rows.length} />
           ))}
-          {mine > 0 && <Chip active={current === MINE} onClick={() => setChip(MINE)} label="★ Moje" n={mine} />}
+          {mine > 0 && <Chip active={current === MINE} onClick={() => setChip(MINE)} label={tr("★ Moje")} n={mine} />}
         </div>
 
         {shown.size === 0 ? (
           <div className="px-4 pb-6 text-sm text-steel-400">
-            Nema rezultata{q && <> za „{query.trim()}“</>}.
+            {tr("Nema rezultata")}
+            {q && <> {tr("za „{0}“", query.trim())}</>}.
             {otherHits > 0 && (
               <button className="ml-2 text-spark-400 hover:underline" onClick={() => switchTab(tab === "profiles" ? "catalog" : "profiles")}>
-                {otherHits} u drugoj kartici →
+                {tr("{0} u drugoj kartici →", otherHits)}
               </button>
             )}
           </div>
@@ -210,8 +219,8 @@ function NameCell({ row, sub, onEdit }: { row: Tracked; sub?: ReactNode; onEdit:
         <span>{row.name}</span>
         {row.custom && (
           <>
-            <span className="rounded border border-sky-700/60 bg-sky-950/40 px-1 text-[10px] text-sky-300">moje</span>
-            <button className="text-xs text-steel-500 hover:text-spark-400" title="Izmeni ili obriši" onClick={onEdit}>
+            <span className="rounded border border-sky-700/60 bg-sky-950/40 px-1 text-[10px] text-sky-300">{tr("moje")}</span>
+            <button className="text-xs text-steel-500 hover:text-spark-400" title={tr("Izmeni ili obriši")} onClick={onEdit}>
               ✎
             </button>
           </>
@@ -237,12 +246,12 @@ function ProfileTable({
     <table className={`table-base md:min-w-[860px] ${stacked.table} max-md:px-3`}>
       <thead className={STICKY_HEAD}>
         <tr>
-          <th className="pl-4">Materijal</th>
-          <th className="text-right">kg/m</th>
-          <th className="w-32 text-right">din/kg</th>
-          <th className="w-36 text-right">Šipka</th>
-          <th>Izvor</th>
-          <th>Ažurirano</th>
+          <th className="pl-4">{tr("Materijal")}</th>
+          <th className="text-right">{tr("kg/m")}</th>
+          <th className="w-32 text-right">{tr("din/kg")}</th>
+          <th className="w-36 text-right">{tr("Šipka")}</th>
+          <th>{tr("Izvor")}</th>
+          <th>{tr("Ažurirano")}</th>
           <th className="w-12 pr-4 text-center">🔒</th>
         </tr>
       </thead>
@@ -261,31 +270,28 @@ function ProfileTable({
                       <div className="font-mono text-[11px] text-steel-500">
                         {/* A profile of one's own keeps its first code, which may not match its sizes any more. */}
                         {!p.custom && <>{p.code}</>}
-                        <span className="md:hidden">
-                          {!p.custom && " · "}
-                          {number(p.weightKgPerM, 3)} kg/m
-                        </span>
+                        <span className="md:hidden">{tr("{0}{1} kg/m", !p.custom && " · ", number(p.weightKgPerM, 3))}</span>
                       </div>
                     }
                   />
                   <td className="text-right font-mono text-steel-300 max-md:hidden">{number(p.weightKgPerM, 3)}</td>
-                  <td data-label="din/kg" className={stacked.cell}>
+                  <td data-label={tr("din/kg")} className={stacked.cell}>
                     <PriceInput kind="profile" id={p.id} value={p.price} digits={1} />
                   </td>
-                  <td data-label="Šipka" className={stacked.cell}>
+                  <td data-label={tr("Šipka")} className={stacked.cell}>
                     <PriceInput
                       kind="profile"
                       id={p.id}
                       value={p.price * kgPerBar}
                       digits={0}
                       toStored={(bar) => bar / kgPerBar}
-                      suffix={`/ ${quantity(p.stockLengthMm / 1000)} m`}
+                      suffix={tr("/ {0} m", quantity(p.stockLengthMm / 1000))}
                     />
                   </td>
-                  <td data-label="Izvor" className={stacked.cell}>
+                  <td data-label={tr("Izvor")} className={stacked.cell}>
                     <Source kind="profile" row={p} />
                   </td>
-                  <td data-label="Ažurirano" className={stacked.cell}>
+                  <td data-label={tr("Ažurirano")} className={stacked.cell}>
                     <Updated at={p.priceUpdatedAt} />
                   </td>
                   <td className={`text-center md:pr-4 ${stacked.corner}`}>
@@ -316,11 +322,11 @@ function CatalogTable({
     <table className={`table-base md:min-w-[860px] ${stacked.table} max-md:px-3`}>
       <thead className={STICKY_HEAD}>
         <tr>
-          <th className="pl-4">Stavka</th>
-          <th>Jed.</th>
-          <th className="w-36 text-right">Cena</th>
-          <th>Izvor</th>
-          <th>Ažurirano</th>
+          <th className="pl-4">{tr("Stavka")}</th>
+          <th>{tr("Jed.")}</th>
+          <th className="w-36 text-right">{tr("Cena")}</th>
+          <th>{tr("Izvor")}</th>
+          <th>{tr("Ažurirano")}</th>
           <th className="w-12 pr-4 text-center">🔒</th>
         </tr>
       </thead>
@@ -333,13 +339,13 @@ function CatalogTable({
                 <tr key={c.id} data-row={key} className={rowClass(c, key, flash)}>
                   <NameCell row={c} onEdit={() => onEdit(c)} />
                   <td className="text-steel-400 max-md:hidden">{c.unit}</td>
-                  <td data-label={`Cena / ${c.unit}`} className={stacked.cell}>
+                  <td data-label={tr("Cena / {0}", c.unit)} className={stacked.cell}>
                     <PriceInput kind="catalog" id={c.id} value={c.price} digits={0} />
                   </td>
-                  <td data-label="Izvor" className={stacked.cell}>
+                  <td data-label={tr("Izvor")} className={stacked.cell}>
                     <Source kind="catalog" row={c} />
                   </td>
-                  <td data-label="Ažurirano" className={stacked.cell}>
+                  <td data-label={tr("Ažurirano")} className={stacked.cell}>
                     <Updated at={c.priceUpdatedAt} />
                   </td>
                   <td className={`text-center md:pr-4 ${stacked.corner}`}>
@@ -411,7 +417,7 @@ function PriceInputInner({
       const res = await reach(() => setPrice(kind, id, toStored ? toStored(v) : v));
       if ("error" in res) {
         setError(true);
-        void showMessage({ title: "Cena nije sačuvana", message: res.error });
+        void showMessage({ title: tr("Cena nije sačuvana"), message: res.error });
       }
     });
   }
@@ -431,7 +437,7 @@ function PriceInputInner({
             setError(false);
           }
         }}
-        aria-label="Cena"
+        aria-label={tr("Cena")}
       />
       {suffix && <span className="w-10 text-[11px] whitespace-nowrap text-steel-500">{suffix}</span>}
     </div>
@@ -440,7 +446,17 @@ function PriceInputInner({
 
 const round = (v: number, digits: number) => Math.round(v * 10 ** digits) / 10 ** digits;
 
-const SOURCE_LABELS = { shop: "prodavnica", manual: "ručno", estimate: "procena" } as const;
+const SOURCE_LABELS = {
+  get shop() {
+    return tr("prodavnica");
+  },
+  get manual() {
+    return tr("ručno");
+  },
+  get estimate() {
+    return tr("procena");
+  },
+} as const;
 const SOURCE_STYLES = {
   shop: "border-emerald-700/60 bg-emerald-950/40 text-emerald-300",
   manual: "border-sky-700/60 bg-sky-950/40 text-sky-300",
@@ -470,7 +486,7 @@ function Source({ kind, row }: { kind: PriceKind; row: Tracked }) {
         <div className="flex gap-1">
           <input
             className="input py-1 text-xs"
-            aria-label="Link do proizvoda"
+            aria-label={tr("Link do proizvoda")}
             placeholder="https://www.celiksoko.rs/product/…"
             value={url}
             autoFocus
@@ -481,13 +497,15 @@ function Source({ kind, row }: { kind: PriceKind; row: Tracked }) {
             }}
           />
           <button className="btn btn-primary px-2 py-1 text-xs" onClick={save} disabled={saving}>
-            OK
+            {tr("OK")}
           </button>
           <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setEditing(false)}>
             ✕
           </button>
         </div>
-        <span className="text-[11px] text-steel-500">{error ?? "Cena se osvežava samo za linkove ka prodavnici Čelik Soko. Prazno = bez osvežavanja."}</span>
+        <span className="text-[11px] text-steel-500">
+          {error ?? tr("Cena se osvežava samo za linkove ka prodavnici Čelik Soko. Prazno = bez osvežavanja.")}
+        </span>
       </div>
     );
   }
@@ -503,18 +521,13 @@ function Source({ kind, row }: { kind: PriceKind; row: Tracked }) {
     <div className="flex items-center gap-2 whitespace-nowrap max-md:flex-wrap max-md:gap-y-1">
       <span className={`rounded border px-1.5 py-0.5 text-[11px] ${SOURCE_STYLES[row.priceSource]}`}>{SOURCE_LABELS[row.priceSource]}</span>
       {row.sourceUrl ? (
-        <a
-          href={row.sourceUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="text-xs text-steel-300 underline decoration-steel-600 hover:text-spark-400"
-        >
+        <a href={row.sourceUrl} target="_blank" rel="noreferrer" className="text-xs text-steel-300 underline decoration-steel-600 hover:text-spark-400">
           {host} ↗
         </a>
       ) : (
-        <span className="text-xs text-steel-500">bez linka</span>
+        <span className="text-xs text-steel-500">{tr("bez linka")}</span>
       )}
-      <button className="text-xs text-steel-500 hover:text-spark-400" title="Izmeni link do proizvoda" onClick={() => setEditing(true)}>
+      <button className="text-xs text-steel-500 hover:text-spark-400" title={tr("Izmeni link do proizvoda")} onClick={() => setEditing(true)}>
         ✎
       </button>
     </div>
@@ -532,12 +545,16 @@ function LockToggle({ kind, row }: { kind: PriceKind; row: Tracked }) {
   return (
     <button
       className={`rounded-md border px-2 py-1 text-sm transition-colors ${row.priceLocked ? "border-spark-500/70 bg-spark-500/15" : "border-steel-700 opacity-50 hover:opacity-100"} ${pending ? "animate-pulse" : ""}`}
-      title={row.priceLocked ? "Zaključano – osvežavanje iz prodavnice ne menja ovu cenu. Klikni da otključaš." : "Zaključaj cenu da je osvežavanje iz prodavnice ne menja"}
+      title={
+        row.priceLocked
+          ? tr("Zaključano – osvežavanje iz prodavnice ne menja ovu cenu. Klikni da otključaš.")
+          : tr("Zaključaj cenu da je osvežavanje iz prodavnice ne menja")
+      }
       aria-pressed={row.priceLocked}
       onClick={() =>
         start(async () => {
           const res = await reach(() => setLocked(kind, row.id, !row.priceLocked));
-          if (res && "error" in res) void showMessage({ title: "Nije sačuvano", message: res.error });
+          if (res && "error" in res) void showMessage({ title: tr("Nije sačuvano"), message: res.error });
         })
       }
     >

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { endWord } from "@/lib/holes";
 import { sectionFrame } from "@/lib/joints";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
@@ -30,7 +31,7 @@ export function viewPlace(view: ViewDef, p: P2, depth: number): PlatePlace {
   e1[view.u] = 1;
   const e2: Vec3 = [0, 0, 0];
   e2[view.v] = view.flipV ? 1 : -1;
-  return { key: "view", label: "U ravni crteža, na kliknutom mestu", frame: centred(pointAt(view, p, depth), e1, e2, 0) };
+  return { key: "view", label: tr("U ravni crteža, na kliknutom mestu"), frame: centred(pointAt(view, p, depth), e1, e2, 0) };
 }
 
 /** Across the bar at either end, centred on its axis, lying against the end (an anchor or end plate). */
@@ -42,6 +43,6 @@ export function barEndPlaces(m: MemberDraft): PlatePlace[] {
     const n: Vec3 = end === "a" ? (f.dir.map((x) => -x) as Vec3) : f.dir;
     const e1 = f.ex;
     const e2 = dot(cross(e1, f.ey), n) < 0 ? (f.ey.map((x) => -x) as Vec3) : f.ey;
-    return { key: end, label: `Na kraj ${end.toUpperCase()} šipke (${endWord(m, end)})`, frame: centred(p, e1, e2, 1) };
+    return { key: end, label: tr("Na kraj {0} šipke ({1})", end.toUpperCase(), endWord(m, end)), frame: centred(p, e1, e2, 1) };
   });
 }

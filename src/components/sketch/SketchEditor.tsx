@@ -1,5 +1,6 @@
 "use client";
 
+import { key, tr, tx } from "@/lib/i18n";
 import {
   useEffect,
   useId,
@@ -15,7 +16,7 @@ import { DimH, DimV } from "@/components/blueprint/dims";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
 import { resolveCuts } from "@/lib/joints";
-import { number, parseNumber, pieces as countPieces } from "@/lib/format";
+import { measure as measured, number, parseLength, pieces as countPieces, toUnit } from "@/lib/format";
 import { marqueeMode, polygonInside, polygonTouches, rectFrom } from "@/lib/sketch/marquee";
 import { placeBalloons } from "@/lib/sketch/balloons";
 import { countPaste, getClipboard, getClipboardPlates, nextPasteNumber, setClipboard } from "@/lib/sketch/clipboard";
@@ -169,8 +170,8 @@ interface Plane {
 
 /** Plane names along each view's depth axis, from the lowest to the highest coordinate. */
 const PLANE_NAMES: Record<ViewKey, [string, string] | null> = {
-  side: ["Leva strana", "Desna strana"],
-  top: ["Donji nivo", "Gornji nivo"],
+  side: [key("Leva strana"), key("Desna strana")],
+  top: [key("Donji nivo"), key("Gornji nivo")],
   front: null,
 };
 
@@ -248,7 +249,7 @@ const ARROWS: Record<string, P2> = {
   ArrowDown: [0, 1],
 };
 
-const SAVE_PART_TITLE = "Izabrani delovi postaju tvoj deo (npr. nosač sa rupama), koji ubacuješ u bilo koji projekat, i u ogledalu";
+const SAVE_PART_TITLE = key("Izabrani delovi postaju tvoj deo (npr. nosač sa rupama), koji ubacuješ u bilo koji projekat, i u ogledalu");
 
 export function SketchEditor(props: SketchEditorProps) {
   const { members, panels, profiles, memberPos, highlight, onHighlight, editing, onChange } = props;
@@ -440,7 +441,8 @@ export function SketchEditor(props: SketchEditorProps) {
       if (plane < lo - planeTol(m) || plane > hi + planeTol(m)) offPlane.add(i);
     });
   }
-  const planeLabel = (depth: number) => planes.find((p) => Math.abs(p.depth - depth) < 0.5)?.label ?? `${AXIS_DIMS[view.depth]} ${number(depth)} mm`;
+  const planeLabel = (depth: number) =>
+    planes.find((p) => Math.abs(p.depth - depth) < 0.5)?.label ?? tr("{0} {1} mm", tr(AXIS_DIMS[view.depth]), toUnit(depth));
 
   /** Boxes of the visible pieces, except `exclude`, for spacing guides. */
   function placed(list: MemberDraft[], exclude: Set<number>): Placed[] {
@@ -508,7 +510,7 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   function liveText(a: P2, b: P2, len3d?: number) {
-    return `${number(Math.round(len3d ?? dist2(a, b)))} mm · ${number(angleOf(a, b))}°`;
+    return tr("{0} mm · {1}°", toUnit(len3d ?? dist2(a, b)), number(angleOf(a, b)));
   }
 
   /** Adds the bar drawn by press–drag–release; a press without dragging adds nothing. */
@@ -773,69 +775,69 @@ export function SketchEditor(props: SketchEditorProps) {
     const el = m.onMember;
     const hasSel = el || sel.length > 0;
     const drawing: MenuItem = {
-      label: "Crtež sa merama",
-      title: "Kotirani crtež sklopa ili dela iz krojne liste",
+      label: tr("Crtež sa merama"),
+      title: tr("Kotirani crtež sklopa ili dela iz krojne liste"),
       disabled: !hasSel,
       onClick: () => props.onOpenDrawing(sel),
     };
     if (!editing) {
       return [
-        { label: "Kopiraj", shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
-        { label: "Sačuvaj kao moj deo…", disabled: !hasSel, title: SAVE_PART_TITLE, onClick: () => setSavePartFor(sel) },
+        { label: tr("Kopiraj"), shortcut: "Ctrl+C", disabled: !hasSel, onClick: copySelection },
+        { label: tr("Sačuvaj kao moj deo…"), disabled: !hasSel, title: tr(SAVE_PART_TITLE), onClick: () => setSavePartFor(sel) },
         ...assemblies.menu(sel),
         drawing,
-        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(everything()) },
-        { label: "Uklopi prikaz", onClick: fit },
+        { label: tr("Izaberi sve"), shortcut: "Ctrl+A", onClick: () => props.onSelect(everything()) },
+        { label: tr("Uklopi prikaz"), onClick: fit },
         "separator",
-        { label: "✎ Uredi", title: props.editHint, onClick: props.onStartEdit },
+        { label: tr("✎ Uredi"), title: props.editHint, onClick: props.onStartEdit },
       ];
     }
     const clipCount = getClipboard().length || getClipboardPlates().length;
-    const pasteLabel = clipCount > 1 ? `Nalepi ovde (${clipCount} dela)` : "Nalepi ovde";
+    const pasteLabel = clipCount > 1 ? tr("Nalepi ovde ({0} dela)", clipCount) : tr("Nalepi ovde");
     if (!el) {
       return [
         { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
-        { label: "Dodaj šipku po merama…", title: "Početak, dužina i ugao ukucani umesto crtanja", onClick: () => openAddDialog(m.p) },
-        { label: "Ubaci moj deo…", title: "Deo koji si sačuvao u Moje delove, po želji u ogledalu", onClick: () => openParts(m.p) },
+        { label: tr("Dodaj šipku po merama…"), title: tr("Početak, dužina i ugao ukucani umesto crtanja"), onClick: () => openAddDialog(m.p) },
+        { label: tr("Ubaci moj deo…"), title: tr("Deo koji si sačuvao u Moje delove, po želji u ogledalu"), onClick: () => openParts(m.p) },
         ...(open ? (["separator", ...assemblies.menu(sel)] satisfies MenuItem[]) : []),
         "separator",
-        { label: "Izaberi sve", shortcut: "Ctrl+A", onClick: () => props.onSelect(everything()) },
-        { label: "Uklopi prikaz", onClick: fit },
+        { label: tr("Izaberi sve"), shortcut: "Ctrl+A", onClick: () => props.onSelect(everything()) },
+        { label: tr("Uklopi prikaz"), onClick: fit },
       ];
     }
     const n = sel.length;
     return [
-      { label: n > 1 ? `Kopiraj (${n})` : "Kopiraj", shortcut: "Ctrl+C", onClick: copySelection },
-      { label: "Iseci", shortcut: "Ctrl+X", onClick: cutSelection },
+      { label: n > 1 ? tr("Kopiraj ({0})", n) : tr("Kopiraj"), shortcut: "Ctrl+C", onClick: copySelection },
+      { label: tr("Iseci"), shortcut: "Ctrl+X", onClick: cutSelection },
       { label: pasteLabel, shortcut: "Ctrl+V", disabled: !clipCount, onClick: () => paste(m.p) },
-      { label: "Dupliraj", shortcut: "Ctrl+D", onClick: duplicateSelection },
+      { label: tr("Dupliraj"), shortcut: "Ctrl+D", onClick: duplicateSelection },
       "separator",
       ...jointItems(),
       ...actions.barMenu(sel),
       {
-        label: n > 1 ? `Nasloni na šipku ispod (${n})` : "Nasloni na šipku ispod",
+        label: n > 1 ? tr("Nasloni na šipku ispod ({0})", n) : tr("Nasloni na šipku ispod"),
         disabled: !canLean(members, sel, byCode),
-        title: canLean(members, sel, byCode) ? LEAN_TITLE : LEAN_NONE,
+        title: canLean(members, sel, byCode) ? tr(LEAN_TITLE) : tr(LEAN_NONE),
         onClick: () => leanSelection(members, sel, byCode, onChange),
       },
       {
-        label: n > 1 ? `Rupe… (${n})` : "Rupe…",
-        title: "Bušenje rupa: prečnik, broj, strana sa koje se buši",
+        label: n > 1 ? tr("Rupe… ({0})", n) : tr("Rupe…"),
+        title: tr("Bušenje rupa: prečnik, broj, strana sa koje se buši"),
         onClick: () => setHolesFor(sel),
       },
       {
-        label: n > 1 ? `Okov… (${n})` : "Okov…",
-        title: "Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu",
+        label: n > 1 ? tr("Okov… ({0})", n) : tr("Okov…"),
+        title: tr("Šarke, reze, brave, točkovi, nožice, kape: postavljeni na šipku i uračunati u cenu"),
         onClick: () => setFitFor(sel),
       },
       ...assemblies.menu(sel),
       ...actions.arrangeMenu(sel, view),
       drawing,
-      { label: n > 1 ? `Sačuvaj kao moj deo (${n})…` : "Sačuvaj kao moj deo…", title: SAVE_PART_TITLE, onClick: () => setSavePartFor(sel) },
+      { label: n > 1 ? tr("Sačuvaj kao moj deo ({0})…", n) : tr("Sačuvaj kao moj deo…"), title: tr(SAVE_PART_TITLE), onClick: () => setSavePartFor(sel) },
       "separator",
-      { label: "Dodaj šipku po merama…", title: "Početak, dužina i ugao ukucani umesto crtanja", onClick: () => openAddDialog(m.p) },
-      { label: "Ubaci moj deo…", onClick: () => openParts(m.p) },
-      { label: n > 1 ? `Ukloni (${n})` : "Ukloni", shortcut: "Del", danger: true, onClick: deleteSelected },
+      { label: tr("Dodaj šipku po merama…"), title: tr("Početak, dužina i ugao ukucani umesto crtanja"), onClick: () => openAddDialog(m.p) },
+      { label: tr("Ubaci moj deo…"), onClick: () => openParts(m.p) },
+      { label: n > 1 ? tr("Ukloni ({0})", n) : tr("Ukloni"), shortcut: tr("Del"), danger: true, onClick: deleteSelected },
     ];
   }
 
@@ -847,16 +849,16 @@ export function SketchEditor(props: SketchEditorProps) {
   }
 
   function panelMenu(k: number): MenuItem[] {
-    if (!editing) return [{ label: "✎ Uredi", title: props.editHint, onClick: props.onStartEdit }];
+    if (!editing) return [{ label: tr("✎ Uredi"), title: props.editHint, onClick: props.onStartEdit }];
     return [
       ...actions.plateMenu(k),
       ...assemblies.plateMenu(k),
       "separator",
-      { label: "Kopiraj", shortcut: "Ctrl+C", onClick: () => setClipboard([], [panels[k]]) },
-      { label: "Dupliraj", shortcut: "Ctrl+D", title: "Ista ploča pored ove", onClick: () => duplicatePlate(k) },
-      { label: "Iseci", shortcut: "Ctrl+X", onClick: () => cutPlate(k) },
+      { label: tr("Kopiraj"), shortcut: "Ctrl+C", onClick: () => setClipboard([], [panels[k]]) },
+      { label: tr("Dupliraj"), shortcut: "Ctrl+D", title: tr("Ista ploča pored ove"), onClick: () => duplicatePlate(k) },
+      { label: tr("Iseci"), shortcut: "Ctrl+X", onClick: () => cutPlate(k) },
       "separator",
-      { label: "Ukloni ploču", shortcut: "Del", danger: true, onClick: () => removePanel(k) },
+      { label: tr("Ukloni ploču"), shortcut: tr("Del"), danger: true, onClick: () => removePanel(k) },
     ];
   }
 
@@ -864,7 +866,7 @@ export function SketchEditor(props: SketchEditorProps) {
   function jointItems(): MenuItem[] {
     return jointMenuItems(members, sel, byCode, (r) => {
       if (!("error" in r)) onChange(r);
-      else void showMessage({ title: "Spoj nije moguć", message: jointError(members, r) });
+      else void showMessage({ title: tr("Spoj nije moguć"), message: jointError(members, r) });
     });
   }
 
@@ -886,9 +888,9 @@ export function SketchEditor(props: SketchEditorProps) {
       const b = boundsOf(view, members, byCode);
       const centre = worldDelta(view, [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2]);
       if (which === "w") {
-        stretching(`Ukupna ${AXIS_DIMS[view.u]}`, b.maxX - b.minX, [side([-1, 0], "← levo", centre), side([1, 0], "desno →", centre)], 1);
+        stretching(tr("Ukupna {0}", tr(AXIS_DIMS[view.u])), b.maxX - b.minX, [side([-1, 0], tr("← levo"), centre), side([1, 0], tr("desno →"), centre)], 1);
       } else {
-        stretching(`Ukupna ${AXIS_DIMS[view.v]}`, b.maxY - b.minY, [side([0, -1], "↑ gore", centre), side([0, 1], "↓ dole", centre)], 0);
+        stretching(tr("Ukupna {0}", tr(AXIS_DIMS[view.v])), b.maxY - b.minY, [side([0, -1], tr("↑ gore"), centre), side([0, 1], tr("↓ dole"), centre)], 0);
       }
       return;
     }
@@ -897,8 +899,8 @@ export function SketchEditor(props: SketchEditorProps) {
       const box = selRect(members, sel);
       const gap = box && nearest(box, placed(members, selSet), dir);
       if (!gap) return;
-      const neighbor = members[gap.neighbor]?.label || "susednog dela";
-      setResize({ ...at, title: `Razmak do: ${neighbor}`, current: gap.gap, sides: null, initial: 0, plan: gapPlan(dir, gap.gap), allowZero: true });
+      const neighbor = members[gap.neighbor]?.label || tr("susednog dela");
+      setResize({ ...at, title: tr("Razmak do: {0}", neighbor), current: gap.gap, sides: null, initial: 0, plan: gapPlan(dir, gap.gap), allowZero: true });
       return;
     }
     const i = Number(which.slice(1));
@@ -915,7 +917,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const away = sideOf(back, [-toB[0], -toB[1]]);
     // Grows to the right, or up for a piece standing more upright than lying.
     const bFirst = Math.abs(toB[0]) >= Math.abs(toB[1]) ? toB[0] > 0 : toB[1] < 0;
-    stretching(`Dužina: ${m.label || "deo"}`, cuts[i].longMm, bFirst ? [away, toward] : [toward, away], 1);
+    stretching(tr("Dužina: {0}", m.label || tr("deo")), cuts[i].longMm, bFirst ? [away, toward] : [toward, away], 1);
   }
 
   /**
@@ -926,22 +928,27 @@ export function SketchEditor(props: SketchEditorProps) {
     const picked = new Set(sel);
     return (list, value) => {
       const box = selRect(list, sel);
-      if (!box) return { error: "Ništa nije izabrano." };
+      if (!box) return { error: tr("Ništa nije izabrano.") };
       const others = placed(list, picked);
       // Moving by `shift` away from the neighbour grows this gap and shrinks the one behind.
       const shift = value - current;
       const behind = nearest(box, others, opposite(dir));
       if (behind && shift > behind.gap + 0.05) {
-        const who = list[behind.neighbor]?.label || "drugi deo";
-        return { error: `Udario bi u ${who}: na drugoj strani ima mesta za najviše ${number(round1(current + behind.gap))} mm.` };
+        const who = list[behind.neighbor]?.label || tr("drugi deo");
+        return { error: tr("Udario bi u {0}: na drugoj strani ima mesta za najviše {1} mm.", who, toUnit(current + behind.gap)) };
       }
       const toward = GAP_WAY[dir];
       const screen: P2 = [-toward[0] * shift, -toward[1] * shift];
       const d = worldDelta(view, screen);
-      const mm = number(Math.abs(round1(shift)), shift % 1 ? 1 : 0);
+      const mm = measured(Math.abs(shift));
       return {
         members: list.map((m, i) => (picked.has(i) ? translate(m, d) : m)),
-        note: `Pomera se ${picked.size === 1 ? "izabrani deo" : `izabrano (${countPieces(picked.size)})`} ${mm} mm, ${screenWay(screen)}. Ostali delovi ostaju na mestu.`,
+        note: tr(
+          "Pomera se {0} {1} mm, {2}. Ostali delovi ostaju na mestu.",
+          picked.size === 1 ? tr("izabrani deo") : tr("izabrano ({0})", countPieces(picked.size)),
+          mm,
+          screenWay(screen),
+        ),
       };
     };
   }
@@ -974,7 +981,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const i = Number(memberAttr);
       const profile = byCode.get(members[i]?.profileCode);
       if (!profile) return null;
-      if (locked.has(i)) return { error: `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa` };
+      if (locked.has(i)) return { error: tr("Ovaj deo nije u sklopu „{0}“. Esc izlazi iz sklopa", titleOf(open!)) };
       return aimBar(view, members[i], i, profile, p, holeD, pxSize);
     }
     const panelAttr = target.closest("[data-panel]")?.getAttribute("data-panel");
@@ -1059,8 +1066,8 @@ export function SketchEditor(props: SketchEditorProps) {
         setLive({ p, text: r.error });
         return;
       }
-      const through = r.bars + r.plates > 1 ? ` kroz ${r.bars + r.plates} dela` : "";
-      if (props.onDrawingChange(r.members, r.panels)) setLive({ p, text: `Rupa Ø${number(holeD)}${through}` });
+      const through = r.bars + r.plates > 1 ? ` ${tr("kroz {0} dela", r.bars + r.plates)}` : "";
+      if (props.onDrawingChange(r.members, r.panels)) setLive({ p, text: tr("Rupa Ø{0}{1}", toUnit(holeD), through) });
       return;
     }
     const resizeAttr = (e.target as Element).closest("[data-resize]")?.getAttribute("data-resize");
@@ -1094,7 +1101,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const i = Number(memberAttr);
       if (locked.has(i)) {
         drag.current = null;
-        setLive({ p: toSvg(e.clientX, e.clientY), text: `Ovaj deo nije u sklopu „${titleOf(open!)}“. Esc izlazi iz sklopa` });
+        setLive({ p: toSvg(e.clientX, e.clientY), text: tr("Ovaj deo nije u sklopu „{0}“. Esc izlazi iz sklopa", titleOf(open!)) });
         return;
       }
       const startP = toSvg(e.clientX, e.clientY);
@@ -1228,7 +1235,7 @@ export function SketchEditor(props: SketchEditorProps) {
       setHint(t.snap);
       if (d.moved) {
         setGhostPlate(drawnPlate(d.startP, t.p));
-        setLive({ p: t.p, text: `${number(Math.round(Math.abs(t.p[0] - d.startP[0])))} × ${number(Math.round(Math.abs(t.p[1] - d.startP[1])))} mm` });
+        setLive({ p: t.p, text: tr("{0} × {1} mm", toUnit(Math.abs(t.p[0] - d.startP[0])), toUnit(Math.abs(t.p[1] - d.startP[1]))) });
       }
       return;
     }
@@ -1314,7 +1321,7 @@ export function SketchEditor(props: SketchEditorProps) {
         panels.map((q, j) => (j === d.k ? { ...q, origin } : q)),
         d.key,
       );
-      setLive({ p, text: `↔ ${number(du)}  ↕ ${number(-dv)}` });
+      setLive({ p, text: `↔ ${toUnit(du)}  ↕ ${toUnit(-dv)}` });
       return;
     }
     if (d.kind === "box") {
@@ -1323,7 +1330,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const next = d.base.length ? [...d.base, ...hits.filter((i) => !d.base.includes(i))] : hits;
       if (next.length !== sel.length || next.some((i, k) => i !== sel[k])) props.onSelect(next);
       setMarquee({ a: d.a, b: p, inside: e.altKey });
-      setLive({ p, text: `${countPieces(next.length)}${e.altKey ? " · samo ceo deo unutra (Alt)" : ""}` });
+      setLive({ p, text: `${countPieces(next.length)}${e.altKey ? ` ${tr("· samo ceo deo unutra (Alt)")}` : ""}` });
       return;
     }
     if (d.kind === "pullEnd") {
@@ -1415,7 +1422,7 @@ export function SketchEditor(props: SketchEditorProps) {
       d.key,
     );
     setHint(snap);
-    setLive({ p, text: `pomeraj → ${number(delta[0])}  ↑ ${number(-delta[1])} mm${equal ? "  · jednaki razmaci" : ""}` });
+    setLive({ p, text: tr("pomeraj → {0}  ↑ {1} mm{2}", toUnit(delta[0]), toUnit(-delta[1]), equal ? `  ${tr("· jednaki razmaci")}` : "") });
   }
 
   function onPointerUp(e: ReactPointerEvent<SVGSVGElement>) {
@@ -1449,13 +1456,13 @@ export function SketchEditor(props: SketchEditorProps) {
       } else if (d.fill) putNewPlate(d.fill);
       else if (d.onPlate) {
         void showMessage({
-          title: "Ovde već ima ploča",
-          message: "Za drugu ploču preko nje pritisni na jedan ugao, vuci do suprotnog i pusti. Postojeću menjaš desnim klikom.",
+          title: tr("Ovde već ima ploča"),
+          message: tr("Za drugu ploču preko nje pritisni na jedan ugao, vuci do suprotnog i pusti. Postojeću menjaš desnim klikom."),
         });
       } else {
         void showMessage({
-          title: "Ovde nema otvora",
-          message: "Klikni unutar rama da ga ispuniš pločom, ili pritisni na jedan ugao ploče, vuci do suprotnog i pusti.",
+          title: tr("Ovde nema otvora"),
+          message: tr("Klikni unutar rama da ga ispuniš pločom, ili pritisni na jedan ugao ploče, vuci do suprotnog i pusti."),
         });
       }
       return;
@@ -1491,7 +1498,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const [a2, b2] = [project(view, m.a), project(view, m.b)];
     const seen = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
     if (seen < 1) {
-      setLive({ p, text: "Ova šipka se ovde vidi s kraja: pomeri je u drugom pogledu" });
+      setLive({ p, text: tr("Ova šipka se ovde vidi s kraja: pomeri je u drugom pogledu") });
       return;
     }
     const len = distance(m.a, m.b);
@@ -1505,7 +1512,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const t = s.at / len;
     setLive({
       p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t],
-      text: `${slideText(m, s)}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : " · kucaj meru od bližeg kraja"}`,
+      text: `${slideText(m, s)}${d.typed ? ` ${tr("· {0} mm od bližeg kraja, Enter", d.typed)}` : ` ${tr("· kucaj meru od bližeg kraja")}`}`,
     });
   }
 
@@ -1521,7 +1528,7 @@ export function SketchEditor(props: SketchEditorProps) {
       if (d.moved) onChange(d.start, d.key);
       done();
     } else if (key === "Enter") {
-      const mm = parseNumber(d.typed);
+      const mm = parseLength(d.typed);
       const t = mm === null ? null : typedSlide(m, d.thing, d.at, mm);
       if (!t) return true;
       onChange(
@@ -1530,7 +1537,7 @@ export function SketchEditor(props: SketchEditorProps) {
       );
       done();
     } else if (key === "Backspace") d.typed = d.typed.slice(0, -1);
-    else if (/^[0-9.,]$/.test(key)) d.typed += key;
+    else if (/^[0-9.,/ ]$/.test(key) && (d.typed || key !== " ")) d.typed += key;
     else return false;
     if (drag.current === d) {
       const len = distance(m.a, m.b);
@@ -1538,7 +1545,7 @@ export function SketchEditor(props: SketchEditorProps) {
       const t = d.at / len;
       setLive({
         p: [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t],
-        text: `${slideText(m, { at: d.at, label: null })}${d.typed ? ` · ${d.typed} mm od bližeg kraja, Enter` : ""}`,
+        text: `${slideText(m, { at: d.at, label: null })}${d.typed ? ` ${tr("· {0} mm od bližeg kraja, Enter", d.typed)}` : ""}`,
       });
     }
     return true;
@@ -1551,7 +1558,7 @@ export function SketchEditor(props: SketchEditorProps) {
     const seen = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
     const length = distance(m.a, m.b);
     if (seen < 1 || length < 1) {
-      setLive({ p, text: "Ova šipka se ovde vidi s kraja: povuci je u drugom pogledu" });
+      setLive({ p, text: tr("Ova šipka se ovde vidi s kraja: povuci je u drugom pogledu") });
       return;
     }
     const sign = d.end === "b" ? 1 : -1;
@@ -1567,7 +1574,7 @@ export function SketchEditor(props: SketchEditorProps) {
       return;
     }
     props.onDrawingChange(r.members, r.panels, d.key);
-    setLive({ p, text: `${number(Math.round(length + delta))} mm (${delta >= 0 ? "+" : "−"}${number(Math.abs(delta), delta % 1 ? 1 : 0)})` });
+    setLive({ p, text: tr("{0} mm ({1}{2})", toUnit(length + delta), delta >= 0 ? "+" : "−", measured(Math.abs(delta))) });
   }
 
   /**
@@ -1591,10 +1598,10 @@ export function SketchEditor(props: SketchEditorProps) {
     let delta = positive ? pulled : -pulled;
     delta = free ? round1(delta) : Math.round(delta / STEP) * STEP;
     const gap = at === null ? null : stretchGap(d.start, dir, at);
-    const dimName = AXIS_DIMS[horizontal ? view.u : view.v];
+    const dimName = tr(AXIS_DIMS[horizontal ? view.u : view.v]);
     if (at === null || !gap) {
       onChange(d.start, d.key);
-      setLive({ p, text: "Ovaj deo ide celom dužinom: vuci ga popreko ili uhvati deo na kraju" });
+      setLive({ p, text: tr("Ovaj deo ide celom dužinom: vuci ga popreko ili uhvati deo na kraju") });
       return;
     }
     delta = Math.max(delta, -Math.floor(gap.hi - gap.lo - MIN_GAP));
@@ -1607,7 +1614,7 @@ export function SketchEditor(props: SketchEditorProps) {
     onChange(r.members, d.key);
     const b = boundsOf(view, r.members, byCode);
     const size = horizontal ? b.maxX - b.minX : b.maxY - b.minY;
-    setLive({ p, text: `${delta >= 0 ? "+" : "−"}${number(Math.abs(delta), delta % 1 ? 1 : 0)} mm · ${dimName} ${number(size)} mm` });
+    setLive({ p, text: tr("{0}{1} mm · {2} {3} mm", delta >= 0 ? "+" : "−", measured(Math.abs(delta)), dimName, toUnit(size)) });
   }
 
   function pickPanel(k: number) {
@@ -1863,13 +1870,13 @@ export function SketchEditor(props: SketchEditorProps) {
             setDrillAim(null);
           }}
           options={[
-            { value: "select", label: "↖ Izbor" },
-            ...(editing ? [{ value: "draw" as const, label: "✏ Crtaj" }] : []),
-            ...(editing ? [{ value: "plate" as const, label: "▭ Ploča" }] : []),
-            ...(editing ? [{ value: "hole" as const, label: "◎ Rupa" }] : []),
-            ...(editing ? [{ value: "stretch" as const, label: "⇥ Povuci" }] : []),
-            { value: "measure", label: "📏 Meri" },
-            { value: "angle", label: "📐 Ugao" },
+            { value: "select", label: tr("↖ Izbor") },
+            ...(editing ? [{ value: "draw" as const, label: tr("✏ Crtaj") }] : []),
+            ...(editing ? [{ value: "plate" as const, label: tr("▭ Ploča") }] : []),
+            ...(editing ? [{ value: "hole" as const, label: tr("◎ Rupa") }] : []),
+            ...(editing ? [{ value: "stretch" as const, label: tr("⇥ Povuci") }] : []),
+            { value: "measure", label: tr("📏 Meri") },
+            { value: "angle", label: tr("📐 Ugao") },
           ]}
         />
         {editing && (
@@ -1877,29 +1884,29 @@ export function SketchEditor(props: SketchEditorProps) {
             <button
               className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${snapOn ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 text-steel-400"}`}
               onClick={() => setSnapOn(!snapOn)}
-              title="Lepljenje za krajeve, sredine i stranice drugih delova, prave uglove i okrugle mere. Shift privremeno isključuje."
+              title={tr("Lepljenje za krajeve, sredine i stranice drugih delova, prave uglove i okrugle mere. Shift privremeno isključuje.")}
             >
-              🧲 Lepljenje {snapOn ? "uklj." : "isklj."}
+              {tr("🧲 Lepljenje {0}", snapOn ? tr("uklj.") : tr("isklj."))}
             </button>
             <button
               className="rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400"
               onClick={() => openAddDialog(null)}
-              title="Početak, dužina i ugao ukucani umesto crtanja (i desni klik na crtež)"
+              title={tr("Početak, dužina i ugao ukucani umesto crtanja (i desni klik na crtež)")}
             >
-              + Šipka po merama
+              {tr("+ Šipka po merama")}
             </button>
             <button
               className="rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400"
               onClick={() => openParts(null)}
-              title="Ubaci deo koji si sačuvao (desni klik na izabrane delove → Sačuvaj kao moj deo)"
+              title={tr("Ubaci deo koji si sačuvao (desni klik na izabrane delove → Sačuvaj kao moj deo)")}
             >
-              ★ Moji delovi
+              {tr("★ Moji delovi")}
             </button>
             <div className="flex">
-              <IconBtn label="Poništi (Ctrl+Z)" disabled={!props.canUndo} onClick={props.onUndo}>
+              <IconBtn label={tr("Poništi (Ctrl+Z)")} disabled={!props.canUndo} onClick={props.onUndo}>
                 ↶
               </IconBtn>
-              <IconBtn label="Vrati (Ctrl+Y)" disabled={!props.canRedo} onClick={props.onRedo}>
+              <IconBtn label={tr("Vrati (Ctrl+Y)")} disabled={!props.canRedo} onClick={props.onRedo}>
                 ↷
               </IconBtn>
             </div>
@@ -1909,36 +1916,36 @@ export function SketchEditor(props: SketchEditorProps) {
           className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${posOn ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 text-steel-400 hover:border-steel-400"}`}
           onClick={() => setPosOn(!posOn)}
           aria-pressed={posOn}
-          title="Brojevi pozicija iz krojne liste na delovima"
+          title={tr("Brojevi pozicija iz krojne liste na delovima")}
         >
-          # Pozicije
+          {tr("# Pozicije")}
         </button>
         <div className="flex">
-          <IconBtn label="Umanji" onClick={() => zoomCenter(1.25)}>
+          <IconBtn label={tr("Umanji")} onClick={() => zoomCenter(1.25)}>
             −
           </IconBtn>
-          <IconBtn label="Uvećaj" onClick={() => zoomCenter(0.8)}>
+          <IconBtn label={tr("Uvećaj")} onClick={() => zoomCenter(0.8)}>
             +
           </IconBtn>
-          <IconBtn label="Uklopi ceo crtež" onClick={fit}>
+          <IconBtn label={tr("Uklopi ceo crtež")} onClick={fit}>
             ⤢
           </IconBtn>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {editing ? (
             <>
-              <span className="rounded-full bg-spark-500/15 px-2.5 py-1 text-xs font-semibold text-spark-300">Režim uređivanja</span>
+              <span className="rounded-full bg-spark-500/15 px-2.5 py-1 text-xs font-semibold text-spark-300">{tr("Režim uređivanja")}</span>
               {props.saveStatus}
               <button className="btn btn-ghost" onClick={props.onCancel} disabled={props.saving}>
-                Otkaži
+                {tr("Otkaži")}
               </button>
               <button className="btn btn-primary" onClick={props.onSave} disabled={props.saving}>
-                {props.saving ? "Čuvam…" : props.saveLabel}
+                {props.saving ? tr("Čuvam…") : props.saveLabel}
               </button>
             </>
           ) : (
             <button className="btn btn-ghost" onClick={props.onStartEdit} title={props.editHint}>
-              ✎ Uredi
+              {tr("✎ Uredi")}
             </button>
           )}
         </div>
@@ -1946,7 +1953,7 @@ export function SketchEditor(props: SketchEditorProps) {
 
       {(planes.length >= 2 || plane !== null) && (
         <PlaneBar
-          axis={AXIS_DIMS[view.depth]}
+          axis={tr(AXIS_DIMS[view.depth])}
           planes={planes}
           value={plane}
           onChange={(v) => {
@@ -1972,7 +1979,7 @@ export function SketchEditor(props: SketchEditorProps) {
           )}
           {plane !== null && (
             <div className="self-start rounded bg-steel-950/80 px-2 py-1 text-xs text-sky-100">
-              Radna ravan: <b>{planeLabel(plane)}</b> · ostali delovi su prigušeni
+              {tr("Radna ravan:")} <b>{planeLabel(plane)}</b> {tr("· ostali delovi su prigušeni")}
             </div>
           )}
           {tool === "measure" && (
@@ -1980,9 +1987,9 @@ export function SketchEditor(props: SketchEditorProps) {
               {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
               <span className="grid">
                 {[
-                  "Klikni prvu tačku, pa drugu. Lepi se za krajeve, uglove i ivice delova (Shift isključuje); vodoravno i uspravno se samo poravna.",
-                  "Klikni drugu tačku. Do nje možeš da zumiraš točkićem i pomeriš crtež srednjim tasterom. Esc ili desni klik poništava.",
-                  "Novi klik počinje novo merenje. Esc ili desni klik briše merenje.",
+                  tr("Klikni prvu tačku, pa drugu. Lepi se za krajeve, uglove i ivice delova (Shift isključuje); vodoravno i uspravno se samo poravna."),
+                  tr("Klikni drugu tačku. Do nje možeš da zumiraš točkićem i pomeriš crtež srednjim tasterom. Esc ili desni klik poništava."),
+                  tr("Novi klik počinje novo merenje. Esc ili desni klik briše merenje."),
                 ].map((t, k) => (
                   <span key={k} className={`col-start-1 row-start-1 ${k === (!measure ? 0 : measure.done ? 2 : 1) ? "" : "invisible"}`}>
                     {t}
@@ -1997,13 +2004,15 @@ export function SketchEditor(props: SketchEditorProps) {
               {/* All the steps share one cell, so the drawing does not jump when the text changes. */}
               <span className="grid">
                 {[
-                  "Klikni teme ugla (gde se šipke sastaju), pa po jednu tačku na svakom kraku. Lepi se za krajeve, uglove i ivice delova (Shift isključuje).",
-                  "Klikni tačku na prvom kraku. Esc ili desni klik poništava.",
-                  "Klikni tačku na drugom kraku. Esc ili desni klik poništava.",
-                  "Ugao je na crtežu, uz dopunu do 180°. Novi klik počinje novo merenje, Esc ili desni klik ga briše.",
+                  tr(
+                    "Klikni teme ugla (gde se šipke sastaju), pa po jednu tačku na svakom kraku. Lepi se za krajeve, uglove i ivice delova (Shift isključuje).",
+                  ),
+                  tr("Klikni tačku na prvom kraku. Esc ili desni klik poništava."),
+                  tr("Klikni tačku na drugom kraku. Esc ili desni klik poništava."),
+                  tr("Ugao je na crtežu, uz dopunu do 180°. Novi klik počinje novo merenje, Esc ili desni klik ga briše."),
                 ].map((t, k) => (
                   <span key={k} className={`col-start-1 row-start-1 ${k === Math.min(protractor?.pts.length ?? 0, 3) ? "" : "invisible"}`}>
-                    {t} Ovo je ugao kako se vidi u ovom pogledu; za šipke koje ne leže u njemu izmeri u 3D.
+                    {tr("{0} Ovo je ugao kako se vidi u ovom pogledu; za šipke koje ne leže u njemu izmeri u 3D.", t)}
                   </span>
                 ))}
               </span>
@@ -2013,22 +2022,22 @@ export function SketchEditor(props: SketchEditorProps) {
           {editing && tool === "hole" && (
             <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
               <label className="flex items-center gap-1.5">
-                Prečnik
+                {tr("Prečnik")}
                 <span className="w-24">
                   <NumberField value={holeD} min={1} max={100} unit="Ø" onChange={setHoleD} className="[&_input]:py-1 [&_input]:text-xs" />
                 </span>
               </label>
               <Choice<DrillDepth>
-                label="Dubina"
+                label={tr("Dubina")}
                 value={drillDepth}
                 onChange={setDrillDepth}
                 options={[
-                  { value: "wall", label: "Jedan zid", title: "Samo zid cevi okrenut ka tebi" },
-                  { value: "bar", label: "Cela šipka", title: "Burgija prolazi kroz oba zida cevi" },
-                  { value: "all", label: "I deo ispod", title: "Rupa ide dalje kroz šipke i ploče koje leže iza ovog dela, u istoj liniji" },
+                  { value: "wall", label: tr("Jedan zid"), title: tr("Samo zid cevi okrenut ka tebi") },
+                  { value: "bar", label: tr("Cela šipka"), title: tr("Burgija prolazi kroz oba zida cevi") },
+                  { value: "all", label: tr("I deo ispod"), title: tr("Rupa ide dalje kroz šipke i ploče koje leže iza ovog dela, u istoj liniji") },
                 ]}
               />
-              <span>Klikni na šipku ili ploču: rupa se buši pravo u crtež, sa strane koja gleda ka tebi. Lepi se za sredinu i postojeće rupe.</span>
+              <span>{tr("Klikni na šipku ili ploču: rupa se buši pravo u crtež, sa strane koja gleda ka tebi. Lepi se za sredinu i postojeće rupe.")}</span>
             </div>
           )}
 
@@ -2037,23 +2046,32 @@ export function SketchEditor(props: SketchEditorProps) {
               <button
                 className={`rounded border px-2 py-0.5 font-semibold ${pullWhole ? "border-spark-500 bg-spark-500/20 text-spark-200" : "border-steel-600 text-steel-300 hover:border-steel-400"}`}
                 aria-pressed={pullWhole}
-                title="Sve iza povučenog kraja ide zajedno, pa se ceo model razvlači (Ctrl)"
+                title={tr("Sve iza povučenog kraja ide zajedno, pa se ceo model razvlači (Ctrl)")}
                 onClick={() => setPullWhole(!pullWhole)}
               >
-                ↔ Ceo model
+                {tr("↔ Ceo model")}
               </button>
               <span>
-                {pullWhole
-                  ? "Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju."
-                  : "Uhvati šipku bliže kraju koji povlačiš i vuci: produžava se ili skraćuje, a izabrane paralelne šipke idu zajedno. Ctrl razvlači ceo model."}{" "}
-                Po 10 mm, Shift po 1 mm. Tačnu meru upiši klikom na kotu.
+                {tr(
+                  "{0} Po 10 mm, Shift po 1 mm. Tačnu meru upiši klikom na kotu.",
+                  pullWhole
+                    ? tr("Uhvati deo na ivici (nogu, stub, stranicu) i vuci: on i sve iza njega se pomera, a šipke koje idu preko se produžavaju ili skraćuju.")
+                    : tr(
+                        "Uhvati šipku bliže kraju koji povlačiš i vuci: produžava se ili skraćuje, a izabrane paralelne šipke idu zajedno. Ctrl razvlači ceo model.",
+                      ),
+                )}
               </span>
             </div>
           )}
 
           {platting && (
             <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-md bg-steel-900/90 px-3 py-2 text-xs text-steel-300 shadow-lg ring-1 ring-steel-700">
-              <select className="input w-52 py-1 text-xs" aria-label="Materijal ploče" value={plateMaterial} onChange={(e) => setPlateMaterial(e.target.value)}>
+              <select
+                className="input w-52 py-1 text-xs"
+                aria-label={tr("Materijal ploče")}
+                value={plateMaterial}
+                onChange={(e) => setPlateMaterial(e.target.value)}
+              >
                 {PANEL_MATERIALS.map((m) => (
                   <option key={m.code} value={m.code}>
                     {m.label}
@@ -2061,8 +2079,9 @@ export function SketchEditor(props: SketchEditorProps) {
                 ))}
               </select>
               <span>
-                Klikni unutar rama da ga ispuniš: ploča prati ram kad mu promeniš meru. Ili pritisni na jedan ugao, vuci do suprotnog i pusti. Oblik i rupe
-                daješ desnim klikom na ploču.
+                {tr(
+                  "Klikni unutar rama da ga ispuniš: ploča prati ram kad mu promeniš meru. Ili pritisni na jedan ugao, vuci do suprotnog i pusti. Oblik i rupe daješ desnim klikom na ploču.",
+                )}
               </span>
             </div>
           )}
@@ -2075,9 +2094,9 @@ export function SketchEditor(props: SketchEditorProps) {
                   drag starts and the text changes. */}
               <span className="grid">
                 <span className={`col-start-1 row-start-1 ${drawStart ? "invisible" : ""}`}>
-                  Pritisni na početak šipke, drži i vuci do kraja, pa pusti. Kraj se lepi za krajeve, sredine i stranice drugih delova.
+                  {tr("Pritisni na početak šipke, drži i vuci do kraja, pa pusti. Kraj se lepi za krajeve, sredine i stranice drugih delova.")}
                 </span>
-                <span className={`col-start-1 row-start-1 ${drawStart ? "" : "invisible"}`}>Vuci do kraja šipke i pusti. Esc odustaje.</span>
+                <span className={`col-start-1 row-start-1 ${drawStart ? "" : "invisible"}`}>{tr("Vuci do kraja šipke i pusti. Esc odustaje.")}</span>
               </span>
             </div>
           )}
@@ -2154,7 +2173,7 @@ export function SketchEditor(props: SketchEditorProps) {
                     pointerEvents={still || drawing || tool === "measure" || tool === "angle" ? "none" : undefined}
                     style={{ cursor: platting || (editing && tool === "hole") ? "crosshair" : "pointer" }}
                   >
-                    <title>{`${p.label || "Ploča"} · ${panelMaterial(p.material).label}${p.assembly ? ` · sklop „${titleOf(p.assembly)}“` : ""}`}</title>
+                    <title>{`${p.label || tr("Ploča")} · ${panelMaterial(p.material).label}${p.assembly ? ` ${tr("· sklop „{0}“", titleOf(p.assembly))}` : ""}`}</title>
                   </path>
                   {/* Drilled holes stand out as on the bars; the plate's own fill is too faint to show them. */}
                   {panelHoles(view, p).map((h, j) => (
@@ -2353,23 +2372,23 @@ export function SketchEditor(props: SketchEditorProps) {
                   strokeWidth={fs * 0.3}
                   paintOrder="stroke"
                 >
-                  {editing && <title>Klikni da upišeš novu dužinu</title>}
-                  {number(Math.round(cuts[s.i].longMm))}
+                  {editing && <title>{tr("Klikni da upišeš novu dužinu")}</title>}
+                  {toUnit(cuts[s.i].longMm)}
                 </text>
               );
             })}
 
           {bounds && (
             <>
-              <DimH x1={bounds.minX} x2={bounds.maxX} y={bounds.maxY + fs * 2.4} fs={fs} label={number(bounds.maxX - bounds.minX)} />
-              <DimV y1={bounds.minY} y2={bounds.maxY} x={bounds.minX - fs * 2.4} fs={fs} label={number(bounds.maxY - bounds.minY)} />
+              <DimH x1={bounds.minX} x2={bounds.maxX} y={bounds.maxY + fs * 2.4} fs={fs} label={toUnit(bounds.maxX - bounds.minX)} />
+              <DimV y1={bounds.minY} y2={bounds.maxY} x={bounds.minX - fs * 2.4} fs={fs} label={toUnit(bounds.maxY - bounds.minY)} />
               {editing && tool === "select" && (
                 <>
                   <DimHit
                     which="w"
                     cx={(bounds.minX + bounds.maxX) / 2}
                     cy={bounds.maxY + fs * 2.4 - fs * 0.7}
-                    w={fs * 0.62 * number(bounds.maxX - bounds.minX).length + fs}
+                    w={fs * 0.62 * toUnit(bounds.maxX - bounds.minX).length + fs}
                     h={fs * 1.35}
                     px={pxSize}
                   />
@@ -2378,7 +2397,7 @@ export function SketchEditor(props: SketchEditorProps) {
                     cx={bounds.minX - fs * 2.4 - fs * 0.7}
                     cy={(bounds.minY + bounds.maxY) / 2}
                     w={fs * 1.35}
-                    h={fs * 0.62 * number(bounds.maxY - bounds.minY).length + fs}
+                    h={fs * 0.62 * toUnit(bounds.maxY - bounds.minY).length + fs}
                     px={pxSize}
                   />
                 </>
@@ -2408,7 +2427,7 @@ export function SketchEditor(props: SketchEditorProps) {
                 vectorEffect="non-scaling-stroke"
               />
               <text x={b.x} y={b.y - 4 * pxSize} fontSize={fs} fill={b.open ? "#fbbf24" : "#ffb27d"} style={{ fontWeight: 600 }}>
-                {b.open ? `Unutar sklopa „${titleOf(b.name)}“` : `Sklop „${titleOf(b.name)}“`}
+                {b.open ? tr("Unutar sklopa „{0}“", titleOf(b.name)) : tr("Sklop „{0}“", titleOf(b.name))}
               </text>
             </g>
           ))}
@@ -2518,7 +2537,7 @@ export function SketchEditor(props: SketchEditorProps) {
                       strokeWidth={fs * 0.3}
                       paintOrder="stroke"
                     >
-                      {number(m.mm)}
+                      {toUnit(m.mm)}
                     </text>
                   </g>
                 );
@@ -2542,7 +2561,7 @@ export function SketchEditor(props: SketchEditorProps) {
                 strokeWidth={fs * 0.35}
                 paintOrder="stroke"
               >
-                Ø{number(holeD)} · {drillAim.label}
+                {tr("Ø{0} · {1}", toUnit(holeD), drillAim.label)}
               </text>
             </g>
           )}
@@ -2588,7 +2607,9 @@ export function SketchEditor(props: SketchEditorProps) {
         )}
         {!members.length && !drawing && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-sky-100/70">
-            {editing ? "Nema delova. Izaberi ✏ Crtaj, pa pritisni, vuci i pusti da nacrtaš šipku." : "Projekat još nema delova. Klikni ✎ Uredi da ih dodaš."}
+            {editing
+              ? tr("Nema delova. Izaberi ✏ Crtaj, pa pritisni, vuci i pusti da nacrtaš šipku.")
+              : tr("Projekat još nema delova. Klikni ✎ Uredi da ih dodaš.")}
           </div>
         )}
       </div>
@@ -2696,7 +2717,7 @@ export function SketchEditor(props: SketchEditorProps) {
                 onDuplicate={duplicateSelection}
                 onRow={() => actions.startRow(sel, view)}
                 flat={{
-                  depthAxis: AXIS_DIMS[view.depth],
+                  depthAxis: tr(AXIS_DIMS[view.depth]),
                   canSpread: { h: !!spreadAlong(view.u), v: !!spreadAlong(view.v) },
                   onMirror: mirrorSelection,
                   onOpposite: inMiddle(members, sel, view.depth, open) ? null : () => addMirrored(mirrorAcross({ members, panels }, sel, view.depth, open)),
@@ -2741,10 +2762,10 @@ function planesOf(view: ViewDef, members: MemberDraft[], byCode: Map<string, Pro
   }
   const depths = clusters.map((c) => round1(c.best.d)).sort((x, y) => x - y);
   const names = PLANE_NAMES[view.key];
-  const axis = AXIS_DIMS[view.depth];
+  const axis = tr(AXIS_DIMS[view.depth]);
   return depths.map((depth, k) => {
     const name = names && depths.length >= 2 ? (k === 0 ? names[0] : k === depths.length - 1 ? names[1] : null) : null;
-    return { depth, label: `${name ? `${name} · ` : ""}${axis} ${number(depth)} mm` };
+    return { depth, label: tr("{0}{1} {2} mm", name ? `${name} · ` : "", axis, toUnit(depth)) };
   });
 }
 
@@ -2753,16 +2774,16 @@ function PlaneBar({ axis, planes, value, onChange }: { axis: string; planes: Pla
   const btn = (active: boolean) =>
     `rounded-md border px-2 py-1 text-xs font-semibold whitespace-nowrap ${active ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-steel-600 bg-steel-800 text-steel-300 hover:border-steel-400"}`;
   const commit = () => {
-    const v = parseNumber(custom);
+    const v = parseLength(custom);
     if (v !== null) onChange(round1(v));
   };
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-steel-850 px-3 py-2 text-xs text-steel-300">
-      <span className="mr-1" title="Delovi se crtaju, dodaju i lepe u izabranu ravan; delovi iz drugih ravni se ne mogu slučajno uhvatiti">
-        Radna ravan:
+      <span className="mr-1" title={tr("Delovi se crtaju, dodaju i lepe u izabranu ravan; delovi iz drugih ravni se ne mogu slučajno uhvatiti")}>
+        {tr("Radna ravan:")}
       </span>
       <button className={btn(value === null)} onClick={() => onChange(null)}>
-        Sve
+        {tr("Sve")}
       </button>
       {planes.length <= 8 ? (
         planes.map((p) => (
@@ -2772,7 +2793,7 @@ function PlaneBar({ axis, planes, value, onChange }: { axis: string; planes: Pla
         ))
       ) : (
         <select className="input w-auto py-1 text-xs" value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}>
-          <option value="">— izaberi ravan —</option>
+          <option value="">{tr("— izaberi ravan —")}</option>
           {planes.map((p) => (
             <option key={p.depth} value={p.depth}>
               {p.label}
@@ -2783,13 +2804,13 @@ function PlaneBar({ axis, planes, value, onChange }: { axis: string; planes: Pla
       <span className="ml-1 flex items-center gap-1">
         <input
           className="input w-24 py-1 text-xs"
-          placeholder={`${axis}, mm`}
+          placeholder={tr("{0}, mm", axis)}
           inputMode="decimal"
           value={custom}
           onChange={(e) => setCustom(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && commit()}
-          aria-label={`Druga ravan, ${axis} u mm`}
+          aria-label={tr("Druga ravan, {0} u mm", axis)}
         />
       </span>
     </div>
@@ -2824,16 +2845,22 @@ function stretchPlan(current: number, sides: [StretchSide, StretchSide]): Resize
     if ("error" in r) return r;
     return {
       members: r.members,
-      note: `${delta > 0 ? "Produžava" : "Skraćuje"} se ${countPieces(r.stretched)} za ${number(Math.abs(round1(delta)), delta % 1 ? 1 : 0)} mm, pomera se ${countPieces(r.moved)}. Spojevi ostaju spojeni.`,
+      note: tr(
+        "{0} se {1} za {2} mm, pomera se {3}. Spojevi ostaju spojeni.",
+        delta > 0 ? tr("Produžava") : tr("Skraćuje"),
+        countPieces(r.stretched),
+        measured(Math.abs(delta)),
+        countPieces(r.moved),
+      ),
     };
   };
 }
 
-/** A screen direction as an arrow and a word, e.g. "desno →" or "↗ gore desno". */
+/** A screen direction as an arrow and a word, e.g. tr("desno →") or "↗ gore desno". */
 function screenWay([dx, dy]: P2): string {
   const deg = ((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360;
   const k = Math.round(deg / 45) % 8;
-  return ["desno →", "↗ gore desno", "↑ gore", "↖ gore levo", "← levo", "↙ dole levo", "↓ dole", "↘ dole desno"][k];
+  return [tr("desno →"), tr("↗ gore desno"), tr("↑ gore"), tr("↖ gore levo"), tr("← levo"), tr("↙ dole levo"), tr("↓ dole"), tr("↘ dole desno")][k];
 }
 
 /** The clickable area over an overall dimension's number, shown as a dashed box while editing. */
@@ -2853,7 +2880,7 @@ function DimHit({ which, cx, cy, w, h, px }: { which: "w" | "h"; cx: number; cy:
       vectorEffect="non-scaling-stroke"
       style={{ cursor: "pointer" }}
     >
-      <title>Klikni da upišeš novu meru; konstrukcija se razvuče, a spojevi ostaju</title>
+      <title>{tr("Klikni da upišeš novu meru; konstrukcija se razvuče, a spojevi ostaju")}</title>
     </rect>
   );
 }
@@ -2870,7 +2897,7 @@ function GapDim({ gap, fs, px, editable }: { gap: Gap; fs: number; px: number; e
   const tick = 5 * px;
   const mx = (x1 + x2) / 2;
   const my = (y1 + y2) / 2;
-  const label = `${gap.equal ? "= " : ""}${number(round1(gap.gap), gap.gap % 1 ? 1 : 0)}`;
+  const label = `${gap.equal ? "= " : ""}${measured(gap.gap)}`;
   return (
     <g pointerEvents="none" opacity={gap.chained ? 0.75 : 1}>
       <line
@@ -2905,7 +2932,7 @@ function GapDim({ gap, fs, px, editable }: { gap: Gap; fs: number; px: number; e
         data-resize={editable ? `g${gap.dir}` : undefined}
         style={editable ? { cursor: "pointer", textDecoration: "underline dotted" } : undefined}
       >
-        {editable && <title>Klikni da upišeš tačan razmak; pomera se izabrano</title>}
+        {editable && <title>{tr("Klikni da upišeš tačan razmak; pomera se izabrano")}</title>}
         {label}
       </text>
     </g>
@@ -2990,7 +3017,7 @@ function Protractor({ pts, fs, px }: { pts: P2[]; fs: number; px: number }) {
         >
           {fmtDeg(deg)}
           <tspan x={tx} dy={fs * 1.3} fontSize={fs * 0.85} fontWeight={500}>
-            dopuna {fmtDeg(180 - deg)}
+            {tr("dopuna {0}", fmtDeg(180 - deg))}
           </tspan>
         </text>
       </>
@@ -3013,7 +3040,7 @@ function Measurement({ a, b, fs, px }: { a: P2; b: P2; fs: number; px: number })
   const dx = Math.abs(b[0] - a[0]);
   const dy = Math.abs(b[1] - a[1]);
   const slanted = dx > 0.5 && dy > 0.5;
-  const fmt = (v: number) => number(round1(v), round1(v) % 1 ? 1 : 0);
+  const fmt = (v: number) => measured(v);
   const mx = (a[0] + b[0]) / 2;
   const my = (a[1] + b[1]) / 2;
   const color = "#facc15";
@@ -3035,10 +3062,10 @@ function Measurement({ a, b, fs, px }: { a: P2; b: P2; fs: number; px: number })
         <circle key={k} cx={x} cy={y} r={3.5 * px} fill={color} stroke="#0c3a66" strokeWidth={1} vectorEffect="non-scaling-stroke" />
       ))}
       <text x={mx + 10 * px} y={my - 10 * px} fontSize={fs * 1.15} fill={color} fontWeight={700} stroke="#0c3a66" strokeWidth={fs * 0.35} paintOrder="stroke">
-        {fmt(len)} mm
+        {tr("{0} mm", fmt(len))}
         {slanted && (
           <tspan x={mx + 10 * px} dy={fs * 1.3} fontSize={fs * 0.9} fontWeight={500}>
-            ↔ {fmt(dx)} · ↕ {fmt(dy)} · {fmtDeg((Math.atan2(dy, dx) * 180) / Math.PI)} od vodoravne
+            {tr("↔ {0} · ↕ {1} · {2} od vodoravne", fmt(dx), fmt(dy), fmtDeg((Math.atan2(dy, dx) * 180) / Math.PI))}
           </tspan>
         )}
       </text>
@@ -3071,11 +3098,12 @@ function SnapMarker({ snap, r, fs }: { snap: Snap; r: number; fs: number }) {
           vectorEffect="non-scaling-stroke"
         />
       )}
-      {(snap.kind === "na šipki" || snap.kind === "ivica" || snap.kind === "stranica") && (
+      {/* The names are compared as they are stored. */}
+      {(snap.kind === "na šipki" || snap.kind === "ivica" || snap.kind === "stranica") && ( // i18n-ignore
         <circle cx={x} cy={y} r={r} fill="none" stroke="#4ade80" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       )}
       <text x={x + r * 1.5} y={y + r * 2.6} fontSize={fs * 0.85} fill="#86efac" stroke="#0c3a66" strokeWidth={fs * 0.3} paintOrder="stroke">
-        {snap.kind}
+        {tx(snap.kind)}
       </text>
     </g>
   );
@@ -3116,25 +3144,30 @@ function Help({ editing }: { editing: boolean }) {
   if (!editing) {
     return (
       <p>
-        Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere i razmake do susednih delova, točkićem ili sa dva prsta zumiraš.
-        Prevlačenjem pravougaonika biraš više delova odjednom (sve što dodirne; sa Alt samo ceo deo unutra), a crtež pomeraš srednjim točkićem ili sa Space +
-        prevlačenje. Na telefonu jedan prst pomera stranu, a dva prsta pomeraju i zumiraju crtež. <b className="text-steel-200">📏 Meri</b> meri bilo koje dve
-        tačke. Za izmene klikni <b className="text-steel-200">✎ Uredi</b>.
+        {tr(
+          "Režim pregleda: ništa se ne može slučajno promeniti. Klikni deo da vidiš njegove mere i razmake do susednih delova, točkićem ili sa dva prsta zumiraš. Prevlačenjem pravougaonika biraš više delova odjednom (sve što dodirne; sa Alt samo ceo deo unutra), a crtež pomeraš srednjim točkićem ili sa Space + prevlačenje. Na telefonu jedan prst pomera stranu, a dva prsta pomeraju i zumiraju crtež.",
+        )}{" "}
+        <b className="text-steel-200">{tr("📏 Meri")}</b> {tr("meri bilo koje dve tačke. Za izmene klikni")} <b className="text-steel-200">{tr("✎ Uredi")}</b>.
       </p>
     );
   }
   return (
     <p>
-      <b className="text-steel-200">Klik</b> na deo ga bira (Ctrl + klik dodaje još delova). <b className="text-steel-200">Prevuci pravougaonik</b> preko
-      praznog prostora da izabereš više delova odjednom (bira sve što dodirne; sa Alt samo delove koji su ceo unutra). Crtež pomeraš srednjim točkićem ili sa
-      Space + prevlačenje. <b className="text-steel-200">Povuci deo</b> da ga pomeriš, a <b className="text-steel-200">povuci narandžasti krug A ili B</b> da mu
-      promeniš dužinu i ugao. Krajevi se sami lepe za krajeve, sredine i stranice drugih delova. <b className="text-steel-200">Povuci rupu ili okov</b> da ga
-      pomeriš duž šipke: lepi se za krajeve, sredinu i druge rupe, a mera od bližeg kraja može da se ukuca dok vučeš.{" "}
-      <b className="text-steel-200">Izaberi dve šipke</b> koje se sastaju u uglu (ili ceo ram) da im spoj prebaciš u gerung ili sučeono. Pomoću{" "}
-      <b className="text-steel-200">✏ Crtaj</b> dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju.{" "}
-      <b className="text-steel-200">Strelice</b> pomeraju izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo,{" "}
-      <span className="text-pink-300">roze kote</span> pokazuju čist razmak do susednih delova, a <span className="text-green-300">zelene</span> znače da su
-      razmaci jednaki. Klik na kotu menja meru. Desni klik nudi sve što se sa delom može. Ctrl+Z poništava, Delete briše.
+      <b className="text-steel-200">{tr("Klik")}</b> {tr("na deo ga bira (Ctrl + klik dodaje još delova).")}{" "}
+      <b className="text-steel-200">{tr("Prevuci pravougaonik")}</b>{" "}
+      {tr(
+        "preko praznog prostora da izabereš više delova odjednom (bira sve što dodirne; sa Alt samo delove koji su ceo unutra). Crtež pomeraš srednjim točkićem ili sa Space + prevlačenje.",
+      )}{" "}
+      <b className="text-steel-200">{tr("Povuci deo")}</b> {tr("da ga pomeriš, a")} <b className="text-steel-200">{tr("povuci narandžasti krug A ili B")}</b>{" "}
+      {tr("da mu promeniš dužinu i ugao. Krajevi se sami lepe za krajeve, sredine i stranice drugih delova.")}{" "}
+      <b className="text-steel-200">{tr("Povuci rupu ili okov")}</b>{" "}
+      {tr("da ga pomeriš duž šipke: lepi se za krajeve, sredinu i druge rupe, a mera od bližeg kraja može da se ukuca dok vučeš.")}{" "}
+      <b className="text-steel-200">{tr("Izaberi dve šipke")}</b> {tr("koje se sastaju u uglu (ili ceo ram) da im spoj prebaciš u gerung ili sučeono. Pomoću")}{" "}
+      <b className="text-steel-200">{tr("✏ Crtaj")}</b> {tr("dodaješ nove šipke: pritisni na početak, drži i vuci, pa pusti na kraju.")}{" "}
+      <b className="text-steel-200">{tr("Strelice")}</b> {tr("pomeraju izabrane delove za 10 mm (Shift: 1 mm, Ctrl: 100 mm). Kad izabereš deo,")}{" "}
+      <span className="text-pink-300">{tr("roze kote")}</span> {tr("pokazuju čist razmak do susednih delova, a")}{" "}
+      <span className="text-green-300">{tr("zelene")}</span>{" "}
+      {tr("znače da su razmaci jednaki. Klik na kotu menja meru. Desni klik nudi sve što se sa delom može. Ctrl+Z poništava, Delete briše.")}
     </p>
   );
 }

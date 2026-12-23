@@ -1,20 +1,30 @@
+import type { Metadata } from "next";
+import { localName, tr } from "@/lib/i18n";
+import { activatePrefs } from "@/lib/i18n/server";
+import { prefs } from "next/root-params";
 import { asc, eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { db } from "@/db";
 import { catalogItems, profiles } from "@/db/schema";
+import type { Lang } from "@/lib/i18n/prefs";
 import { getCurrentUser } from "@/lib/session";
 import { PriceList, type CatalogRow, type ProfileRow } from "@/components/prices/PriceList";
 
-export const metadata = { title: "Cenovnik · Ćaletova radionica" };
+export async function generateMetadata(): Promise<Metadata> {
+  activatePrefs(await prefs());
+  return { title: tr("Cenovnik · Ćaletova radionica") };
+}
 
-export default function PricesPage() {
+export default async function PricesPage() {
+  activatePrefs(await prefs());
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold">Cenovnik</h1>
+        <h1 className="text-2xl font-semibold">{tr("Cenovnik")}</h1>
         <p className="mt-1 max-w-3xl text-sm text-steel-300">
-          Cene materijala iz kojih se računaju svi projekti. Promena cene ovde odmah menja procene u projektima. Možete dodati i svoje profile i
-          stavke (usluge, okov, prevoz…) – pojaviće se u projektima kao i ostale.
+          {tr(
+            "Cene materijala iz kojih se računaju svi projekti. Promena cene ovde odmah menja procene u projektima. Možete dodati i svoje profile i stavke (usluge, okov, prevoz…) – pojaviće se u projektima kao i ostale.",
+          )}
         </p>
       </div>
       <Suspense fallback={<div className="card h-96 animate-pulse" />}>
@@ -69,5 +79,13 @@ async function PriceLoader() {
     price: c.unitPrice,
     ...track(c),
   }));
-  return <PriceList profiles={profileList} catalog={catalogList} />;
+  const { lang } = activatePrefs(await prefs());
+  return <PriceList {...localRows(profileList, catalogList, lang)} />;
+}
+
+/** The price list with names, categories and units in the current language, and sorted by them. */
+function localRows(profiles: ProfileRow[], catalog: CatalogRow[], lang: Lang) {
+  const rows = catalog.map((c) => ({ ...c, name: localName(c.name), category: localName(c.category), unit: localName(c.unit) }));
+  if (lang !== "sr") rows.sort((x, y) => x.category.localeCompare(y.category, lang) || x.name.localeCompare(y.name, lang));
+  return { profiles: profiles.map((p) => ({ ...p, name: localName(p.name) })), catalog: rows };
 }

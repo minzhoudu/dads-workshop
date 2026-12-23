@@ -107,7 +107,13 @@ function ringAround(list: Bar[], p: Vec3, e1: Vec3, e2: Vec3): number[] | null {
  * front would hide it): the bars around the point, or, between thin infill bars (a gate's pickets),
  * the opening of the frame of the strongest bars around it.
  */
-export function openingAt(members: MemberDraft[], byCode: Map<string, ProfileLite>, ray: { o: Vec3; d: Vec3 }, maxT = Infinity, skip?: ReadonlySet<number>): Opening | null {
+export function openingAt(
+  members: MemberDraft[],
+  byCode: Map<string, ProfileLite>,
+  ray: { o: Vec3; d: Vec3 },
+  maxT = Infinity,
+  skip?: ReadonlySet<number>,
+): Opening | null {
   const { bars, planes } = planesOf(members, byCode);
   const byIndex = new Map(bars.map((b) => [b.i, b]));
   let found: Opening | null = null;

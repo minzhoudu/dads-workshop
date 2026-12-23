@@ -43,16 +43,24 @@ export async function loadCatalog(
   return {
     profiles: profileRows,
     catalog: catalogRows,
-    settings: {
-      currency: s.currency,
-      laborRate: s.laborRate,
-      overheadPct: s.overheadPct,
-      markupPct: s.markupPct,
-      kerfMm: s.kerfMm,
-      businessName: s.businessName,
-      businessDetails: s.businessDetails,
-    },
+    settings: settingsLite(s),
   };
+}
+
+const settingsLite = (s: typeof settings.$inferSelect): SettingsLite => ({
+  currency: s.currency,
+  laborRate: s.laborRate,
+  overheadPct: s.overheadPct,
+  markupPct: s.markupPct,
+  kerfMm: s.kerfMm,
+  businessName: s.businessName,
+  businessDetails: s.businessDetails,
+});
+
+/** The settings alone, for their own page. */
+export async function loadSettings(userId: string): Promise<SettingsLite> {
+  const [s] = await db.select().from(settings).where(eq(settings.userId, userId));
+  return s ? settingsLite(s) : (await loadCatalog(userId)).settings;
 }
 
 /** The shared templates, or the user's own projects. */

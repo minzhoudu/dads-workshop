@@ -1,5 +1,7 @@
 "use client";
 
+import { usePrefs } from "@/lib/i18n/client";
+import { tr, tx } from "@/lib/i18n";
 import { useState, useTransition } from "react";
 import { applyAnyway, refreshPrices, type RefreshReport, type RefreshRow } from "@/app/admin/price-actions";
 import { BusyLabel } from "@/components/ui/Spinner";
@@ -9,6 +11,7 @@ import { reach } from "@/lib/reach";
 
 /** Reads the shop's prices for everybody and shows what came of it. */
 export function PriceRefresh({ linked, last }: { linked: number; last: string | null }) {
+  usePrefs();
   const [report, setReport] = useState<RefreshReport | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [refreshing, startRefresh] = useTransition();
@@ -25,7 +28,7 @@ export function PriceRefresh({ linked, last }: { linked: number; last: string | 
       for (;;) {
         const part = await reach(() => refreshPrices(rows.map((r) => `${r.kind}-${r.id}`)));
         if ("error" in part) {
-          setRefreshError(rows.length ? `Povlačenje je prekinuto. ${part.error} Cene nađene do tada su sačuvane.` : part.error);
+          setRefreshError(rows.length ? tr("Povlačenje je prekinuto. {0} Cene nađene do tada su sačuvane.", part.error) : part.error);
           break;
         }
         rows.push(...part.rows);
@@ -34,7 +37,11 @@ export function PriceRefresh({ linked, last }: { linked: number; last: string | 
         if (!part.left) break;
         if (!part.rows.length) {
           setRefreshError(
-            `Prodavnica sporo odgovara, pa ${part.left} ${plural(part.left, "cena nije proverena", "cene nisu proverene", "cena nije provereno")}. Pokušaj ponovo kasnije.`,
+            tr(
+              "Prodavnica sporo odgovara, pa {0} {1}. Pokušaj ponovo kasnije.",
+              part.left,
+              plural(part.left, "cena nije proverena", "cene nisu proverene", "cena nije provereno"),
+            ),
           );
           break;
         }
@@ -45,16 +52,20 @@ export function PriceRefresh({ linked, last }: { linked: number; last: string | 
   return (
     <div className="space-y-4">
       <section className="card">
-        <h2 className="card-title">Cene iz prodavnice</h2>
+        <h2 className="card-title">{tr("Cene iz prodavnice")}</h2>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <button className="btn btn-primary py-1.5" onClick={refresh} disabled={refreshing || linked === 0}>
-            <BusyLabel busy={refreshing} label={checked ? `Povlačim cene… ${checked} od ${linked}` : "Povlačim cene… (do ~1 min)"}>
-              ⟳ Povuci trenutne cene
+            <BusyLabel busy={refreshing} label={checked ? tr("Povlačim cene… {0} od {1}", checked, linked) : tr("Povlačim cene… (do ~1 min)")}>
+              {tr("⟳ Povuci trenutne cene")}
             </BusyLabel>
           </button>
           <p className="min-w-60 flex-1 text-xs text-steel-400">
-            Iz prodavnice Čelik Soko (sa PDV-om), za sve korisnike i za nove naloge: {linked} {plural(linked, "stavka", "stavke", "stavki")} sa linkom.
-            Zaključane cene 🔒 kod korisnika se ne menjaju. Poslednje povlačenje: {last ?? "nije ga bilo u poslednjih 90 dana"}.
+            {tr(
+              "Iz prodavnice Čelik Soko (sa PDV-om), za sve korisnike i za nove naloge: {0} {1} sa linkom. Zaključane cene 🔒 kod korisnika se ne menjaju. Poslednje povlačenje: {2}.",
+              linked,
+              plural(linked, "stavka", "stavke", "stavki"),
+              last ?? tr("nije ga bilo u poslednjih 90 dana"),
+            )}
           </p>
         </div>
       </section>
@@ -65,10 +76,30 @@ export function PriceRefresh({ linked, last }: { linked: number; last: string | 
 }
 
 const STATUS: Record<RefreshRow["status"], { label: string; style: string }> = {
-  updated: { label: "promenjeno", style: "text-emerald-300" },
-  unchanged: { label: "isto", style: "text-steel-400" },
-  suspicious: { label: "nije primenjeno", style: "text-amber-300" },
-  failed: { label: "greška", style: "text-red-300" },
+  updated: {
+    get label() {
+      return tr("promenjeno");
+    },
+    style: "text-emerald-300",
+  },
+  unchanged: {
+    get label() {
+      return tr("isto");
+    },
+    style: "text-steel-400",
+  },
+  suspicious: {
+    get label() {
+      return tr("nije primenjeno");
+    },
+    style: "text-amber-300",
+  },
+  failed: {
+    get label() {
+      return tr("greška");
+    },
+    style: "text-red-300",
+  },
 };
 
 function Report({ report, onClose }: { report: RefreshReport; onClose: () => void }) {
@@ -80,33 +111,33 @@ function Report({ report, onClose }: { report: RefreshReport; onClose: () => voi
   return (
     <section className="card">
       <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
-        <h2 className="card-title !mb-0">Rezultat povlačenja</h2>
-        <span className="text-emerald-300">{count("updated")} promenjeno</span>
-        <span className="text-steel-400">{count("unchanged")} isto</span>
-        {count("suspicious") > 0 && <span className="text-amber-300">{count("suspicious")} za proveru</span>}
-        {count("failed") > 0 && <span className="text-red-300">{count("failed")} greška</span>}
-        <span className="text-steel-500">{report.withoutLink} bez linka</span>
+        <h2 className="card-title !mb-0">{tr("Rezultat povlačenja")}</h2>
+        <span className="text-emerald-300">{tr("{0} promenjeno", count("updated"))}</span>
+        <span className="text-steel-400">{tr("{0} isto", count("unchanged"))}</span>
+        {count("suspicious") > 0 && <span className="text-amber-300">{tr("{0} za proveru", count("suspicious"))}</span>}
+        {count("failed") > 0 && <span className="text-red-300">{tr("{0} greška", count("failed"))}</span>}
+        <span className="text-steel-500">{tr("{0} bez linka", report.withoutLink)}</span>
         <span className="ml-auto flex gap-2">
           <button className="btn btn-ghost py-1 text-xs" onClick={() => setShowAll(!showAll)}>
-            {showAll ? "Samo promene" : "Prikaži sve"}
+            {showAll ? tr("Samo promene") : tr("Prikaži sve")}
           </button>
           <button className="btn btn-ghost py-1 text-xs" onClick={onClose}>
-            Zatvori
+            {tr("Zatvori")}
           </button>
         </span>
       </div>
       {rows.length === 0 ? (
-        <p className="text-sm text-steel-400">Sve cene su iste kao u prodavnici.</p>
+        <p className="text-sm text-steel-400">{tr("Sve cene su iste kao u prodavnici.")}</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="table-base min-w-[760px]">
             <thead>
               <tr>
-                <th>Materijal</th>
-                <th className="text-right">Bilo</th>
-                <th className="text-right">Sada</th>
-                <th>U prodavnici</th>
-                <th>Status</th>
+                <th>{tr("Materijal")}</th>
+                <th className="text-right">{tr("Bilo")}</th>
+                <th className="text-right">{tr("Sada")}</th>
+                <th>{tr("U prodavnici")}</th>
+                <th>{tr("Status")}</th>
               </tr>
             </thead>
             <tbody>
@@ -150,8 +181,8 @@ function ReportRow({ row, unit }: { row: RefreshRow; unit: string }) {
       </td>
       <td className="text-xs text-steel-400">{row.shopName ? `${row.shopName} · ${money(row.shopPrice ?? 0)}` : "—"}</td>
       <td className={`text-xs ${st.style}`}>
-        {applied ? "primenjeno" : st.label}
-        {row.note && !applied && <span className="ml-1 text-steel-500">({row.note})</span>}
+        {applied ? tr("primenjeno") : st.label}
+        {row.note && !applied && <span className="ml-1 text-steel-500">({tx(row.note)})</span>}
         {row.status === "suspicious" && row.newPrice !== null && !applied && (
           <button
             className="btn btn-ghost ml-2 px-2 py-0.5 text-xs"
@@ -159,12 +190,12 @@ function ReportRow({ row, unit }: { row: RefreshRow; unit: string }) {
             onClick={() =>
               start(async () => {
                 const res = await reach(() => applyAnyway(row.kind, row.id, row.shopPrice!, row.barLengthM ?? null));
-                if ("error" in res) void showMessage({ title: "Cena nije sačuvana", message: res.error });
+                if ("error" in res) void showMessage({ title: tr("Cena nije sačuvana"), message: res.error });
                 else setApplied(true);
               })
             }
           >
-            Primeni ipak
+            {tr("Primeni ipak")}
           </button>
         )}
       </td>

@@ -1,3 +1,7 @@
+import type { Metadata } from "next";
+import { tr, tx } from "@/lib/i18n";
+import { activatePrefs } from "@/lib/i18n/server";
+import { prefs } from "next/root-params";
 import { and, asc, count, desc, eq, gt, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { Suspense } from "react";
 import { DecisionButtons } from "@/components/admin/DecisionButtons";
@@ -10,7 +14,10 @@ import { EVENT_LABELS, type EventKind } from "@/lib/events";
 import { date, dateTime } from "@/lib/format";
 import { requireAdmin } from "@/lib/session";
 
-export const metadata = { title: "Administracija · Ćaletova radionica", robots: { index: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  activatePrefs(await prefs());
+  return { title: tr("Administracija · Ćaletova radionica"), robots: { index: false } };
+}
 
 /** "Povuci cene" reads the shop slowly, as it asks for; its action runs within this page's limit (seconds). */
 export const maxDuration = 120;
@@ -77,27 +84,28 @@ async function Admin() {
       .from(events)
       .where(eq(events.kind, "prices_refreshed")),
   ]);
+  activatePrefs(await prefs());
   const pending = accounts.filter((a) => a.status === "pending");
   const others = accounts.filter((a) => a.status !== "pending");
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Administracija</h1>
-        <p className="mt-1 text-sm text-steel-300">Novi nalozi, korisnici i dešavanja u aplikaciji. Ovu stranicu vidi samo administrator.</p>
+        <h1 className="text-2xl font-semibold">{tr("Administracija")}</h1>
+        <p className="mt-1 text-sm text-steel-300">{tr("Novi nalozi, korisnici i dešavanja u aplikaciji. Ovu stranicu vidi samo administrator.")}</p>
       </div>
 
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Čeka odobrenje" value={pending.length} strong={pending.length > 0} />
-        <Tile label="Aktivnih naloga" value={accounts.filter((a) => a.status === "approved").length} />
-        <Tile label="Novih projekata (7 dana)" value={newProjects} />
-        <Tile label="Prijava (7 dana)" value={signIns} />
+        <Tile label={tr("Čeka odobrenje")} value={pending.length} strong={pending.length > 0} />
+        <Tile label={tr("Aktivnih naloga")} value={accounts.filter((a) => a.status === "approved").length} />
+        <Tile label={tr("Novih projekata (7 dana)")} value={newProjects} />
+        <Tile label={tr("Prijava (7 dana)")} value={signIns} />
       </dl>
 
       <section className="card">
-        <h2 className="card-title">Zahtevi za nalog</h2>
+        <h2 className="card-title">{tr("Zahtevi za nalog")}</h2>
         {pending.length === 0 ? (
-          <p className="text-sm text-steel-400">Nema novih zahteva.</p>
+          <p className="text-sm text-steel-400">{tr("Nema novih zahteva.")}</p>
         ) : (
           <ul className="divide-y divide-steel-800">
             {pending.map((a) => (
@@ -117,14 +125,14 @@ async function Admin() {
       <PriceRefresh linked={linkedProfiles + linkedItems} last={lastRefresh && dateTime(lastRefresh)} />
 
       <section className="card">
-        <h2 className="card-title">Korisnici</h2>
+        <h2 className="card-title">{tr("Korisnici")}</h2>
         <table className={`table-base ${stacked.table}`}>
           <thead className="max-md:hidden">
             <tr>
-              <th>Korisnik</th>
-              <th>Nalog od</th>
-              <th>Poslednja aktivnost</th>
-              <th className="text-right">Projekata</th>
+              <th>{tr("Korisnik")}</th>
+              <th>{tr("Nalog od")}</th>
+              <th>{tr("Poslednja aktivnost")}</th>
+              <th className="text-right">{tr("Projekata")}</th>
               <th />
             </tr>
           </thead>
@@ -133,17 +141,17 @@ async function Admin() {
               <tr key={a.id} className={`${stacked.row} max-md:grid-cols-2`}>
                 <td className={stacked.title}>
                   <span className="font-medium break-words">{a.name}</span>
-                  {isAdminEmail(a.email) && <span className="ml-2 text-xs text-spark-400">administrator</span>}
-                  {a.status === "blocked" && <span className="ml-2 text-xs text-red-300">blokiran</span>}
+                  {isAdminEmail(a.email) && <span className="ml-2 text-xs text-spark-400">{tr("administrator")}</span>}
+                  {a.status === "blocked" && <span className="ml-2 text-xs text-red-300">{tr("blokiran")}</span>}
                   <span className="block text-xs break-all text-steel-400">{a.email}</span>
                 </td>
-                <td className={stacked.cell} data-label="Nalog od">
+                <td className={stacked.cell} data-label={tr("Nalog od")}>
                   {date(a.createdAt)}
                 </td>
-                <td className={stacked.cell} data-label="Poslednja aktivnost">
+                <td className={stacked.cell} data-label={tr("Poslednja aktivnost")}>
                   {a.lastSeen ? dateTime(a.lastSeen) : "–"}
                 </td>
-                <td className={`text-right tabular-nums max-md:text-left ${stacked.cell}`} data-label="Projekata">
+                <td className={`text-right tabular-nums max-md:text-left ${stacked.cell}`} data-label={tr("Projekata")}>
                   {a.projects ?? 0}
                 </td>
                 <td className="text-right max-md:border-0 max-md:p-0 max-md:text-left">
@@ -156,9 +164,9 @@ async function Admin() {
       </section>
 
       <section className="card">
-        <h2 className="card-title">Dešavanja</h2>
+        <h2 className="card-title">{tr("Dešavanja")}</h2>
         {log.length === 0 ? (
-          <p className="text-sm text-steel-400">Još nema zabeleženih dešavanja.</p>
+          <p className="text-sm text-steel-400">{tr("Još nema zabeleženih dešavanja.")}</p>
         ) : (
           <ul className="max-h-[32rem] divide-y divide-steel-800 overflow-y-auto text-sm">
             {log.map((e) => (
@@ -166,14 +174,14 @@ async function Admin() {
                 <span className="w-36 shrink-0 text-steel-400 tabular-nums">{dateTime(e.at)}</span>
                 <span className={`w-44 shrink-0 ${e.kind === "limited" ? "text-red-300" : e.kind === "registered" ? "text-spark-400" : ""}`}>
                   {EVENT_LABELS[e.kind as EventKind] ?? e.kind}
-                  {e.detail && <span className="text-steel-400"> ({e.detail})</span>}
+                  {e.detail && <span className="text-steel-400"> ({tx(e.detail)})</span>}
                 </span>
                 <span className="min-w-0 break-all text-steel-300">{e.who}</span>
               </li>
             ))}
           </ul>
         )}
-        <p className="mt-3 text-xs text-steel-500">Poslednjih {EVENTS_SHOWN} dešavanja. Čuvaju se 90 dana, bez naziva projekata.</p>
+        <p className="mt-3 text-xs text-steel-500">{tr("Poslednjih {0} dešavanja. Čuvaju se 90 dana, bez naziva projekata.", EVENTS_SHOWN)}</p>
       </section>
     </div>
   );

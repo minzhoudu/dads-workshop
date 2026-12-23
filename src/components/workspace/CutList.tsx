@@ -1,9 +1,10 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { pickPosition, twinNote, type Position, type StockPlan } from "@/lib/cutlist";
 import { isTextField } from "@/lib/textField";
-import { money, number, plural, quantity } from "@/lib/format";
+import { mm, money, number, plural, quantity, toUnit } from "@/lib/format";
 import { panelMaterial, panelPurchases, panelRows, panelSize } from "@/lib/panels";
 import type { MemberDraft, PanelDraft } from "@/lib/types";
 import { assemblyRows, within, type AssemblyRow } from "@/lib/assembly";
@@ -13,8 +14,8 @@ import { SheetLayouts } from "./SheetLayouts";
 /** The end cuts of a position, e.g. "gerung 45° / 45° · unutra 920" or "kosi rez 45° / ravno · unutra 659". */
 function cutLabel(p: Position): string {
   const [a, b] = p.angles;
-  const ends = `${p.cutKind} ${number(a)}° / ${b > 0 ? `${number(b)}°` : "ravno"}`;
-  return p.shortMm < p.lengthMm ? `${ends} · unutra ${number(p.shortMm)}` : ends;
+  const ends = `${tr(p.cutKind)} ${number(a)}° / ${b > 0 ? `${number(b)}°` : tr("ravno")}`;
+  return p.shortMm < p.lengthMm ? tr("{0} · unutra {1}", ends, toUnit(p.shortMm)) : ends;
 }
 
 /**
@@ -78,37 +79,41 @@ export function CutList({
   return (
     <section className="card outline-none" tabIndex={-1} onKeyDown={onKeyDown}>
       <h2 className="card-title">
-        Krojna lista
+        {tr("Krojna lista")}
         {positions.length > 0 && (
           <span className="font-normal normal-case tracking-normal text-steel-400">
-            · {totalPieces} kom · {number(totalKg, 1)} kg čelika
-            {totalHoles > 0 && ` · ${totalHoles} ${plural(totalHoles, "rupa", "rupe", "rupa")}`}
+            {tr(
+              "· {0} kom · {1} kg čelika{2}",
+              totalPieces,
+              number(totalKg, 1),
+              totalHoles > 0 && ` · ${totalHoles} ${plural(totalHoles, "rupa", "rupe", "rupa")}`,
+            )}
           </span>
         )}
       </h2>
       {positions.length > 0 && (
         <>
           <p className="mb-3 text-xs text-steel-400">
-            Klik na poziciju označava njene delove na modelu i na crtežu, Ctrl + klik dodaje još pozicija.{" "}
+            {tr("Klik na poziciju označava njene delove na modelu i na crtežu, Ctrl + klik dodaje još pozicija.")}{" "}
             {selected.length > 0 &&
               (canDelete ? (
-                <span className="text-steel-300">Backspace ili Delete briše izabrane delove ({selected.length}).</span>
+                <span className="text-steel-300">{tr("Backspace ili Delete briše izabrane delove ({0}).", selected.length)}</span>
               ) : (
-                <span>Za brisanje uključi ✎ Uredi.</span>
+                <span>{tr("Za brisanje uključi ✎ Uredi.")}</span>
               ))}
           </p>
           <div className="overflow-x-auto">
             <table className="table-base">
               <thead>
                 <tr>
-                  <th className="w-12">Poz.</th>
-                  <th>Deo</th>
-                  <th className="max-sm:hidden">Profil</th>
-                  <th className="text-right">Dužina</th>
-                  <th className="text-right">Kom</th>
+                  <th className="w-12">{tr("Poz.")}</th>
+                  <th>{tr("Deo")}</th>
+                  <th className="max-sm:hidden">{tr("Profil")}</th>
+                  <th className="text-right">{tr("Dužina")}</th>
+                  <th className="text-right">{tr("Kom")}</th>
                   {/* On a phone the totals stay in the heading, so the table fits without scrolling sideways. */}
-                  <th className="text-right max-sm:hidden">Ukupno</th>
-                  <th className="text-right max-sm:hidden">Masa</th>
+                  <th className="text-right max-sm:hidden">{tr("Ukupno")}</th>
+                  <th className="text-right max-sm:hidden">{tr("Masa")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -130,33 +135,36 @@ export function CutList({
                     <td className="text-steel-200">
                       {p.labels.join(", ")}
                       <div className="text-xs text-steel-400 sm:hidden">{p.profile.name}</div>
-                      {p.twin && <div className="text-xs text-amber-300">{twinNote(p)}: isto, ali kao u ogledalu</div>}
+                      {p.twin && <div className="text-xs text-amber-300">{tr("{0}: isto, ali kao u ogledalu", twinNote(p))}</div>}
                       {p.holes && (
-                        <div className="text-xs text-sky-300" title="Rupe u svakom komadu ove pozicije: broj × prečnik (mesta od kraja komada)">
-                          Rupe: {p.holes}
+                        <div className="text-xs text-sky-300" title={tr("Rupe u svakom komadu ove pozicije: broj × prečnik (mesta od kraja komada)")}>
+                          {tr("Rupe: {0}", p.holes)}
                         </div>
                       )}
                     </td>
                     <td className="text-steel-300 max-sm:hidden">{p.profile.name}</td>
                     <td className="text-right whitespace-nowrap">
-                      <div className="font-mono font-semibold tabular-nums">{number(p.lengthMm)} mm</div>
+                      <div className="font-mono font-semibold tabular-nums">{tr("{0} mm", toUnit(p.lengthMm))}</div>
                       {p.angles[0] > 0 && (
-                        <div className="text-xs text-spark-300" title="Ugao testere od pravog reza na svakom kraju; dužina gore je mera na dužoj (spoljnoj) ivici">
+                        <div
+                          className="text-xs text-spark-300"
+                          title={tr("Ugao testere od pravog reza na svakom kraju; dužina gore je mera na dužoj (spoljnoj) ivici")}
+                        >
                           {cutLabel(p)}
                         </div>
                       )}
                     </td>
                     <td className="text-right tabular-nums">
                       {selCount.has(p.no) && selCount.get(p.no)! < p.quantity ? (
-                        <span title="Izabrano / ukupno">
+                        <span title={tr("Izabrano / ukupno")}>
                           <span className="text-spark-300">{selCount.get(p.no)}</span>/{p.quantity}
                         </span>
                       ) : (
                         p.quantity
                       )}
                     </td>
-                    <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number((p.lengthMm * p.quantity) / 1000, 2)} m</td>
-                    <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(p.weightKg, 1)} kg</td>
+                    <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{tr("{0} m", number((p.lengthMm * p.quantity) / 1000, 2))}</td>
+                    <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{tr("{0} kg", number(p.weightKg, 1))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -169,7 +177,7 @@ export function CutList({
 
       {panels.length > 0 && <PanelCutList panels={panels} />}
 
-      {stock.length > 0 && <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Nabavka šipki i plan sečenja</h3>}
+      {stock.length > 0 && <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">{tr("Nabavka šipki i plan sečenja")}</h3>}
       <div className="space-y-4">
         {stock.map((s) => {
           const barCost = (s.profile.stockLengthMm / 1000) * s.profile.weightKgPerM * s.profile.pricePerKg;
@@ -181,12 +189,17 @@ export function CutList({
                   <b className="text-spark-300">
                     {s.barsNeeded} {plural(s.barsNeeded, "šipka", "šipke", "šipki")}
                   </b>{" "}
-                  × {quantity(s.profile.stockLengthMm / 1000)} m · {money(barCost, currency)}/šipka · iskorišćenost {number(s.utilization * 100)}%
+                  {tr(
+                    "× {0} m · {1}/šipka · iskorišćenost {2}%",
+                    quantity(s.profile.stockLengthMm / 1000),
+                    money(barCost, currency),
+                    number(s.utilization * 100),
+                  )}
                 </span>
               </div>
               <div className="space-y-1">
                 {s.bars.map((bar, i) => (
-                  <div key={i} className="flex h-5 overflow-hidden rounded-sm bg-steel-800" title={`Šipka ${i + 1}`}>
+                  <div key={i} className="flex h-5 overflow-hidden rounded-sm bg-steel-800" title={tr("Šipka {0}", i + 1)}>
                     {bar.map(({ lengthMm: len, no, spliced }, j) => {
                       const pos = positions.find((p) => p.no === no);
                       return (
@@ -207,7 +220,7 @@ export function CutList({
                           style={{ width: `${(len / s.profile.stockLengthMm) * 100}%` }}
                         >
                           {len}
-                          {spliced && " (nastavak)"}
+                          {spliced && ` ${tr("(nastavak)")}`}
                         </div>
                       );
                     })}
@@ -216,7 +229,7 @@ export function CutList({
               </div>
               {s.oversize.length > 0 && (
                 <p className="mt-1 text-xs text-amber-400">
-                  Delovi duži od šipke (moraju se nastavljati): {s.oversize.map((l) => `${number(l)} mm`).join(", ")}
+                  {tr("Delovi duži od šipke (moraju se nastavljati): {0}", s.oversize.map((l) => mm(l)).join(", "))}
                 </p>
               )}
             </div>
@@ -233,17 +246,17 @@ function PanelCutList({ panels }: { panels: PanelDraft[] }) {
   const buy = panelPurchases(panels);
   return (
     <>
-      <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Ploče (lim, drvo, polikarbonat)</h3>
+      <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">{tr("Ploče (lim, drvo, polikarbonat)")}</h3>
       <div className="overflow-x-auto">
         <table className="table-base">
           <thead>
             <tr>
-              <th>Ploča</th>
-              <th className="max-sm:hidden">Materijal</th>
-              <th className="text-right">Mera</th>
-              <th className="text-right">Kom</th>
-              <th className="text-right max-sm:hidden">Površina</th>
-              <th className="text-right max-sm:hidden">Masa</th>
+              <th>{tr("Ploča")}</th>
+              <th className="max-sm:hidden">{tr("Materijal")}</th>
+              <th className="text-right">{tr("Mera")}</th>
+              <th className="text-right">{tr("Kom")}</th>
+              <th className="text-right max-sm:hidden">{tr("Površina")}</th>
+              <th className="text-right max-sm:hidden">{tr("Masa")}</th>
             </tr>
           </thead>
           <tbody>
@@ -253,19 +266,17 @@ function PanelCutList({ panels }: { panels: PanelDraft[] }) {
                   <div className="flex items-center gap-2">
                     {r.note && <PanelThumb panel={panels[r.indices[0]]} />}
                     <div>
-                      {r.names.join(", ") || "Ploča"}
+                      {r.names.join(", ") || tr("Ploča")}
                       {r.note && <div className="text-xs text-steel-400">{r.note}</div>}
                       <div className="text-xs text-steel-400 sm:hidden">{r.label}</div>
                     </div>
                   </div>
                 </td>
                 <td className="text-steel-300 max-sm:hidden">{r.label}</td>
-                <td className="text-right font-mono font-semibold whitespace-nowrap tabular-nums">
-                  {number(r.w)} × {number(r.h)} mm
-                </td>
+                <td className="text-right font-mono font-semibold whitespace-nowrap tabular-nums">{tr("{0} × {1} mm", toUnit(r.w), toUnit(r.h))}</td>
                 <td className="text-right tabular-nums">{r.count}</td>
-                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(r.areaM2, 2)} m²</td>
-                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(r.kg, 1)} kg</td>
+                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{tr("{0} m²", number(r.areaM2, 2))}</td>
+                <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{tr("{0} kg", number(r.kg, 1))}</td>
               </tr>
             ))}
           </tbody>
@@ -279,14 +290,16 @@ function PanelCutList({ panels }: { panels: PanelDraft[] }) {
               {m.label}:{" "}
               {b.quantity > 0 && (
                 <>
-                  <b className="text-spark-300">{m.sheet ? `${b.quantity} ${plural(b.quantity, "tabla", "table", "tabli")}` : `${number(b.quantity, 1)} m²`}</b>
-                  {m.sheet && ` × ${number(m.sheet[0])}×${number(m.sheet[1])} mm`}
+                  <b className="text-spark-300">
+                    {m.sheet ? `${b.quantity} ${plural(b.quantity, "tabla", "table", "tabli")}` : tr("{0} m²", number(b.quantity, 1))}
+                  </b>
+                  {m.sheet && ` ${tr("× {0}×{1} mm", toUnit(m.sheet[0]), toUnit(m.sheet[1]))}`}
                 </>
               )}
               {b.quantity > 0 && b.cutM2 > 0 && " + "}
               {b.cutM2 > 0 && (
                 <>
-                  <b className="text-spark-300">{number(b.cutM2, 2)} m²</b> za manje delove (iz ostatka ili kupljenog komada)
+                  <b className="text-spark-300">{tr("{0} m²", number(b.cutM2, 2))}</b> {tr("za manje delove (iz ostatka ili kupljenog komada)")}
                 </>
               )}
             </li>
@@ -295,7 +308,7 @@ function PanelCutList({ panels }: { panels: PanelDraft[] }) {
       </ul>
       {buy.some((b) => panelMaterial(b.catalogCode).sheet) && (
         <details className="mt-3">
-          <summary className="cursor-pointer text-sm font-semibold text-steel-300 hover:text-steel-100">Raspored na tabli</summary>
+          <summary className="cursor-pointer text-sm font-semibold text-steel-300 hover:text-steel-100">{tr("Raspored na tabli")}</summary>
           <div className="mt-2">
             <SheetLayouts panels={panels} />
           </div>
@@ -341,15 +354,15 @@ function AssemblyList({
   const piecesOf = (r: AssemblyRow) => members.flatMap((m, i) => (r.paths.some((path) => within(m.assembly, path)) ? [i] : []));
   return (
     <>
-      <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">Sklopovi (vare se kao celina)</h3>
+      <h3 className="mt-6 mb-3 text-xs font-semibold uppercase tracking-widest text-steel-400">{tr("Sklopovi (vare se kao celina)")}</h3>
       <div className="overflow-x-auto">
         <table className="table-base">
           <thead>
             <tr>
-              <th>Sklop</th>
-              <th className="text-right">Kom</th>
-              <th>Jedan sklop se sastoji od</th>
-              <th className="text-right max-sm:hidden">Masa (1 kom)</th>
+              <th>{tr("Sklop")}</th>
+              <th className="text-right">{tr("Kom")}</th>
+              <th>{tr("Jedan sklop se sastoji od")}</th>
+              <th className="text-right max-sm:hidden">{tr("Masa (1 kom)")}</th>
             </tr>
           </thead>
           <tbody>
@@ -364,19 +377,25 @@ function AssemblyList({
                     <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                       {r.parts.map((p) => (
                         <span key={p.no} className="inline-flex items-center gap-1 whitespace-nowrap">
-                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-sky-300/50 bg-[#0c3a66] text-[11px] font-semibold text-sky-50">{p.no}</span>
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-sky-300/50 bg-[#0c3a66] text-[11px] font-semibold text-sky-50">
+                            {p.no}
+                          </span>
                           <span className="tabular-nums">× {p.quantity}</span>
                         </span>
                       ))}
                       {r.subs.map((x) => (
                         <span key={x.name} className="whitespace-nowrap">
-                          „{x.name}“ × {x.quantity}
+                          {tr("„{0}“ × {1}", x.name, x.quantity)}
                         </span>
                       ))}
-                      {r.plates > 0 && <span className="whitespace-nowrap text-steel-400">+ {r.plates} {plural(r.plates, "ploča", "ploče", "ploča")}</span>}
+                      {r.plates > 0 && (
+                        <span className="whitespace-nowrap text-steel-400">
+                          + {r.plates} {plural(r.plates, "ploča", "ploče", "ploča")}
+                        </span>
+                      )}
                     </span>
                   </td>
-                  <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{number(r.weightKg, 1)} kg</td>
+                  <td className="text-right text-steel-300 tabular-nums max-sm:hidden">{tr("{0} kg", number(r.weightKg, 1))}</td>
                 </tr>
               );
             })}

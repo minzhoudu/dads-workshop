@@ -125,7 +125,9 @@ export function turnTo(eye: Eye, scene: SnapScene, x: number, y: number, c: Vec3
 export type PlateEdge = "u+" | "u-" | "v+" | "v-";
 
 /** An end of a bar or an edge of a plate that can be pulled, and which way out is. */
-export type PullSpot = { p: Vec3; dir: Vec3; length: number } & ({ kind: "bar"; index: number; end: "a" | "b" } | { kind: "plate"; index: number; edge: PlateEdge; line: [Vec3, Vec3] });
+export type PullSpot = { p: Vec3; dir: Vec3; length: number } & (
+  { kind: "bar"; index: number; end: "a" | "b" } | { kind: "plate"; index: number; edge: PlateEdge; line: [Vec3, Vec3] }
+);
 
 export function pullAt(eye: Eye, scene: SnapScene, x: number, y: number): PullSpot | null {
   const ray = eye.ray(x, y);
@@ -140,7 +142,13 @@ export function pullAt(eye: Eye, scene: SnapScene, x: number, y: number): PullSp
   }
   // An edge is aimed at from just outside the plate as often as from inside.
   const near = EDGE_PX * (eye.reach ?? 1) * 0.7;
-  const tries = [[0, 0], [near, 0], [-near, 0], [0, near], [0, -near]];
+  const tries = [
+    [0, 0],
+    [near, 0],
+    [-near, 0],
+    [0, near],
+    [0, -near],
+  ];
   let on = null;
   for (const [dx, dy] of tries) on ??= hit(eye.ray(x + dx, y + dy), scene.plates);
   if (!on) return null;
@@ -153,7 +161,15 @@ export function pullAt(eye: Eye, scene: SnapScene, x: number, y: number): PullSp
   const sign = (alongU ? a : b) >= 0 ? 1 : -1;
   const mid = add(s.c, mul(s.e[k], sign * s.h[k]));
   const side = mul(s.e[1 - k], s.h[1 - k]);
-  return { kind: "plate", index: s.index, edge: `${alongU ? "u" : "v"}${sign > 0 ? "+" : "-"}`, p: mid, dir: mul(s.e[k], sign), length: s.h[k] * 2, line: [sub(mid, side), add(mid, side)] };
+  return {
+    kind: "plate",
+    index: s.index,
+    edge: `${alongU ? "u" : "v"}${sign > 0 ? "+" : "-"}`,
+    p: mid,
+    dir: mul(s.e[k], sign),
+    length: s.h[k] * 2,
+    line: [sub(mid, side), add(mid, side)],
+  };
 }
 
 export interface PullResult {

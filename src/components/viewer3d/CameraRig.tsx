@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { OrbitControls } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
 import { type Ref, type RefObject, useCallback, useEffect, useImperativeHandle, useRef } from "react";
@@ -12,9 +13,27 @@ export type Preset = "iso" | "front" | "top" | "side";
 export const PRESETS: Record<Preset, { label: string; dir: Vec3; up: Vec3 }> = {
   iso: { label: "3D", dir: [0.9, 0.75, 1.25], up: [0, 1, 0] },
   // The 2D views: front looks along -Z, top looks down with -Z up the screen, side looks along +X.
-  front: { label: "Spreda", dir: [0, 0, 1], up: [0, 1, 0] },
-  top: { label: "Odozgo", dir: [0, 1, 0], up: [0, 0, -1] },
-  side: { label: "Sa strane", dir: [-1, 0, 0], up: [0, 1, 0] },
+  front: {
+    get label() {
+      return tr("Spreda");
+    },
+    dir: [0, 0, 1],
+    up: [0, 1, 0],
+  },
+  top: {
+    get label() {
+      return tr("Odozgo");
+    },
+    dir: [0, 1, 0],
+    up: [0, 0, -1],
+  },
+  side: {
+    get label() {
+      return tr("Sa strane");
+    },
+    dir: [-1, 0, 0],
+    up: [0, 1, 0],
+  },
 };
 
 /** What the view can do with the camera. */
@@ -150,7 +169,10 @@ export function CameraRig({
       if (fwd.lengthSq() < 1e-6 * look.lengthSq()) fwd.set(camera.up.x, 0, camera.up.z);
       if (fwd.lengthSq() < 1e-9) fwd.set(0, 0, -1);
       fwd.normalize();
-      const right = fwd.clone().cross(new Vector3(0, 1, 0)).normalize();
+      const right = fwd
+        .clone()
+        .cross(new Vector3(0, 1, 0))
+        .normalize();
       const speed = Math.max(look.length(), 500) * 0.4 * (fast ? 3 : 1);
       const move = fwd
         .multiplyScalar(f)

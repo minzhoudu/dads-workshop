@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { number } from "@/lib/format";
 import { distance, faceSize } from "@/lib/geometry";
 import { isSlanted, sectionFrame, sectionReach, type MemberCut } from "@/lib/joints";
@@ -43,9 +44,9 @@ export function lieWord(m: MemberDraft): string {
   if (!f) return "";
   const k = [0, 1, 2].reduce((best, i) => (Math.abs(f.ex[i]) > Math.abs(f.ex[best]) ? i : best), 0);
   const along = [0, 1, 2].reduce((best, i) => (Math.abs(f.dir[i]) > Math.abs(f.dir[best]) ? i : best), 0);
-  const tilt = m.roll ? `, nagnuto ${number(Math.round(m.roll * 10) / 10, 1)}°` : "";
-  if (along !== 1) return (k === 1 ? "uspravno (veća strana gore–dole)" : "položeno (veća strana vodoravno)") + tilt;
-  return (k === 0 ? "veća strana levo–desno" : "veća strana napred–nazad") + tilt;
+  const tilt = m.roll ? tr(", nagnuto {0}°", number(Math.round(m.roll * 10) / 10, 1)) : "";
+  if (along !== 1) return (k === 1 ? tr("uspravno (veća strana gore–dole)") : tr("položeno (veća strana vodoravno)")) + tilt;
+  return (k === 0 ? tr("veća strana levo–desno") : tr("veća strana napred–nazad")) + tilt;
 }
 
 /**
@@ -126,7 +127,14 @@ export function outline(view: ViewDef, m: MemberDraft, profile: ProfileLite, cut
     if (f && profile.kind !== "round_tube" && profile.kind !== "round_bar") {
       const big = Math.max(profile.widthMm, profile.heightMm) / 2;
       const small = Math.min(profile.widthMm, profile.heightMm) / 2;
-      return ([[1, 1], [1, -1], [-1, -1], [-1, 1]] as const).map(([i, j]) =>
+      return (
+        [
+          [1, 1],
+          [1, -1],
+          [-1, -1],
+          [-1, 1],
+        ] as const
+      ).map(([i, j]) =>
         project(view, [
           m.a[0] + i * big * f.ex[0] + j * small * f.ey[0],
           m.a[1] + i * big * f.ex[1] + j * small * f.ey[1],

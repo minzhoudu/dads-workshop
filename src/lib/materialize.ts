@@ -12,10 +12,7 @@ export function materialize(
   return { members: result.members, items: generatedItems(result.items, catalog), laborHours: result.laborHours };
 }
 
-export function generatedItems(
-  items: { catalogCode: string; quantity: number }[],
-  catalog: CatalogItemLite[],
-): ItemDraft[] {
+export function generatedItems(items: { catalogCode: string; quantity: number }[], catalog: CatalogItemLite[]): ItemDraft[] {
   const byCode = new Map(catalog.map((c) => [c.code, c]));
   return items.map((it) => {
     const c = byCode.get(it.catalogCode);

@@ -1,3 +1,4 @@
+import type { Lang, Units } from "../lib/i18n/prefs";
 import type { Fitting, Hole, MemberDraft, LaborMode, PanelDraft, SteelPricing } from "@/lib/types";
 import { relations } from "drizzle-orm";
 import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
@@ -288,6 +289,9 @@ export const settings = pgTable("settings", {
   /** Workshop name, and its other details (phone, address, …), printed at the top of a customer quote. */
   businessName: text("business_name").notNull().default(""),
   businessDetails: text("business_details").notNull().default(""),
+  /** The language and the unit of length last chosen; null until then. Pages go by the cookies these are copied to at sign-in. */
+  language: text("language").$type<Lang>(),
+  units: text("units").$type<Units>(),
 });
 
 export const projectsRelations = relations(projects, ({ many }) => ({

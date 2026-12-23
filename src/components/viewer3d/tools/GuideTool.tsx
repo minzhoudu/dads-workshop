@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { useMemo, useRef, useState } from "react";
 import { measure } from "@/lib/format";
 import type { Vec3 } from "@/lib/types";
@@ -5,7 +6,7 @@ import { guideStart, guideTo, type GuideResult, type GuideStart } from "@/lib/vi
 import { AXES, snapScene, type Guide } from "@/lib/viewer3d/infer";
 import { parseMeasure } from "@/lib/viewer3d/typed";
 import { add, mul } from "@/lib/viewer3d/vec";
-import { BAD_MEASURE, badMeasure } from "./DrawTool";
+import { badMeasureNote, badMeasure } from "./DrawTool";
 import { GuideLine } from "./GuideLine";
 import { Dot, FREE, Mark, SNAPPED, Stroke } from "./marks";
 import { onTouch, useTool, type ToolProps } from "./useTool";
@@ -39,21 +40,21 @@ export function GuideTool({ ref, status, members, panels, byCode, cuts, bars, pl
         return;
       }
       const s = guideStart(eye, snaps, at.x, at.y);
-      if (!s) return tool.setNote("Klikni ivicu šipke ili ploče, pa odmeri od nje");
+      if (!s) return tool.setNote(tr("Klikni ivicu šipke ili ploče, pa odmeri od nje"));
       tool.clear();
       setFrom(s);
     },
     enter: (text, eye, pointed, held) => {
       const v = parseMeasure(text);
-      if (v === null || badMeasure(v)) return BAD_MEASURE;
+      if (v === null || badMeasure(v)) return badMeasureNote();
       if (from) {
         const r = pointed && guideTo(eye, snaps, pointed.x, pointed.y, from, held);
-        if (!r) return "Prvo pomeri kursor na stranu na koju ide, pa ukucaj meru";
+        if (!r) return tr("Prvo pomeri kursor na stranu na koju ide, pa ukucaj meru");
         lay(from, r.off, v, guides);
         return null;
       }
       const prev = standing();
-      if (!prev) return "Prvo klikni ivicu od koje se meri";
+      if (!prev) return tr("Prvo klikni ivicu od koje se meri");
       lay(prev.from, prev.off, v, guides.slice(0, -1));
       return null;
     },
@@ -63,10 +64,10 @@ export function GuideTool({ ref, status, members, panels, byCode, cuts, bars, pl
     hint: () =>
       from
         ? finger
-          ? "Dodirni gde linija ide, ili posle toga upiši meru u polje dole"
-          : "Klikni gde linija ide, ili ukucaj koliko od ivice pa Enter · Esc prekida"
-        : `Pomoćna linija: ${finger ? "dodirni" : "klikni"} ivicu (ili osu) šipke od koje se meri · briše se gumicom`,
-    measure: "Od ivice",
+          ? tr("Dodirni gde linija ide, ili posle toga upiši meru u polje dole")
+          : tr("Klikni gde linija ide, ili ukucaj koliko od ivice pa Enter · Esc prekida")
+        : tr("Pomoćna linija: {0} ivicu (ili osu) šipke od koje se meri · briše se gumicom", finger ? tr("dodirni") : tr("klikni")),
+    measure: tr("Od ivice"),
     live: (u) => (u && "to" in u && u.to ? { value: measure(u.to.length), color: u.to.axis !== null ? AXES[u.to.axis].color : null } : null),
   });
   const { under, held } = tool;
@@ -83,7 +84,7 @@ export function GuideTool({ ref, status, members, panels, byCode, cuts, bars, pl
         <>
           <GuideLine guide={{ p: to.p, dir: from.dir }} />
           <Stroke points={[from.p, to.p]} color={color} bold={!!held} />
-          <Mark p={to.p} value={`${measure(to.length)} mm`} label={to.label} color={to.label ? SNAPPED : color} />
+          <Mark p={to.p} value={tr("{0} mm", measure(to.length))} label={to.label} color={to.label ? SNAPPED : color} />
         </>
       )}
     </>

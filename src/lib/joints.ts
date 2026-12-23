@@ -1,4 +1,5 @@
-import { number } from "./format";
+import { tr } from "@/lib/i18n";
+import { number, roundLength, toUnit } from "./format";
 import { depthSize, distance } from "./geometry";
 import type { MemberDraft, ProfileLite, Vec3 } from "./types";
 
@@ -128,11 +129,11 @@ export function cutSummary(c: MemberCut): string | null {
   const ends = [c.a, c.b].filter(slantedEnd);
   const miter = ends.some((e) => e.partner !== null);
   const fit = ends.some((e) => e.host !== null);
-  const word = miter && !fit ? "gerung" : fit && !miter ? "kosi rez" : "rez";
+  const word = miter && !fit ? tr("gerung") : fit && !miter ? tr("kosi rez") : tr("rez");
   const [x, y] = [c.a.angle, c.b.angle].map((v) => Math.round(v * 10) / 10).sort((p, q) => q - p);
-  const text = `${word} ${number(x)}° / ${y > 0 ? `${number(y)}°` : "ravno"}`;
-  const short = Math.round(c.shortMm);
-  return short < Math.round(c.longMm) ? `${text} · unutra ${number(short)} mm` : text;
+  const text = `${word} ${number(x)}° / ${y > 0 ? `${number(y)}°` : tr("ravno")}`;
+  const short = roundLength(c.shortMm);
+  return short < roundLength(c.longMm) ? tr("{0} · unutra {1} mm", text, toUnit(short)) : text;
 }
 
 /** Unit vector from the end `end` into the piece. */
@@ -287,13 +288,13 @@ function crossing(m1: MemberDraft, m2: MemberDraft): { p: Vec3; cos: number } | 
   const d2 = unit(sub(m2.b, m2.a));
   const b = dot(d1, d2);
   const den = 1 - b * b;
-  if (den < 1e-6) return { error: "Šipke su paralelne – nemaju ugao koji bi se spojio." };
+  if (den < 1e-6) return { error: tr("Šipke su paralelne – nemaju ugao koji bi se spojio.") };
   const w0 = sub(m1.a, m2.a);
   const d = dot(d1, w0);
   const e = dot(d2, w0);
   const q1 = add(m1.a, mul(d1, (b * e - d) / den));
   const q2 = add(m2.a, mul(d2, (e - b * d) / den));
-  if (distance(q1, q2) > SKEW_TOLERANCE) return { error: "Šipke nisu u istoj ravni, pa se ne seku." };
+  if (distance(q1, q2) > SKEW_TOLERANCE) return { error: tr("Šipke nisu u istoj ravni, pa se ne seku.") };
   return { p: mul(add(q1, q2), 0.5), cos: b };
 }
 
@@ -334,9 +335,9 @@ function cornerOf(members: MemberDraft[], i: number, j: number, byCode: Map<stri
   const reachMm = Math.max(p1 ? depthSize(p1) : 0, p2 ? depthSize(p2) : 0) + SKEW_TOLERANCE;
   const e1 = endNear(m1, c.p, reachMm);
   const e2 = endNear(m2, c.p, reachMm);
-  if (!e1 && !e2) return { error: "Šipke se ukrštaju sredinom, pa tu nema spoja." };
+  if (!e1 && !e2) return { error: tr("Šipke se ukrštaju sredinom, pa tu nema spoja.") };
   // A piece without an end there must run past the spot itself, not just along its line.
-  if ((!e1 && !alongPiece(m1, c.p, reachMm)) || (!e2 && !alongPiece(m2, c.p, reachMm))) return { error: "Šipke se ne dodiruju." };
+  if ((!e1 && !alongPiece(m1, c.p, reachMm)) || (!e2 && !alongPiece(m2, c.p, reachMm))) return { error: tr("Šipke se ne dodiruju.") };
   return { p: c.p, cos: c.cos, ends: [e1, e2] };
 }
 
@@ -371,8 +372,7 @@ export function describeCorner(members: MemberDraft[], i: number, j: number, byC
   if (m1[flagKey(e1)] && m2[flagKey(e2)] && distance(m1[e1], m2[e2]) <= JOIN_TOLERANCE) return { angle, kind: "miter", through: null, tee: null };
   // A butt joint: one end reaches past the corner point and the other stops short of it.
   // A mitered end at the corner point counts as running through: its outer side covers the corner.
-  const past = (m: MemberDraft, e: "a" | "b") =>
-    dot(sub(m[e], c.p), inward(m, e)) < -0.5 || (!!m[flagKey(e)] && distance(m[e], c.p) <= JOIN_TOLERANCE);
+  const past = (m: MemberDraft, e: "a" | "b") => dot(sub(m[e], c.p), inward(m, e)) < -0.5 || (!!m[flagKey(e)] && distance(m[e], c.p) <= JOIN_TOLERANCE);
   if (past(m1, e1) && short(m2, e2)) return { angle, kind: "butt", through: i, tee: null };
   if (past(m2, e2) && short(m1, e1)) return { angle, kind: "butt", through: j, tee: null };
   return { angle, kind: "other", through: null, tee: null };
@@ -499,7 +499,7 @@ function settleMeetings(members: MemberDraft[], byCode: Map<string, ProfileLite>
 function miterPair(members: MemberDraft[], i: number, j: number, byCode: Map<string, ProfileLite>): MemberDraft[] | { error: string } {
   const c = cornerOf(members, i, j, byCode);
   if ("error" in c) return c;
-  if (!c.ends[0] || !c.ends[1]) return { error: "Kod spoja u obliku slova T ide samo sučeono: jedna šipka prolazi, druga staje uz nju." };
+  if (!c.ends[0] || !c.ends[1]) return { error: tr("Kod spoja u obliku slova T ide samo sučeono: jedna šipka prolazi, druga staje uz nju.") };
   const p = roundV(c.p);
   const next = [...members];
   for (const [idx, end] of [
@@ -508,7 +508,7 @@ function miterPair(members: MemberDraft[], i: number, j: number, byCode: Map<str
   ] as const) {
     const m = next[idx];
     const other = end === "a" ? m.b : m.a;
-    if (distance(other, p) < 1) return { error: "Šipka bi ostala bez dužine." };
+    if (distance(other, p) < 1) return { error: tr("Šipka bi ostala bez dužine.") };
     next[idx] = { ...m, [end]: p, [flagKey(end)]: true, [fitKey(end)]: false };
   }
   return next;
@@ -535,13 +535,7 @@ export function sectionPoints(f: SectionFrame, p: Section): Vec3[] {
  * lying flat against that side. At a corner the through piece is lengthened or shortened to cover the
  * other's end; in a T (it runs on past the joint) it is left as it is.
  */
-export function makeButt(
-  members: MemberDraft[],
-  i: number,
-  j: number,
-  through: number,
-  byCode: Map<string, ProfileLite>,
-): MemberDraft[] | { error: string } {
+export function makeButt(members: MemberDraft[], i: number, j: number, through: number, byCode: Map<string, ProfileLite>): MemberDraft[] | { error: string } {
   const c = cornerOf(members, i, j, byCode);
   if ("error" in c) return c;
   const tIdx = through === i ? i : j;
@@ -550,16 +544,16 @@ export function makeButt(
   const oEnd = c.ends[oIdx === i ? 0 : 1];
   const t = members[tIdx];
   const o = members[oIdx];
-  if (!oEnd) return { error: `${o.label || "Ova šipka"} prolazi dalje, pa ona mora da bude ta koja prolazi.` };
+  if (!oEnd) return { error: tr("{0} prolazi dalje, pa ona mora da bude ta koja prolazi.", o.label || tr("Ova šipka")) };
   const tProfile = byCode.get(t.profileCode);
   const oProfile = byCode.get(o.profileCode);
   const tFrame = sectionFrame(t.a, t.b, t);
   const oFrame = sectionFrame(o.a, o.b, o);
-  if (!tProfile || !oProfile || !oFrame || !tFrame) return { error: "Nepoznat profil." };
+  if (!tProfile || !oProfile || !oFrame || !tFrame) return { error: tr("Nepoznat profil.") };
   const oFar = oEnd === "a" ? o.b : o.a;
   const oOut = unit(sub(c.p, oFar));
   const sin = Math.sqrt(Math.max(0, 1 - dot(oOut, tFrame.dir) ** 2));
-  if (sin < Math.sin((MIN_BUTT_ANGLE * Math.PI) / 180)) return { error: `Ugao je preoštar za sučeoni spoj (manje od ${MIN_BUTT_ANGLE}°).` };
+  if (sin < Math.sin((MIN_BUTT_ANGLE * Math.PI) / 180)) return { error: tr("Ugao je preoštar za sučeoni spoj (manje od {0}°).", MIN_BUTT_ANGLE) };
 
   // The side of the through piece that faces the other piece, and where the other's centreline meets it.
   const toward = sub(oFar, c.p);
@@ -567,10 +561,10 @@ export function makeButt(
     (best, s) => (!best || dot(s.n, toward) > dot(best.n, toward) ? s : best),
     null,
   );
-  if (!side || dot(oOut, side.n) > -1e-6) return { error: "Šipke se ne sustižu." };
+  if (!side || dot(oOut, side.n) > -1e-6) return { error: tr("Šipke se ne sustižu.") };
   const s = (side.half - dot(toward, side.n)) / dot(oOut, side.n);
   const oNew = roundV(add(oFar, mul(oOut, s)));
-  if (distance(oFar, oNew) < 1) return { error: "Šipka bi ostala bez dužine." };
+  if (distance(oFar, oNew) < 1) return { error: tr("Šipka bi ostala bez dužine.") };
   const square = -dot(oOut, side.n) > 0.9998;
 
   const next = [...members];
@@ -582,7 +576,7 @@ export function makeButt(
     const k = square ? ([0, 0, 0] as Vec3) : fitTo(mul(oOut, -1), side.n).k;
     const covered = Math.max(0, ...sectionPoints(oFrame, oProfile).map((q) => dot(sub(add(add(oNew, q), mul(oOut, dot(k, q))), c.p), tOut)));
     const tNew = roundV(add(c.p, mul(tOut, covered)));
-    if (distance(tFar, tNew) < 1) return { error: "Šipka bi ostala bez dužine." };
+    if (distance(tFar, tNew) < 1) return { error: tr("Šipka bi ostala bez dužine.") };
     next[tIdx] = { ...t, [tEnd]: tNew, [flagKey(tEnd)]: false, [fitKey(tEnd)]: false };
   }
   return next;
@@ -646,9 +640,13 @@ export function endsTo(
         const tProfile = byCode.get(t.profileCode);
         const tFrame = sectionFrame(t.a, t.b, t);
         const oOut = unit(sub(h.p, far));
-        const side = tProfile && tFrame
-          ? sides(tFrame, tProfile, oOut).reduce<{ n: Vec3; half: number } | null>((best, s) => (!best || dot(s.n, oOut) > dot(best.n, oOut) ? s : best), null)
-          : null;
+        const side =
+          tProfile && tFrame
+            ? sides(tFrame, tProfile, oOut).reduce<{ n: Vec3; half: number } | null>(
+                (best, s) => (!best || dot(s.n, oOut) > dot(best.n, oOut) ? s : best),
+                null,
+              )
+            : null;
         if (side && dot(oOut, side.n) > 0.05) {
           const s = (side.half - dot(sub(far, h.p), side.n)) / dot(oOut, side.n);
           out = { ...m, [end]: roundV(add(far, mul(oOut, s))), [flagKey(end)]: false, [fitKey(end)]: false };
@@ -676,11 +674,7 @@ const LEAN_REACH = 300;
  * the bar is moved straight off (or onto) that side until the two touch. Bars in `indices` are not
  * leaned on each other. `done` counts the bars changed; `missing` those with nothing under them.
  */
-export function leanOn(
-  members: MemberDraft[],
-  indices: number[],
-  byCode: Map<string, ProfileLite>,
-): { members: MemberDraft[]; done: number; missing: number } {
+export function leanOn(members: MemberDraft[], indices: number[], byCode: Map<string, ProfileLite>): { members: MemberDraft[]; done: number; missing: number } {
   const chosen = new Set(indices);
   const up: Vec3 = [0, 1, 0];
   const next = [...members];
@@ -741,7 +735,7 @@ export function leanOn(
     const roll = [deg(Math.atan2(y, x)), deg(Math.atan2(-y, -x)), deg(Math.atan2(-x, y)), deg(Math.atan2(x, -y))]
       .map(norm)
       .reduce((b, a) => (Math.abs(a - now) < Math.abs(b - now) ? a : b));
-    let r = Math.round((((roll % 360) + 540) % 360 - 180) * 100) / 100;
+    let r = Math.round(((((roll % 360) + 540) % 360) - 180) * 100) / 100;
     if (r === -180) r = 180;
     const rolled: MemberDraft = { ...p, roll: Math.abs(r) < 0.005 ? undefined : r };
     if (rolled.roll === undefined) delete rolled.roll;

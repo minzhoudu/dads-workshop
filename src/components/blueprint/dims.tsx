@@ -8,17 +8,7 @@ export const SCREEN_DIMS: DimColors = { main: "#7dd3fc", light: "rgba(125,211,25
 export const PAPER_DIMS: DimColors = { main: "#111827", light: "#4b5563" };
 
 function Tick({ x, y, size, color }: { x: number; y: number; size: number; color: string }) {
-  return (
-    <line
-      x1={x - size}
-      y1={y + size}
-      x2={x + size}
-      y2={y - size}
-      stroke={color}
-      strokeWidth={1.4}
-      vectorEffect="non-scaling-stroke"
-    />
-  );
+  return <line x1={x - size} y1={y + size} x2={x + size} y2={y - size} stroke={color} strokeWidth={1.4} vectorEffect="non-scaling-stroke" />;
 }
 
 interface DimProps {

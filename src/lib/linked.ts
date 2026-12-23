@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { assemblyNames, cleanName, freeLink, levels, linkOf, mirroredPath, movePath, pathIn, rebase, titleOf, withLink, within } from "@/lib/assembly";
 import { sectionFrame } from "@/lib/joints";
 import { mirrorMember, mirrorPanel } from "@/lib/mirror";
@@ -37,7 +38,10 @@ function contentOf(d: Drawing, path: string): Content {
   return { path, at, panelsAt, members: at.map((i) => d.members[i]), panels: panelsAt.map((k) => d.panels[k]) };
 }
 
-const pointsOf = (c: Pick<Content, "members" | "panels">): Vec3[] => [...c.members.flatMap((m) => [m.a, m.b]), ...c.panels.flatMap((p) => [p.origin, add(p.origin, p.u), add(p.origin, p.v)])];
+const pointsOf = (c: Pick<Content, "members" | "panels">): Vec3[] => [
+  ...c.members.flatMap((m) => [m.a, m.b]),
+  ...c.panels.flatMap((p) => [p.origin, add(p.origin, p.u), add(p.origin, p.v)]),
+];
 
 /** Text that is the same for equal values, however their keys are ordered (jsonb reorders them). */
 const canon = (v: unknown): string =>
@@ -61,7 +65,16 @@ function symmetry(m: MemberDraft, byCode: Profiles): number {
 
 /** Everything about a piece but its place, its name and its group. */
 const memberTraits = (m: MemberDraft, path: string) =>
-  canon([m.profileCode, !!m.miterA, !!m.miterB, !!m.fitA, !!m.fitB, m.holes?.length ? m.holes : 0, m.fittings?.length ? m.fittings : 0, rebase(m.assembly!, path, null) ?? ""]);
+  canon([
+    m.profileCode,
+    !!m.miterA,
+    !!m.miterB,
+    !!m.fitA,
+    !!m.fitB,
+    m.holes?.length ? m.holes : 0,
+    m.fittings?.length ? m.fittings : 0,
+    rebase(m.assembly!, path, null) ?? "",
+  ]);
 
 const panelTraits = (p: PanelDraft, path: string) => canon([p.material, p.side, p.inset ?? 0, p.cut ?? 0, rebase(p.assembly!, path, null) ?? ""]);
 
@@ -139,7 +152,10 @@ function poseBetween(from: Content, to: Content, flip: boolean, byCode: Profiles
   const turn = (v: Vec3) => (deg ? turnVector(v, axis, deg) : v);
   const gaps = ps.map((p, i) => sub(qs[i], turn(p)));
   const square = Math.abs(deg / 90 - Math.round(deg / 90)) < 1e-9;
-  let shift = mul(gaps.reduce((s, v) => add(s, v)), 1 / gaps.length);
+  let shift = mul(
+    gaps.reduce((s, v) => add(s, v)),
+    1 / gaps.length,
+  );
   if (square) shift = roundPoint(shift);
   const limit = (square ? 0.15 : 0.5) + slack;
   if (gaps.some((v) => len(sub(v, shift)) > limit)) return null;
@@ -149,7 +165,7 @@ function poseBetween(from: Content, to: Content, flip: boolean, byCode: Profiles
     const same = symmetry(to.members[i], byCode);
     if (!a || !b || !same) continue;
     const ex = turn(a.ex);
-    const t = ((Math.atan2(dot(ex, b.ey), dot(ex, b.ex)) * 180) / Math.PI) / same;
+    const t = (Math.atan2(dot(ex, b.ey), dot(ex, b.ex)) * 180) / Math.PI / same;
     if (Math.abs(t - Math.round(t)) * same > 0.3) return null;
   }
   return { flip, turn, at: (p) => roundPoint(add(turn(p), shift)) };
@@ -346,7 +362,7 @@ export function partAsAssembly(d: Drawing, part: Drawing, name: string, byCode: 
   if (all.length < 2 && !all[0]?.assembly) return part;
   // One assembly saved whole stays that one; anything else is put together into one.
   const tops = new Set(all.map((x) => x.assembly && levels(x.assembly)[0]));
-  const top = tops.size === 1 && [...tops][0] ? [...tops][0]! : pathIn(null, cleanName(name) || "Deo");
+  const top = tops.size === 1 && [...tops][0] ? [...tops][0]! : pathIn(null, cleanName(name) || tr("Deo"));
   const into = <T extends { assembly?: string }>(x: T): T => (tops.size === 1 && x.assembly ? x : { ...x, assembly: rebase(x.assembly ?? "", null, top) });
   const own = adoptLinks(d, { members: part.members.map(into), panels: part.panels.map(into) }, byCode);
   const path = assemblyNames(own.members, own.panels)[0];

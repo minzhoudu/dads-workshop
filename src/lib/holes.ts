@@ -1,4 +1,5 @@
-import { measure } from "./format";
+import { tr } from "@/lib/i18n";
+import { measure, roundLength, toUnit } from "./format";
 import { distance } from "./geometry";
 import { sectionFrame, type SectionFrame } from "./joints";
 import type { Hole, MemberDraft, ProfileLite, Vec3 } from "./types";
@@ -132,9 +133,7 @@ export function directionWord(v: Vec3): string {
 export function drillSides(m: MemberDraft): { axis: Hole["axis"]; side: Hole["side"]; word: string }[] {
   const f = sectionFrame(m.a, m.b, m);
   if (!f) return [];
-  return (["y", "x"] as const).flatMap((axis) =>
-    ([1, -1] as const).map((side) => ({ axis, side, word: directionWord(holeAxis(f, { axis, side })) })),
-  );
+  return (["y", "x"] as const).flatMap((axis) => ([1, -1] as const).map((side) => ({ axis, side, word: directionWord(holeAxis(f, { axis, side })) })));
 }
 
 /** A way of turning a piece in the hand that leaves its bar looking the same: where a section point goes, and whether the ends swap. */
@@ -190,8 +189,14 @@ export function holesSignature(holes: Hole[], p: Section, length: number, ends: 
   );
   if (!walls.length) return { key: "", mirror: "" };
   const read = ({ to, swap }: Turn) => {
-    const point = (q: Pt) => to(q).map((v) => fixed(v, 0.1)).join(",");
-    const slope = (q: Pt) => to(q).map((v) => fixed(v, 0.01)).join(",");
+    const point = (q: Pt) =>
+      to(q)
+        .map((v) => fixed(v, 0.1))
+        .join(",");
+    const slope = (q: Pt) =>
+      to(q)
+        .map((v) => fixed(v, 0.01))
+        .join(",");
     const list = walls.map((w) => `${fixed(swap ? length - w.at : w.at, 1)}:${w.d}:${w.ends.map(point).sort().join("/")}`);
     return `${(swap ? [ends.b, ends.a] : [ends.a, ends.b]).map(slope).join("/")};${list.sort().join(" ")}`;
   };
@@ -243,9 +248,9 @@ export function holesNote(holes: Hole[], p: Section, length: number): string {
   const sides = [...faces.keys()].filter((f) => f[0] !== main[0]);
   const place = (face: string): string => {
     if (face === main) return "";
-    if (face[0] === main[0]) return face.slice(1) === "0" || main.slice(1) === "0" ? "" : ", sa naspramne strane";
-    if (p.kind === "angle") return ", na drugom kraku";
-    return sides.indexOf(face) === 0 ? ", sa bočne strane" : ", sa druge bočne strane";
+    if (face[0] === main[0]) return face.slice(1) === "0" || main.slice(1) === "0" ? "" : tr(", sa naspramne strane");
+    if (p.kind === "angle") return tr(", na drugom kraku");
+    return sides.indexOf(face) === 0 ? tr(", sa bočne strane") : tr(", sa druge bočne strane");
   };
 
   const groups = new Map<string, Hole[]>();
@@ -258,11 +263,19 @@ export function holesNote(holes: Hole[], p: Section, length: number): string {
     .sort(([a], [b]) => order.indexOf(faceOf(a)) - order.indexOf(faceOf(b)) || a.d - b.d || Number(!!a.through) - Number(!!b.through))
     .map((hs) => {
       const [h] = hs;
-      const at = [...new Set(hs.map((x) => Math.round(near ? x.at : length - x.at)))].sort((x, y) => x - y);
-      const off = Math.abs(h.off ?? 0) > 0.05 ? `, ${measure(Math.abs(h.off!))} mm od sredine` : "";
-      return `${hs.length} × Ø${measure(h.d)} (${at.join(" · ")} mm)${h.through ? ", prolazne" : ""}${off}${place(faceOf(h))}`;
+      const at = [...new Set(hs.map((x) => roundLength(near ? x.at : length - x.at)))].sort((x, y) => x - y);
+      const off = Math.abs(h.off ?? 0) > 0.05 ? tr(", {0} mm od sredine", measure(Math.abs(h.off!))) : "";
+      return tr(
+        "{0} × Ø{1} ({2} mm){3}{4}{5}",
+        hs.length,
+        measure(h.d),
+        at.map((v) => toUnit(v)).join(" · "),
+        h.through ? tr(", prolazne") : "",
+        off,
+        place(faceOf(h)),
+      );
     });
-  return notes.join("; ") + (notes.length > 1 ? "; sve mere od istog kraja" : "");
+  return notes.join("; ") + (notes.length > 1 ? tr("; sve mere od istog kraja") : "");
 }
 
 /**
@@ -302,11 +315,15 @@ export function rowPositions(length: number, count: number, first: number, step:
   return Array.from({ length: count }, (_, k) => Math.round((first + k * gap) * 10) / 10);
 }
 
-/** Where end `end` of piece `m` points, seen from its other end: "gore", "levo"... */
+/** Where end `end` of piece `m` points, seen from its other end: "gore", "levo"... in the current language. */
 export function endWord(m: MemberDraft, end: "a" | "b"): string {
   const [p, q] = end === "a" ? [m.a, m.b] : [m.b, m.a];
   const d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
   const k = [0, 1, 2].reduce((best, i) => (Math.abs(d[i]) > Math.abs(d[best]) ? i : best), 0);
-  const words = [["levo", "desno"], ["dole", "gore"], ["pozadi", "spreda"]][k];
-  return words[d[k] >= 0 ? 1 : 0];
+  const words = [
+    ["levo", "desno"],
+    ["dole", "gore"],
+    ["pozadi", "spreda"],
+  ][k];
+  return tr(words[d[k] >= 0 ? 1 : 0]);
 }

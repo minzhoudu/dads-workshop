@@ -1,6 +1,7 @@
+import { tr } from "@/lib/i18n";
 import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { levels, linkOf, parentOf, titleOf, within } from "@/lib/assembly";
-import { number } from "@/lib/format";
+import { toUnit } from "@/lib/format";
 import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 
 interface Node {
@@ -99,8 +100,8 @@ export function StructureTree(props: StructureProps) {
       <button
         tabIndex={-1}
         className={`shrink-0 rounded p-0.5 ${off ? "text-spark-300" : "text-steel-500 hover:text-steel-200"}`}
-        title={off ? "Prikaži" : "Sakrij"}
-        aria-label={`${off ? "Prikaži" : "Sakrij"} ${name}`}
+        title={off ? tr("Prikaži") : tr("Sakrij")}
+        aria-label={`${off ? tr("Prikaži") : tr("Sakrij")} ${name}`}
         onClick={(e) => {
           e.stopPropagation();
           if (plates) props.onShowPlates(indices, off);
@@ -156,7 +157,7 @@ export function StructureTree(props: StructureProps) {
                 onKeyDown={(e) => rowKeys(e, { path: n.path, unfolded })}
                 className={`${rowClass(on, outside(n.path))} ${open === n.path ? "ring-1 ring-amber-600" : ""}`}
                 style={pad}
-                title={`${title} · dupli klik ulazi u sklop`}
+                title={tr("{0} · dupli klik ulazi u sklop", title)}
                 onClick={() => props.onAssembly(n.path)}
                 onDoubleClick={() => props.onEnter(n.path)}
                 onContextMenu={(e) => {
@@ -168,7 +169,7 @@ export function StructureTree(props: StructureProps) {
                 <button
                   tabIndex={-1}
                   className="w-4 shrink-0 text-steel-400 hover:text-steel-100"
-                  aria-label={unfolded ? "Skupi" : "Raširi"}
+                  aria-label={unfolded ? tr("Skupi") : tr("Raširi")}
                   onClick={(e) => {
                     e.stopPropagation();
                     toggle(n.path);
@@ -179,7 +180,10 @@ export function StructureTree(props: StructureProps) {
                 </button>
                 <span className="min-w-0 flex-1 truncate font-semibold text-steel-100">{title}</span>
                 {count > 1 && (
-                  <span className="shrink-0 rounded bg-sky-500/15 px-1 text-[10px] text-sky-200" title={`Povezane kopije: ${count}. Izmena jedne menja sve.`}>
+                  <span
+                    className="shrink-0 rounded bg-sky-500/15 px-1 text-[10px] text-sky-200"
+                    title={tr("Povezane kopije: {0}. Izmena jedne menja sve.", count)}
+                  >
                     ⧉ {count}
                   </span>
                 )}
@@ -201,7 +205,7 @@ export function StructureTree(props: StructureProps) {
                 onKeyDown={(e) => rowKeys(e)}
                 className={rowClass(on, outside(m.assembly))}
                 style={pad}
-                title={`${m.label || "Šipka"} · ${byCode.get(m.profileCode)?.name ?? m.profileCode} · dužina između krajeva, mm`}
+                title={tr("{0} · {1} · dužina između krajeva, mm", m.label || tr("Šipka"), byCode.get(m.profileCode)?.name ?? m.profileCode)}
                 onClick={(e) => props.onPiece(i, e.ctrlKey || e.metaKey)}
                 onMouseEnter={() => props.onHover(i)}
                 onMouseLeave={() => props.onHover(null)}
@@ -212,10 +216,8 @@ export function StructureTree(props: StructureProps) {
                 }}
               >
                 <span className="w-4 shrink-0 text-center text-steel-600">–</span>
-                <span className="min-w-0 flex-1 truncate text-steel-200">{m.label || "Šipka"}</span>
-                <span className="shrink-0 text-steel-500 tabular-nums">
-                  {number(Math.round(Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2])))}
-                </span>
+                <span className="min-w-0 flex-1 truncate text-steel-200">{m.label || tr("Šipka")}</span>
+                <span className="shrink-0 text-steel-500 tabular-nums">{toUnit(Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2]))}</span>
                 {eyeButton([i], m.label)}
               </div>
             </li>
@@ -237,8 +239,8 @@ export function StructureTree(props: StructureProps) {
               }}
             >
               <span className="w-4 shrink-0 text-center text-steel-500">▱</span>
-              <span className="min-w-0 flex-1 truncate text-steel-200">{panels[k].label || "Ploča"}</span>
-              {eyeButton([k], panels[k].label || "ploču", true)}
+              <span className="min-w-0 flex-1 truncate text-steel-200">{panels[k].label || tr("Ploča")}</span>
+              {eyeButton([k], panels[k].label || tr("ploču"), true)}
             </div>
           </li>
         ))}
@@ -246,11 +248,11 @@ export function StructureTree(props: StructureProps) {
     );
   }
 
-  if (!members.length && !panels.length) return <p className="px-2.5 py-3 text-steel-400">Crtež je prazan.</p>;
+  if (!members.length && !panels.length) return <p className="px-2.5 py-3 text-steel-400">{tr("Crtež je prazan.")}</p>;
   return (
     <ul
       role="tree"
-      aria-label="Svi delovi"
+      aria-label={tr("Svi delovi")}
       className="overflow-y-auto p-1"
       tabIndex={inside ? -1 : 0}
       onFocus={(e) => {

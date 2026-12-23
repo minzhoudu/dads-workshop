@@ -131,10 +131,10 @@ export const stairsGenerator: Generator = {
       if (!wood) {
         // The plate's cross bars lie on the brackets' bottom legs, between their upright legs.
         const yc = i * r - PLATE - a / 2;
-        members.push(
-          bar(group, "Prednja prečka gazišta", treadCode, [t + inset, yc, z0 + a / 2], [W - t - inset, yc, z0 + a / 2]),
-          { ...bar(group, "Zadnja prečka gazišta", treadCode, [W - t - inset, yc, z1 - a / 2], [t + inset, yc, z1 - a / 2]), roll: 180 },
-        );
+        members.push(bar(group, "Prednja prečka gazišta", treadCode, [t + inset, yc, z0 + a / 2], [W - t - inset, yc, z0 + a / 2]), {
+          ...bar(group, "Zadnja prečka gazišta", treadCode, [W - t - inset, yc, z1 - a / 2], [t + inset, yc, z1 - a / 2]),
+          roll: 180,
+        });
       }
     }
 

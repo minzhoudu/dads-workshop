@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteProject, duplicateProject, renameProject, setProjectStatus, type SavePayload } from "@/app/actions";
@@ -43,31 +44,31 @@ export function ProjectMenu({ at, onClose }: { at: MenuAt | null; onClose: () =>
   function items(p: ProjectCard): MenuItem[] {
     const status = p.status as Status;
     return [
-      { label: "Otvori", onClick: () => router.push(`/projekti/${p.id}`) },
-      { label: "Otvori u novoj kartici", onClick: () => window.open(`/projekti/${p.id}`, "_blank", "noopener") },
+      { label: tr("Otvori"), onClick: () => router.push(`/projekti/${p.id}`) },
+      { label: tr("Otvori u novoj kartici"), onClick: () => window.open(`/projekti/${p.id}`, "_blank", "noopener") },
       "separator",
-      { label: "Preimenuj…", onClick: () => setRenaming(p) },
-      { label: "Dupliraj", onClick: () => run("Dupliram projekat…", () => duplicateProject(p.id), "Projekat nije dupliran") },
+      { label: tr("Preimenuj…"), onClick: () => setRenaming(p) },
+      { label: tr("Dupliraj"), onClick: () => run(tr("Dupliram projekat…"), () => duplicateProject(p.id), tr("Projekat nije dupliran")) },
       {
-        label: "Status",
+        label: tr("Status"),
         items: STATUSES.map((s) => ({
           label: `${s === status ? "✓ " : " "}${statusLabels[s]}`,
           disabled: s === status,
-          onClick: () => run("Menjam status…", () => setProjectStatus(p.id, s), "Status nije promenjen"),
+          onClick: () => run(tr("Menjam status…"), () => setProjectStatus(p.id, s), tr("Status nije promenjen")),
         })),
       },
       "separator",
       {
-        label: "Ukloni…",
+        label: tr("Ukloni…"),
         danger: true,
         onClick: async () => {
           const ok = await askConfirm({
-            title: "Obrisati projekat?",
-            message: `„${p.name}“ se briše zajedno sa crtežom, krojnom listom i cenom. Brisanje ne može da se poništi.`,
-            confirmLabel: "Obriši",
+            title: tr("Obrisati projekat?"),
+            message: tr("„{0}“ se briše zajedno sa crtežom, krojnom listom i cenom. Brisanje ne može da se poništi.", p.name),
+            confirmLabel: tr("Obriši"),
             danger: true,
           });
-          if (ok) run("Brišem projekat…", () => deleteProject(p.id), "Projekat nije obrisan");
+          if (ok) run(tr("Brišem projekat…"), () => deleteProject(p.id), tr("Projekat nije obrisan"));
         },
       },
     ];
@@ -82,7 +83,7 @@ export function ProjectMenu({ at, onClose }: { at: MenuAt | null; onClose: () =>
           onClose={() => setRenaming(null)}
           onSave={(name) => {
             setRenaming(null);
-            if (name !== renaming.name) run("Menjam naziv…", () => renameProject(renaming.id, name), "Naziv nije promenjen");
+            if (name !== renaming.name) run(tr("Menjam naziv…"), () => renameProject(renaming.id, name), tr("Naziv nije promenjen"));
           }}
         />
       )}
@@ -95,10 +96,10 @@ function RenameDialog({ project, onClose, onSave }: { project: ProjectCard; onCl
   const [name, setName] = useState(project.name);
   const ok = name.trim().length > 0;
   return (
-    <Modal label="Preimenuj projekat" className="max-w-md space-y-4" onClose={onClose} onSubmit={() => ok && onSave(name.trim())}>
-      <h2 className="text-lg font-semibold">Preimenuj projekat</h2>
+    <Modal label={tr("Preimenuj projekat")} className="max-w-md space-y-4" onClose={onClose} onSubmit={() => ok && onSave(name.trim())}>
+      <h2 className="text-lg font-semibold">{tr("Preimenuj projekat")}</h2>
       <label className="block">
-        <span className="label">Naziv</span>
+        <span className="label">{tr("Naziv")}</span>
         <input
           className="input w-full"
           value={name}
@@ -110,10 +111,10 @@ function RenameDialog({ project, onClose, onSave }: { project: ProjectCard; onCl
       </label>
       <div className="flex justify-end gap-2">
         <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Otkaži
+          {tr("Otkaži")}
         </button>
         <button className="btn btn-primary" disabled={!ok}>
-          Sačuvaj
+          {tr("Sačuvaj")}
         </button>
       </div>
     </Modal>

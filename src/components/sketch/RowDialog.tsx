@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
@@ -39,23 +40,28 @@ export function RowDialog({
   const [dir, setDir] = useState(dirs.some((d) => d.key === initial.dir) ? initial.dir : (dirs[0]?.key ?? ""));
 
   return (
-    <Modal label="Niz kopija" className="max-w-md" onClose={onClose} onSubmit={() => onSubmit({ count, spacing, dir })}>
-      <h2 className="card-title">Niz kopija</h2>
+    <Modal label={tr("Niz kopija")} className="max-w-md" onClose={onClose} onSubmit={() => onSubmit({ count, spacing, dir })}>
+      <h2 className="card-title">{tr("Niz kopija")}</h2>
       <p className="mb-3 text-sm text-steel-400">
-        Još {count} {plural(count, "kopija", "kopije", "kopija")} {pieces === 1 ? "izabranog dela" : `${pieces} izabranih delova`}, svaka {spacing} mm dalje od
-        prethodne. Npr. letvice ograde: izaberi jednu, pa napravi niz.
+        {tr(
+          "Još {0} {1} {2}, svaka {3} mm dalje od prethodne. Npr. letvice ograde: izaberi jednu, pa napravi niz.",
+          count,
+          plural(count, "kopija", "kopije", "kopija"),
+          pieces === 1 ? tr("izabranog dela") : tr("{0} izabranih delova", pieces),
+          spacing,
+        )}
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="block w-24">
-          <span className="label">Još kom.</span>
+          <span className="label">{tr("Još kom.")}</span>
           <NumberField value={count} min={1} max={200} onChange={(v) => setCount(Math.max(1, Math.round(v)))} />
         </label>
         <label className="block w-32">
-          <span className="label">Razmak</span>
+          <span className="label">{tr("Razmak")}</span>
           <NumberField value={spacing} min={1} max={20000} unit="mm" onChange={setSpacing} />
         </label>
         <label className="block">
-          <span className="label">Pravac</span>
+          <span className="label">{tr("Pravac")}</span>
           <select className="input" value={dir} onChange={(e) => setDir(e.target.value)}>
             {dirs.map((d) => (
               <option key={d.key} value={d.key}>
@@ -67,10 +73,10 @@ export function RowDialog({
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Otkaži
+          {tr("Otkaži")}
         </button>
         <button type="submit" className="btn btn-primary">
-          Napravi niz
+          {tr("Napravi niz")}
         </button>
       </div>
     </Modal>
