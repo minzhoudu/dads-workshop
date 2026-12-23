@@ -11,6 +11,7 @@ export const EVENT_LABELS = {
   account_deleted: "Nalog obrisan",
   signed_in: "Prijava",
   limited: "Previše pokušaja",
+  prices_refreshed: "Cene povučene",
   project_created: "Nov projekat",
   project_deleted: "Projekat obrisan",
 } as const;

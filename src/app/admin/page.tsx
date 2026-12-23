@@ -1,15 +1,19 @@
-import { and, asc, count, desc, eq, gt, isNotNull, max, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { Suspense } from "react";
 import { DecisionButtons } from "@/components/admin/DecisionButtons";
+import { PriceRefresh } from "@/components/admin/PriceRefresh";
 import { stacked } from "@/components/stackedTable";
 import { db } from "@/db";
-import { events, projects, session, user } from "@/db/schema";
+import { catalogItems, events, profiles, projects, session, user } from "@/db/schema";
 import { isAdminEmail } from "@/lib/admin";
 import { EVENT_LABELS, type EventKind } from "@/lib/events";
 import { date, dateTime } from "@/lib/format";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata = { title: "Administracija · Ćaletova radionica", robots: { index: false } };
+
+/** "Povuci cene" reads the shop slowly, as it asks for; its action runs within this page's limit (seconds). */
+export const maxDuration = 120;
 
 const EVENTS_SHOWN = 100;
 
@@ -35,7 +39,7 @@ async function Admin() {
     .groupBy(session.userId)
     .as("seen");
   const week = sql`now() - interval '7 days'`;
-  const [accounts, log, [{ newProjects }], [{ signIns }]] = await Promise.all([
+  const [accounts, log, [{ newProjects }], [{ signIns }], [{ linkedProfiles }], [{ linkedItems }], [{ lastRefresh }]] = await Promise.all([
     db
       .select({
         id: user.id,
@@ -60,6 +64,18 @@ async function Admin() {
       .select({ signIns: count() })
       .from(events)
       .where(and(eq(events.kind, "signed_in"), gt(events.at, week))),
+    db
+      .select({ linkedProfiles: count() })
+      .from(profiles)
+      .where(and(isNull(profiles.userId), isNotNull(profiles.sourceUrl))),
+    db
+      .select({ linkedItems: count() })
+      .from(catalogItems)
+      .where(and(isNull(catalogItems.userId), isNotNull(catalogItems.sourceUrl))),
+    db
+      .select({ lastRefresh: max(events.at) })
+      .from(events)
+      .where(eq(events.kind, "prices_refreshed")),
   ]);
   const pending = accounts.filter((a) => a.status === "pending");
   const others = accounts.filter((a) => a.status !== "pending");
@@ -97,6 +113,8 @@ async function Admin() {
           </ul>
         )}
       </section>
+
+      <PriceRefresh linked={linkedProfiles + linkedItems} last={lastRefresh && dateTime(lastRefresh)} />
 
       <section className="card">
         <h2 className="card-title">Korisnici</h2>

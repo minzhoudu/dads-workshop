@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState, useTransition, type ReactNode } from "react";
-import { refreshPrices, setLocked, setPrice, setSourceUrl, type PriceKind, type RefreshReport, type RefreshRow } from "@/app/cenovnik/actions";
-import { BusyLabel } from "@/components/ui/Spinner";
+import { setLocked, setPrice, setSourceUrl, type PriceKind } from "@/app/cenovnik/actions";
 import { showMessage } from "@/components/ui/dialogs";
 import { reach } from "@/lib/reach";
-import { KIND_LABELS, date, inputNumber, money, number, parseNumber, plural, quantity } from "@/lib/format";
+import { KIND_LABELS, date, inputNumber, number, parseNumber, quantity } from "@/lib/format";
 import type { ProfileKind } from "@/lib/types";
 import { stacked } from "@/components/stackedTable";
 import { CatalogEditor, ProfileEditor } from "./PriceEditors";
@@ -58,20 +57,11 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Editing>(null);
   const [flash, setFlash] = useState<string | null>(null);
-  const [report, setReport] = useState<RefreshReport | null>(null);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
-  const [refreshing, startRefresh] = useTransition();
-  /** How many entries the running refresh has got through. */
-  const [checked, setChecked] = useState(0);
 
   const q = query.trim().toLowerCase();
   const match = (r: { name: string; code: string; custom: boolean }) => !q || r.name.toLowerCase().includes(q) || (!r.custom && r.code.toLowerCase().includes(q));
   const profileHits = profiles.filter(match);
   const catalogHits = catalog.filter(match);
-
-  const all = [...profiles, ...catalog];
-  const linked = all.filter((r) => r.sourceUrl && !r.priceLocked).length;
-  const locked = all.filter((r) => r.priceLocked).length;
 
   // A saved entry is scrolled to and highlighted once the list has re-rendered with it.
   useEffect(() => {
@@ -80,31 +70,6 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
     const t = setTimeout(() => setFlash(null), 2500);
     return () => clearTimeout(t);
   }, [flash, profiles, catalog]);
-
-  function refresh() {
-    setRefreshError(null);
-    setReport(null);
-    setChecked(0);
-    startRefresh(async () => {
-      // The server works for a limited time per call; it is called until it gets through the list.
-      const rows: RefreshRow[] = [];
-      for (;;) {
-        const part = await reach(() => refreshPrices(rows.map((r) => `${r.kind}-${r.id}`)));
-        if ("error" in part) {
-          setRefreshError(rows.length ? `Povlačenje je prekinuto. ${part.error} Cene nađene do tada su sačuvane.` : part.error);
-          break;
-        }
-        rows.push(...part.rows);
-        setReport({ ...part, rows: [...rows] });
-        setChecked(rows.filter((r) => r.status !== "locked").length);
-        if (!part.left) break;
-        if (!part.rows.length) {
-          setRefreshError(`Prodavnica sporo odgovara, pa ${part.left} ${plural(part.left, "cena nije proverena", "cene nisu proverene", "cena nije provereno")}. Pokušaj ponovo kasnije.`);
-          break;
-        }
-      }
-    });
-  }
 
   function switchTab(t: Tab) {
     setTab(t);
@@ -137,20 +102,10 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <button className="btn btn-primary py-1.5" onClick={refresh} disabled={refreshing || linked === 0}>
-          <BusyLabel busy={refreshing} label={checked ? `Povlačim cene… ${checked} od ${linked}` : "Povlačim cene… (do ~1 min)"}>
-            ⟳ Povuci trenutne cene
-          </BusyLabel>
-        </button>
-        <p className="min-w-60 flex-1 text-xs text-steel-400">
-          Iz prodavnice Čelik Soko (sa PDV-om): {linked} {plural(linked, "stavka", "stavke", "stavki")} sa linkom
-          {locked > 0 && <>, {locked} {plural(locked, "zaključana se preskače", "zaključane se preskaču", "zaključanih se preskače")} 🔒</>}. Traje oko minut, duže ako ima linkova ka drugim prodavnicama.
-        </p>
-      </div>
-
-      {refreshError && <div className="rounded-lg border border-red-900/70 bg-red-950/40 px-4 py-3 text-sm text-red-300">{refreshError}</div>}
-      {report && <Report report={report} onClose={() => setReport(null)} />}
+      <p className="text-xs text-steel-400">
+        Cene sa linkom ka prodavnici Čelik Soko osvežava administrator, za sve korisnike odjednom. Cena koju sami upišete se zaključava 🔒 i ostaje vaša
+        dok je ne otključate.
+      </p>
 
       <section className="card !p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-steel-700 px-3 pt-3 sm:px-4">
@@ -532,7 +487,7 @@ function Source({ kind, row }: { kind: PriceKind; row: Tracked }) {
             ✕
           </button>
         </div>
-        <span className="text-[11px] text-steel-500">{error ?? "Link do proizvoda u prodavnici. Prazno = bez povlačenja cene."}</span>
+        <span className="text-[11px] text-steel-500">{error ?? "Cena se osvežava samo za linkove ka prodavnici Čelik Soko. Prazno = bez osvežavanja."}</span>
       </div>
     );
   }
@@ -577,7 +532,7 @@ function LockToggle({ kind, row }: { kind: PriceKind; row: Tracked }) {
   return (
     <button
       className={`rounded-md border px-2 py-1 text-sm transition-colors ${row.priceLocked ? "border-spark-500/70 bg-spark-500/15" : "border-steel-700 opacity-50 hover:opacity-100"} ${pending ? "animate-pulse" : ""}`}
-      title={row.priceLocked ? "Zaključano – „Povuci cene“ ne menja ovu cenu. Klikni da otključaš." : "Zaključaj cenu da je „Povuci cene“ ne menja"}
+      title={row.priceLocked ? "Zaključano – osvežavanje iz prodavnice ne menja ovu cenu. Klikni da otključaš." : "Zaključaj cenu da je osvežavanje iz prodavnice ne menja"}
       aria-pressed={row.priceLocked}
       onClick={() =>
         start(async () => {
@@ -588,115 +543,5 @@ function LockToggle({ kind, row }: { kind: PriceKind; row: Tracked }) {
     >
       {row.priceLocked ? "🔒" : "🔓"}
     </button>
-  );
-}
-
-const STATUS: Record<RefreshRow["status"], { label: string; style: string }> = {
-  updated: { label: "promenjeno", style: "text-emerald-300" },
-  unchanged: { label: "isto", style: "text-steel-400" },
-  locked: { label: "zaključano", style: "text-spark-300" },
-  suspicious: { label: "nije primenjeno", style: "text-amber-300" },
-  failed: { label: "greška", style: "text-red-300" },
-};
-
-function Report({ report, onClose }: { report: RefreshReport; onClose: () => void }) {
-  const count = (s: RefreshRow["status"]) => report.rows.filter((r) => r.status === s).length;
-  const [showAll, setShowAll] = useState(false);
-  const rows = showAll ? report.rows : report.rows.filter((r) => r.status !== "unchanged" && r.status !== "locked");
-  const unit = (r: RefreshRow) => (r.kind === "profile" ? "din/kg" : "din");
-
-  return (
-    <section className="card">
-      <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
-        <h2 className="card-title !mb-0">Rezultat povlačenja</h2>
-        <span className="text-emerald-300">{count("updated")} promenjeno</span>
-        <span className="text-steel-400">{count("unchanged")} isto</span>
-        <span className="text-spark-300">{count("locked")} zaključano</span>
-        {count("suspicious") > 0 && <span className="text-amber-300">{count("suspicious")} za proveru</span>}
-        {count("failed") > 0 && <span className="text-red-300">{count("failed")} greška</span>}
-        <span className="text-steel-500">{report.withoutLink} bez linka</span>
-        <span className="ml-auto flex gap-2">
-          <button className="btn btn-ghost py-1 text-xs" onClick={() => setShowAll(!showAll)}>
-            {showAll ? "Samo promene" : "Prikaži sve"}
-          </button>
-          <button className="btn btn-ghost py-1 text-xs" onClick={onClose}>
-            Zatvori
-          </button>
-        </span>
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-sm text-steel-400">Sve cene su iste kao u prodavnici.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="table-base min-w-[760px]">
-            <thead>
-              <tr>
-                <th>Materijal</th>
-                <th className="text-right">Bilo</th>
-                <th className="text-right">Sada</th>
-                <th>U prodavnici</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <ReportRow key={`${r.kind}-${r.id}`} row={r} unit={unit(r)} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function ReportRow({ row, unit }: { row: RefreshRow; unit: string }) {
-  const [applied, setApplied] = useState(false);
-  const [pending, start] = useTransition();
-  const digits = row.kind === "profile" ? 1 : 0;
-  const diff = row.newPrice !== null ? row.newPrice / row.oldPrice - 1 : null;
-  const st = STATUS[row.status];
-  return (
-    <tr>
-      <td className="text-steel-100">{row.name}</td>
-      <td className="text-right font-mono text-steel-400">
-        {number(row.oldPrice, digits)} {unit}
-      </td>
-      <td className="text-right font-mono">
-        {row.newPrice !== null ? (
-          <>
-            {number(row.newPrice, digits)} {unit}
-            {diff !== null && Math.abs(diff) >= 0.0005 && (
-              <span className={`ml-1.5 text-xs ${diff > 0 ? "text-red-300" : "text-emerald-300"}`}>
-                {diff > 0 ? "+" : ""}
-                {number(diff * 100, 1)} %
-              </span>
-            )}
-          </>
-        ) : (
-          "—"
-        )}
-      </td>
-      <td className="text-xs text-steel-400">{row.shopName ? `${row.shopName} · ${money(row.shopPrice ?? 0)}` : "—"}</td>
-      <td className={`text-xs ${st.style}`}>
-        {applied ? "primenjeno" : st.label}
-        {row.note && !applied && <span className="ml-1 text-steel-500">({row.note})</span>}
-        {row.status === "suspicious" && row.newPrice !== null && !applied && (
-          <button
-            className="btn btn-ghost ml-2 px-2 py-0.5 text-xs"
-            disabled={pending}
-            onClick={() =>
-              start(async () => {
-                const res = await reach(() => setPrice(row.kind, row.id, row.newPrice!, "shop"));
-                if ("error" in res) void showMessage({ title: "Cena nije sačuvana", message: res.error });
-                else setApplied(true);
-              })
-            }
-          >
-            Primeni ipak
-          </button>
-        )}
-      </td>
-    </tr>
   );
 }

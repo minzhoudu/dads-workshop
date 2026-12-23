@@ -189,13 +189,14 @@ export async function saveProject(input: SavePayload, opts?: SaveOptions): Promi
     return { error: "Nepoznat tip projekta." };
   }
 
-  const { profiles, catalog } = await loadCatalog(userId);
   let members: MemberDraft[];
   let items: ItemDraft[];
   if (data.generator === CUSTOM) {
     members = data.members;
     items = [];
   } else {
+    // Only a generator needs the price list; a drawn project is saved as it is.
+    const { profiles, catalog } = await loadCatalog(userId);
     try {
       const out = materialize(data.generator, data.params, profiles, catalog);
       members = out.members;
