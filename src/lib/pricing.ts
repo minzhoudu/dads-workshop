@@ -1,3 +1,4 @@
+import { localName, tr } from "@/lib/i18n";
 import type { StockPlan } from "./cutlist";
 import { money, number, plural, quantity } from "./format";
 import type { ItemDraft, LaborMode, SteelPricing } from "./types";
@@ -65,42 +66,43 @@ export function costSections(input: PricingInput, currency: string): { sections:
       return {
         label: p.name,
         detail:
-          `${s.barsNeeded} ${plural(s.barsNeeded, "šipka", "šipke", "šipki")} od ${quantity(p.stockLengthMm / 1000)} m × ${din(barPrice)}` +
-          ` · ${number(s.barsNeeded * barKg, 1)} kg (utrošeno ${number(usedKg, 1)} kg)`,
+          tr("{0} {1} od {2} m × {3}", s.barsNeeded, plural(s.barsNeeded, "šipka", "šipke", "šipki"), quantity(p.stockLengthMm / 1000), din(barPrice)) +
+          ` ${tr("· {0} kg (utrošeno {1} kg)", number(s.barsNeeded * barKg, 1), number(usedKg, 1))}`,
         amount: s.barsNeeded * barPrice,
       };
     }
     return {
       label: p.name,
-      detail: `${number(s.totalLengthMm / 1000, 2)} m · ${number(usedKg, 1)} kg × ${din(p.pricePerKg)}/kg`,
+      detail: tr("{0} m · {1} kg × {2}/kg", number(s.totalLengthMm / 1000, 2), number(usedKg, 1), din(p.pricePerKg)),
       amount: usedKg * p.pricePerKg,
     };
   });
 
   const items: CostRow[] = input.items.map((i) => ({
     label: i.name,
-    detail: `${qty(i.quantity)} ${i.unit} × ${din(i.unitPrice)}`,
+    detail: `${qty(i.quantity)} ${localName(i.unit)} × ${din(i.unitPrice)}`,
     amount: i.quantity * i.unitPrice,
   }));
 
   const sections: CostSection[] = [];
-  if (steel.length) sections.push({ title: input.steelPricing === "bars" ? "Čelik (cele šipke)" : "Čelik (samo utrošeno)", rows: steel, total: price.steel });
-  if (items.length) sections.push({ title: "Oprema i materijal", rows: items, total: price.itemsTotal });
+  if (steel.length)
+    sections.push({ title: input.steelPricing === "bars" ? tr("Čelik (cele šipke)") : tr("Čelik (samo utrošeno)"), rows: steel, total: price.steel });
+  if (items.length) sections.push({ title: tr("Oprema i materijal"), rows: items, total: price.itemsTotal });
   const rest: CostRow[] = [
-    { label: "Rad", detail: laborDetail(input, price.materials, din), amount: price.labor },
+    { label: tr("Rad"), detail: laborDetail(input, price.materials, din), amount: price.labor },
     {
-      label: "Režija",
-      detail: `${number(input.overheadPct, 1)} % od materijala i rada (${din(price.materials + price.labor)})`,
+      label: tr("Režija"),
+      detail: tr("{0} % od materijala i rada ({1})", number(input.overheadPct, 1), din(price.materials + price.labor)),
       amount: price.overhead,
     },
   ];
-  if (input.extraFee > 0) rest.push({ label: "Dostava / montaža", detail: "fiksno", amount: input.extraFee });
-  rest.push({ label: "Marža", detail: `${number(input.markupPct, 1)} % od svih troškova (${din(price.subtotal)})`, amount: price.markup });
-  sections.push({ title: "Rad, režija i marža", rows: rest, total: price.labor + price.overhead + input.extraFee + price.markup });
+  if (input.extraFee > 0) rest.push({ label: tr("Dostava / montaža"), detail: tr("fiksno"), amount: input.extraFee });
+  rest.push({ label: tr("Marža"), detail: tr("{0} % od svih troškova ({1})", number(input.markupPct, 1), din(price.subtotal)), amount: price.markup });
+  sections.push({ title: tr("Rad, režija i marža"), rows: rest, total: price.labor + price.overhead + input.extraFee + price.markup });
   return { sections, total: price.total };
 }
 
 function laborDetail(input: PricingInput, materials: number, din: (v: number) => string): string {
-  if (input.laborMode === "hours") return `${number(input.laborHours, 1)} h × ${din(input.laborRate)}/h`;
-  return input.laborFixed === null ? `fiksno, koliko i materijal (${din(materials)})` : "fiksno";
+  if (input.laborMode === "hours") return tr("{0} h × {1}/h", number(input.laborHours, 1), din(input.laborRate));
+  return input.laborFixed === null ? tr("fiksno, koliko i materijal ({0})", din(materials)) : tr("fiksno");
 }

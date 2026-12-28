@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { useMemo, useRef } from "react";
 import { measure, plural } from "@/lib/format";
 import type { Vec3 } from "@/lib/types";
@@ -6,7 +7,7 @@ import { aimDrill, drill, drillAt, type DrillAim, type DrillDepth, type DrillSpo
 import { snapScene } from "@/lib/viewer3d/infer";
 import { parseMeasure } from "@/lib/viewer3d/typed";
 import { add, mul } from "@/lib/viewer3d/vec";
-import { BAD_MEASURE } from "./DrawTool";
+import { badMeasureNote } from "./DrawTool";
 import { FREE, Mark, SNAPPED, Stroke } from "./marks";
 import { newRun } from "./useChange";
 import { onTouch, useTool, type ToolProps } from "./useTool";
@@ -20,7 +21,17 @@ function rim({ p, n, e }: DrillAim, d: number): Vec3[] {
   });
 }
 
-const THROUGH = { wall: "kroz jedan zid", bar: "kroz celu šipku", all: "kroz šipku i sve što je uz nju" } as const;
+const THROUGH = {
+  get wall() {
+    return tr("kroz jedan zid");
+  },
+  get bar() {
+    return tr("kroz celu šipku");
+  },
+  get all() {
+    return tr("kroz šipku i sve što je uz nju");
+  },
+} as const;
 
 /** Holes drilled by clicking a side of a bar or a plate, at a measure from the end. */
 export function HoleTool({
@@ -62,7 +73,7 @@ export function HoleTool({
       otherBars && `${otherBars} ${plural(otherBars, "šipku", "šipke", "šipki")}`,
       otherPlates && `${otherPlates} ${plural(otherPlates, "ploču", "ploče", "ploča")}`,
     ].filter(Boolean);
-    return also.length ? { also: `Probušeno i kroz ${also.join(" i ")} uz ovaj deo` } : {};
+    return also.length ? { also: tr("Probušeno i kroz {0} uz ovaj deo", also.join(" i ")) } : {};
   }
 
   const finger = onTouch();
@@ -80,24 +91,33 @@ export function HoleTool({
     },
     enter: (text, eye, pointed) => {
       const v = parseMeasure(text);
-      if (v === null || v < 0) return BAD_MEASURE;
+      if (v === null || v < 0) return badMeasureNote();
       const aim = pointed && aimDrill(eye, pointed.x, pointed.y, snaps, { members, panels }, d);
       const fresh = aim && !("error" in aim) ? aim : null;
       const prev = standing();
       // With the pointer still where it clicked, the measure is for the hole just made; elsewhere, for a new one there.
       const redo = prev && (!fresh || JSON.stringify(fresh.spot) === prev.clicked) ? prev : null;
       const from = redo ? redo.aim : fresh;
-      if (!from) return "Prvo pokaži stranu šipke, pa ukucaj koliko od kraja";
-      if (from.spot.kind === "plate") return "Na ploči se rupa pomera u „Oblik i rupe…“";
+      if (!from) return tr("Prvo pokaži stranu šipke, pa ukucaj koliko od kraja");
+      if (from.spot.kind === "plate") return tr("Na ploči se rupa pomera u „Oblik i rupe…“");
       const spot = drillAt(from, v);
-      if (!spot) return "Šipka je kraća od toga";
-      return (redo ? make(redo.before, from, spot, redo.key, redo.clicked) : make({ members, panels }, from, spot, newRun("hole3d"), JSON.stringify(from.spot))).wrong ?? null;
+      if (!spot) return tr("Šipka je kraća od toga");
+      return (
+        (redo ? make(redo.before, from, spot, redo.key, redo.clicked) : make({ members, panels }, from, spot, newRun("hole3d"), JSON.stringify(from.spot)))
+          .wrong ?? null
+      );
     },
     cancel: () => {},
     canRetype: () => true,
     hint: () =>
-      `${finger ? "Dodirni" : "Klikni"} stranu šipke ili ploču gde ide rupa Ø${d}, ${THROUGH[depth]}${finger ? "" : " · ili pokaži pa ukucaj koliko od bližeg kraja i Enter · Ctrl+Z vraća · Esc za kraj"}`,
-    measure: "Od kraja",
+      tr(
+        "{0} stranu šipke ili ploču gde ide rupa Ø{1}, {2}{3}",
+        finger ? tr("Dodirni") : tr("Klikni"),
+        d,
+        THROUGH[depth],
+        finger ? "" : ` ${tr("· ili pokaži pa ukucaj koliko od bližeg kraja i Enter · Ctrl+Z vraća · Esc za kraj")}`,
+      ),
+    measure: tr("Od kraja"),
     live: (u) => (u && !("error" in u) && u.near ? { value: measure(u.near.mm), color: null } : null),
   });
   const { under } = tool;
@@ -109,8 +129,8 @@ export function HoleTool({
       <Stroke points={rim(under, d)} color={SNAPPED} bold />
       <Mark
         p={under.p}
-        value={near ? `${measure(near.mm)} mm` : null}
-        label={[near && `do drugog kraja ${measure(near.rest)}`, under.label].filter(Boolean).join(" · ")}
+        value={near ? tr("{0} mm", measure(near.mm)) : null}
+        label={[near && tr("do drugog kraja {0}", measure(near.rest)), under.label].filter(Boolean).join(" · ")}
         color={under.label && near ? SNAPPED : FREE}
       />
     </>

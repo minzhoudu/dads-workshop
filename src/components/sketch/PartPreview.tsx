@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { sectionContours } from "@/lib/holes";
 import { sectionFrame } from "@/lib/joints";
 import { holeMarks } from "@/lib/sketch/holes2d";
@@ -42,7 +43,7 @@ export function PartPreview({
       viewBox={`${b.minX - pad} ${b.minY - pad} ${w + 2 * pad} ${h + 2 * pad}`}
       preserveAspectRatio="xMidYMid meet"
       role="img"
-      aria-label="Izgled dela"
+      aria-label={tr("Izgled dela")}
     >
       {panels.map((p, k) => {
         const c = PANEL_COLORS[panelMaterial(p.material).kind];
@@ -62,7 +63,16 @@ export function PartPreview({
               <circle key={`c${j}`} cx={c.c[0]} cy={c.c[1]} r={c.r} fill="#0a0d10" stroke="#7cc4ff" strokeWidth={stroke / 2} />
             ))}
             {marks.lines.map((l, j) => (
-              <line key={`l${j}`} x1={l.p[0]} y1={l.p[1]} x2={l.q[0]} y2={l.q[1]} stroke="#7cc4ff" strokeWidth={stroke} strokeDasharray={`${stroke * 4} ${stroke * 2}`} />
+              <line
+                key={`l${j}`}
+                x1={l.p[0]}
+                y1={l.p[1]}
+                x2={l.q[0]}
+                y2={l.q[1]}
+                stroke="#7cc4ff"
+                strokeWidth={stroke}
+                strokeDasharray={`${stroke * 4} ${stroke * 2}`}
+              />
             ))}
           </>
         );

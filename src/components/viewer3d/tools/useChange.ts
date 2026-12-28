@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { useRef } from "react";
 import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { changed, copied, type Change, type Drawing, type Target } from "@/lib/viewer3d/change";
@@ -57,14 +58,14 @@ export function useChange({
     /** Does the last step again with another change. */
     redo: (change: Change) => {
       const f = standing();
-      return f ? run({ ...f, change }) : "Prvo pokaži kursorom, pa ukucaj meru";
+      return f ? run({ ...f, change }) : tr("Prvo pokaži kursorom, pa ukucaj meru");
     },
     /** Takes "x5" or "/5" after a copy; undefined when the text is not that. */
     copies: (text: string): string | null | undefined => {
       const copies = parseCopies(text);
       if (!copies) return undefined;
       const f = standing();
-      if (!f?.copies) return "Broj kopija se kuca odmah posle kopiranja (Ctrl uključuje kopiju)";
+      if (!f?.copies) return tr("Broj kopija se kuca odmah posle kopiranja (Ctrl uključuje kopiju)");
       return run({ ...f, copies });
     },
   };

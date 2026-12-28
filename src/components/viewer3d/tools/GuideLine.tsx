@@ -9,7 +9,15 @@ const COLOR = "#c9a0ff";
 const REACH = 20_000;
 
 /** One construction line. With `onPick` it can be clicked, for erasing. */
-export function GuideLine({ guide, faint = false, onPick }: { guide: Pick<Guide, "p" | "dir">; faint?: boolean; onPick?: (e: ThreeEvent<MouseEvent>) => void }) {
+export function GuideLine({
+  guide,
+  faint = false,
+  onPick,
+}: {
+  guide: Pick<Guide, "p" | "dir">;
+  faint?: boolean;
+  onPick?: (e: ThreeEvent<MouseEvent>) => void;
+}) {
   const ends: Vec3[] = [add(guide.p, mul(guide.dir, -REACH)), add(guide.p, mul(guide.dir, REACH))];
   return (
     <>

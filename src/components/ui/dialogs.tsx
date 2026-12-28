@@ -1,5 +1,7 @@
 "use client";
 
+import { usePrefs } from "@/lib/i18n/client";
+import { tr } from "@/lib/i18n";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { keepTabIn } from "./Modal";
 
@@ -59,6 +61,7 @@ const subscribe = (l: () => void) => {
 };
 
 export function DialogHost() {
+  usePrefs();
   const current = useSyncExternalStore(
     subscribe,
     () => queue[0] ?? null,
@@ -97,7 +100,10 @@ function Dialog({ d }: { d: Open }) {
 
   const message = d.kind === "message";
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4" onPointerDown={(e) => e.target === e.currentTarget && close(d, false)}>
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
+      onPointerDown={(e) => e.target === e.currentTarget && close(d, false)}
+    >
       <div
         ref={cardRef}
         role={message ? "dialog" : "alertdialog"}
@@ -112,11 +118,11 @@ function Dialog({ d }: { d: Open }) {
         <div className="mt-5 flex justify-end gap-2">
           {!message && (
             <button className="btn btn-ghost" onClick={() => close(d, false)}>
-              {d.cancelLabel ?? "Odustani"}
+              {d.cancelLabel ?? tr("Odustani")}
             </button>
           )}
           <button ref={mainRef} className={`btn ${d.danger ? "btn-danger" : "btn-primary"}`} onClick={() => close(d, true)}>
-            {d.confirmLabel ?? (message ? "U redu" : "Nastavi")}
+            {d.confirmLabel ?? (message ? tr("U redu") : tr("Nastavi"))}
           </button>
         </div>
       </div>

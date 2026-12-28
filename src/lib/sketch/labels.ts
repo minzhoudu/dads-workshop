@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { MemberDraft } from "@/lib/types";
 
 /** "Šipka 3" → ["Šipka ", 3]; a label without a number at the end gives null. */
@@ -18,12 +19,9 @@ function highest(labels: string[], prefix: string): number {
 
 /** A name for a new piece, "Šipka N", one past the highest such number in use. */
 export function nextBarLabel(members: MemberDraft[]): string {
-  return `Šipka ${
-    highest(
-      members.map((m) => m.label),
-      "Šipka ",
-    ) + 1
-  }`;
+  const prefix = `${tr("Šipka")} `;
+  const labels = members.map((m) => m.label);
+  return `${prefix}${highest(labels, prefix) + 1}`;
 }
 
 /**
@@ -31,10 +29,7 @@ export function nextBarLabel(members: MemberDraft[]): string {
  * copy of "Šipka 3" becomes e.g. "Šipka 9" and every bar on the drawing has its own name. Names
  * without a number ("Noga", "Leva strana") are kept: those name a kind of piece, not one bar.
  */
-export function numberCopies(
-  members: MemberDraft[],
-  copies: MemberDraft[],
-): MemberDraft[] {
+export function numberCopies(members: MemberDraft[], copies: MemberDraft[]): MemberDraft[] {
   const used = new Map<string, number>();
   return copies.map((m) => {
     const s = split(m.label);

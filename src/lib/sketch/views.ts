@@ -1,3 +1,4 @@
+import { key, tr } from "@/lib/i18n";
 import type { Vec3 } from "@/lib/types";
 
 export type Axis = 0 | 1 | 2;
@@ -16,9 +17,45 @@ export interface ViewDef {
 }
 
 export const VIEWS: ViewDef[] = [
-  { key: "front", title: "Izgled spreda", short: "Spreda", u: 0, v: 1, depth: 2, flipV: true },
-  { key: "top", title: "Pogled odozgo", short: "Odozgo", u: 0, v: 2, depth: 1, flipV: false },
-  { key: "side", title: "Bočni izgled", short: "Sa strane", u: 2, v: 1, depth: 0, flipV: true },
+  {
+    key: "front",
+    get title() {
+      return tr("Izgled spreda");
+    },
+    get short() {
+      return tr("Spreda");
+    },
+    u: 0,
+    v: 1,
+    depth: 2,
+    flipV: true,
+  },
+  {
+    key: "top",
+    get title() {
+      return tr("Pogled odozgo");
+    },
+    get short() {
+      return tr("Odozgo");
+    },
+    u: 0,
+    v: 2,
+    depth: 1,
+    flipV: false,
+  },
+  {
+    key: "side",
+    get title() {
+      return tr("Bočni izgled");
+    },
+    get short() {
+      return tr("Sa strane");
+    },
+    u: 2,
+    v: 1,
+    depth: 0,
+    flipV: true,
+  },
 ];
 
 /**
@@ -26,7 +63,7 @@ export const VIEWS: ViewDef[] = [
  * Arrows label a point's three measures; words name the direction a view looks along.
  */
 export const AXIS_ARROWS = ["↔", "↕", "⤢"] as const;
-export const AXIS_DIMS = ["širina", "visina", "dubina"] as const;
+export const AXIS_DIMS = [key("širina"), key("visina"), key("dubina")] as const;
 
 /** A point as "↔ 0 · ↕ 1000 · ⤢ 0" (mm right, up and front–back from the model's zero point). */
 export function formatPoint(p: Vec3, fmt: (v: number) => string): string {

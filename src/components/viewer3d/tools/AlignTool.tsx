@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { useMemo, useState } from "react";
 import { measure } from "@/lib/format";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
@@ -6,7 +7,7 @@ import { sideOutline } from "@/lib/viewer3d/faces";
 import { hit, snapScene, type Eye, type Grab, type SnapScene } from "@/lib/viewer3d/infer";
 import { parseMeasure } from "@/lib/viewer3d/typed";
 import { add, dot, mul, sub } from "@/lib/viewer3d/vec";
-import { BAD_MEASURE, badMeasure } from "./DrawTool";
+import { badMeasureNote, badMeasure } from "./DrawTool";
 import { FREE, Mark, SNAPPED, Stroke } from "./marks";
 import { useChange } from "./useChange";
 import { usePreview, type Parts } from "./usePreview";
@@ -127,28 +128,38 @@ export function AlignTool({
       }
       const to = meetAt(eye, at, snaps, op.side);
       if (!to) return;
-      tool.setNote(to.by === null ? "Te dve strane nisu paralelne, pa ne mogu da se poravnaju" : finish(op, to.by, to.against));
+      tool.setNote(to.by === null ? tr("Te dve strane nisu paralelne, pa ne mogu da se poravnaju") : finish(op, to.by, to.against));
     },
     enter: (text, eye, pointed) => {
       const v = parseMeasure(text);
-      if (v === null || badMeasure(v)) return BAD_MEASURE;
+      if (v === null || badMeasure(v)) return badMeasureNote();
       // Against a side the measure is the gap left; level with it, how far past it the side goes.
       const off = (by: number, against: boolean) => (against ? by - v : by + v);
       if (op) {
         const to = pointed && meetAt(eye, pointed, snaps, op.side);
-        return to && to.by !== null ? finish(op, off(to.by, to.against), to.against) : "Prvo pokaži stranu sa kojom se poravnava, pa ukucaj razmak";
+        return to && to.by !== null ? finish(op, off(to.by, to.against), to.against) : tr("Prvo pokaži stranu sa kojom se poravnava, pa ukucaj razmak");
       }
-      return last && change.standing() ? change.redo({ kind: "shift", d: mul(last.n, off(last.by, last.against)) }) : "Prvo klikni stranu dela koji pomeraš";
+      return last && change.standing()
+        ? change.redo({ kind: "shift", d: mul(last.n, off(last.by, last.against)) })
+        : tr("Prvo klikni stranu dela koji pomeraš");
     },
     cancel: () => setBegun(null),
     canRetype: () => !!last && !!change.standing(),
     hint: () =>
       op
-        ? `${finger ? "Dodirni" : "Klikni"} stranu sa kojom se poravnava · strana okrenuta ka njoj se nasloni, ista dođe u ravan${finger ? "" : " · pokaži pa ukucaj razmak i Enter · Esc prekida"}`
+        ? tr(
+            "{0} stranu sa kojom se poravnava · strana okrenuta ka njoj se nasloni, ista dođe u ravan{1}",
+            finger ? tr("Dodirni") : tr("Klikni"),
+            finger ? "" : ` ${tr("· pokaži pa ukucaj razmak i Enter · Esc prekida")}`,
+          )
         : change.standing()
-          ? "Poravnato. Ukucaj razmak ako treba da ostane odmaknuto, ili klikni sledeću stranu"
-          : `${finger ? "Dodirni" : "Klikni"} stranu dela koji se pomera (baš onu koja treba da legne)${finger ? "" : " · Esc za kraj"}`,
-    measure: "Razmak",
+          ? tr("Poravnato. Ukucaj razmak ako treba da ostane odmaknuto, ili klikni sledeću stranu")
+          : tr(
+              "{0} stranu dela koji se pomera (baš onu koja treba da legne){1}",
+              finger ? tr("Dodirni") : tr("Klikni"),
+              finger ? "" : ` ${tr("· Esc za kraj")}`,
+            ),
+    measure: tr("Razmak"),
     live: (u) => (u && "to" in u && u.to && u.to.by !== null ? { value: measure(Math.abs(u.to.by)), color: null } : null),
   });
   const { under } = tool;
@@ -162,7 +173,14 @@ export function AlignTool({
       {side && <Stroke points={side.outline} color={SNAPPED} bold />}
       {op && <Stroke points={to?.d ? op.side.outline.map((p) => add(p, to.d!)) : op.side.outline} color={FREE} bold />}
       {to && <Stroke points={to.side.outline} color={to.by === null ? "#ff5d5d" : SNAPPED} bold />}
-      {to && <Mark p={to.side.p} value={to.by === null ? null : `${measure(Math.abs(to.by))} mm`} label={to.by === null ? "strane nisu paralelne" : to.against ? "nasloni na ovu stranu" : "u ravan sa ovom stranom"} color={to.by === null ? "#ff5d5d" : SNAPPED} />}
+      {to && (
+        <Mark
+          p={to.side.p}
+          value={to.by === null ? null : tr("{0} mm", measure(Math.abs(to.by)))}
+          label={to.by === null ? tr("strane nisu paralelne") : to.against ? tr("nasloni na ovu stranu") : tr("u ravan sa ovom stranom")}
+          color={to.by === null ? "#ff5d5d" : SNAPPED}
+        />
+      )}
     </>
   );
 }

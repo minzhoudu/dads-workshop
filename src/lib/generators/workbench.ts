@@ -14,7 +14,17 @@ export const workbenchGenerator: Generator = {
   fields: [
     { key: "length", label: "Dužina", type: "number", unit: "mm", min: 800, max: 4000, step: 10, default: 1800 },
     { key: "width", label: "Dubina", type: "number", unit: "mm", min: 400, max: 1200, step: 10, default: 700 },
-    { key: "height", label: "Visina rama (bez ploče)", type: "number", unit: "mm", min: 600, max: 1100, step: 5, default: 860, help: "Sa pločom od 40 mm to je 90 cm – dobro za rad stojeći." },
+    {
+      key: "height",
+      label: "Visina rama (bez ploče)",
+      type: "number",
+      unit: "mm",
+      min: 600,
+      max: 1100,
+      step: 5,
+      default: 860,
+      help: "Sa pločom od 40 mm to je 90 cm – dobro za rad stojeći.",
+    },
     { key: "legProfile", label: "Profil nogu", type: "profile", default: "KV-50x50x1.8" },
     { key: "frameProfile", label: "Profil rama", type: "profile", default: "KV-40x40x1.8" },
     {
@@ -112,7 +122,17 @@ export const barStoolGenerator: Generator = {
   category: "Stolovi",
   description: "Stolica od kvadratnih cevi sa drvenim sedištem, osloncem za noge i opcionim naslonom; više komada odjednom.",
   fields: [
-    { key: "seatHeight", label: "Visina sedišta (ram)", type: "number", unit: "mm", min: 400, max: 900, step: 5, default: 740, help: "Za barski sto od 105 cm sedište je na ~75 cm." },
+    {
+      key: "seatHeight",
+      label: "Visina sedišta (ram)",
+      type: "number",
+      unit: "mm",
+      min: 400,
+      max: 900,
+      step: 5,
+      default: 740,
+      help: "Za barski sto od 105 cm sedište je na ~75 cm.",
+    },
     { key: "seatSize", label: "Veličina sedišta", type: "number", unit: "mm", min: 280, max: 500, step: 5, default: 350 },
     { key: "footrest", label: "Visina oslonca za noge", type: "number", unit: "mm", min: 150, max: 500, step: 5, default: 300 },
     { key: "legProfile", label: "Profil nogu", type: "profile", default: "KV-25x25x1.8" },

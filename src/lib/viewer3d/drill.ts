@@ -1,3 +1,5 @@
+import { tr } from "@/lib/i18n";
+import { toUnit } from "@/lib/format";
 import { holeAxis, holeCentre, holeSpans } from "@/lib/holes";
 import { sectionFrame } from "@/lib/joints";
 import { panelFaces, panelNormal, panelPoint, panelSize } from "@/lib/panels";
@@ -107,12 +109,12 @@ export function drill(
   depth: DrillDepth,
 ): (Drawing & { bars: number; plates: number }) | { error: string } {
   const line = lineOf(drawing, spot);
-  if (!line) return { error: "Ovde se ne može bušiti" };
+  if (!line) return { error: tr("Ovde se ne može bušiti") };
   const own =
     spot.kind === "bar"
       ? acrossBar(drawing.members[spot.index], spot.index, byCode.get(drawing.members[spot.index].profileCode), line, d)
       : acrossPlate(drawing.panels[spot.index], spot.index, line);
-  if (!own) return { error: spot.kind === "bar" ? "Na tom mestu rupa promašuje profil" : "Rupa je van ploče" };
+  if (!own) return { error: spot.kind === "bar" ? tr("Na tom mestu rupa promašuje profil") : tr("Rupa je van ploče") };
   let gone: Crossed[] = [own];
   if (depth === "wall" && own.bar) {
     const near = { ...own.bar.hole };
@@ -179,16 +181,16 @@ export function aimDrill(eye: Eye, x: number, y: number, scene: SnapScene, { mem
     const p = panels[s.index];
     const { w, h } = panelSize(p);
     const side = dot(front.n, s.e[2]);
-    if (Math.abs(side) < 0.5) return { error: "Buši se sa lica ploče, ne sa ivice" };
+    if (Math.abs(side) < 0.5) return { error: tr("Buši se sa lica ploče, ne sa ivice") };
     const rel = sub(front.p, p.origin);
     const had = p.cut?.holes ?? [];
     const at = settle(
       dot(rel, s.e[0]),
       [
-        { v: w / 2, label: "sredina širine" },
+        { v: w / 2, label: tr("sredina širine") },
         ...had.flatMap((q) => [
-          { v: q.x, label: "u liniji sa rupom" },
-          { v: w - q.x, label: "simetrično" },
+          { v: q.x, label: tr("u liniji sa rupom") },
+          { v: w - q.x, label: tr("simetrično") },
         ]),
       ],
       reach,
@@ -197,28 +199,28 @@ export function aimDrill(eye: Eye, x: number, y: number, scene: SnapScene, { mem
     const up = settle(
       dot(rel, s.e[1]),
       [
-        { v: h / 2, label: "sredina visine" },
+        { v: h / 2, label: tr("sredina visine") },
         ...had.flatMap((q) => [
-          { v: q.y, label: "u liniji sa rupom" },
-          { v: h - q.y, label: "simetrično" },
+          { v: q.y, label: tr("u liniji sa rupom") },
+          { v: h - q.y, label: tr("simetrično") },
         ]),
       ],
       reach,
       step,
     );
     const spot = { kind: "plate" as const, index: s.index, x: r1(clamp(at.v, 0, w)), y: r1(clamp(up.v, 0, h)), side: (side > 0 ? 1 : -1) as 1 | -1 };
-    const edge = (v: number, size: number) => Math.round(Math.min(v, size - v));
+    const edge = (v: number, size: number) => toUnit(Math.min(v, size - v));
     return {
       spot,
       p: add(panelPoint(p, [spot.x, spot.y]), mul(s.e[2], dot(sub(front.p, p.origin), s.e[2]))),
       n: front.n,
       e: [s.e[0], s.e[1]],
-      label: say(`${edge(spot.x, w)} i ${edge(spot.y, h)} mm od ivica`, at.label, up.label),
+      label: say(tr("{0} i {1} mm od ivica", edge(spot.x, w), edge(spot.y, h)), at.label, up.label),
     };
   }
   const m = members[s.index];
   const along = dot(front.n, s.e[2]);
-  if (Math.abs(along) > 0.5) return { error: "Ovo je kraj šipke: buši se sa strane" };
+  if (Math.abs(along) > 0.5) return { error: tr("Ovo je kraj šipke: buši se sa strane") };
   const length = s.h[2] * 2;
   const [nx, ny] = [dot(front.n, s.e[0]), dot(front.n, s.e[1])];
   const axis = Math.abs(nx) > Math.abs(ny) ? ("x" as const) : ("y" as const);
@@ -231,10 +233,10 @@ export function aimDrill(eye: Eye, x: number, y: number, scene: SnapScene, { mem
   const at = settle(
     dot(rel, s.e[2]),
     [
-      { v: length / 2, label: "sredina šipke" },
+      { v: length / 2, label: tr("sredina šipke") },
       ...had.flatMap((h) => [
-        { v: length - h.at, label: "simetrično sa rupom" },
-        { v: h.at, label: "u ravni rupe" },
+        { v: length - h.at, label: tr("simetrično sa rupom") },
+        { v: h.at, label: tr("u ravni rupe") },
       ]),
     ],
     reach,
@@ -244,7 +246,7 @@ export function aimDrill(eye: Eye, x: number, y: number, scene: SnapScene, { mem
     ? { v: 0, label: "" }
     : settle(
         dot(rel, o),
-        [{ v: 0, label: "po sredini" }, ...had.filter((h) => h.axis === axis).flatMap((h) => [{ v: h.off ?? 0, label: "u liniji sa rupom" }])],
+        [{ v: 0, label: tr("po sredini") }, ...had.filter((h) => h.axis === axis).flatMap((h) => [{ v: h.off ?? 0, label: tr("u liniji sa rupom") }])],
         Math.min(reach, wide * 0.5),
         px < 0.5 ? 1 : 5,
       );

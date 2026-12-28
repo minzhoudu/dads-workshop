@@ -1,4 +1,16 @@
-import { BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Path, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3 } from "three";
+import {
+  BoxGeometry,
+  type BufferGeometry,
+  CylinderGeometry,
+  ExtrudeGeometry,
+  Matrix4,
+  Path,
+  Shape,
+  SphereGeometry,
+  TorusGeometry,
+  Vector2,
+  Vector3,
+} from "three";
 import { fittingSolids, type Finish, type SolidShape } from "@/lib/fittings";
 import { holeCentre, holeSpans, holesOn } from "@/lib/holes";
 import { sectionFrame, type MemberCut, type SectionLie } from "@/lib/joints";
@@ -172,7 +184,14 @@ export function panelGeometry(p: PanelDraft): BufferGeometry {
 function cutPlateGeometry(p: PanelDraft): BufferGeometry {
   const { w, h } = panelSize(p);
   const shape = new Shape(outlinePoints(p.cut, w, h).map(([x, y]) => new Vector2(x, y)));
-  for (const x of p.cut?.holes ?? []) shape.holes.push(new Path(circlePoints(x.x, x.y, x.d / 2, Math.PI / 12).map(([a, b]) => new Vector2(a, b)).reverse()));
+  for (const x of p.cut?.holes ?? [])
+    shape.holes.push(
+      new Path(
+        circlePoints(x.x, x.y, x.d / 2, Math.PI / 12)
+          .map(([a, b]) => new Vector2(a, b))
+          .reverse(),
+      ),
+    );
   const [lo, hi] = panelFaces(p);
   const depth = Math.max(hi - lo, 0.1);
   const n = panelNormal(p);
@@ -213,7 +232,11 @@ export function holeMatrices(m: MemberDraft, p: ProfileLite): { hole: number; ma
       out.push({
         hole: k,
         matrix: new Matrix4()
-          .makeBasis(new Vector3(...across).multiplyScalar(hole.d), ax.clone().multiplyScalar(s1 - s0 + 2 * PROUD), new Vector3(...f.dir).multiplyScalar(hole.d))
+          .makeBasis(
+            new Vector3(...across).multiplyScalar(hole.d),
+            ax.clone().multiplyScalar(s1 - s0 + 2 * PROUD),
+            new Vector3(...f.dir).multiplyScalar(hole.d),
+          )
           .setPosition(o),
       });
     }

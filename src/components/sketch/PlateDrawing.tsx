@@ -1,7 +1,8 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import type { PointerEvent as ReactPointerEvent, Ref } from "react";
-import { number } from "@/lib/format";
+import { measure } from "@/lib/format";
 import { cutPoints, outlinePoints } from "@/lib/plates";
 import type { PlateCut } from "@/lib/types";
 
@@ -32,14 +33,28 @@ export interface PlateDrawingProps {
 }
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
-const fmt = (v: number) => number(r1(v), Number.isInteger(r1(v)) ? 0 : 1);
+const fmt = (v: number) => measure(v);
 
 /**
  * A cut plate drawn flat, as on a workshop drawing: the outline with its rounded or bevelled corners,
  * the holes with centre marks, the overall size, the holes' places chained from the left and bottom
  * edges, and the corners' radii. The plate's y runs up the page.
  */
-export function PlateDrawing({ cut, w, h, mode, className, svgRef, frame, selCorner, selHole, onCornerDown, onHoleDown, onEdgeDouble, live }: PlateDrawingProps) {
+export function PlateDrawing({
+  cut,
+  w,
+  h,
+  mode,
+  className,
+  svgRef,
+  frame,
+  selCorner,
+  selHole,
+  onCornerDown,
+  onHoleDown,
+  onEdgeDouble,
+  live,
+}: PlateDrawingProps) {
   const pal = mode === "paper" ? PALETTES.paper : PALETTES.dark;
   const box = frame ?? { w, h };
   const size = Math.max(box.w, box.h, 10);
@@ -67,7 +82,7 @@ export function PlateDrawing({ cut, w, h, mode, className, svgRef, frame, selCor
   const cy = h / 2;
 
   return (
-    <svg ref={svgRef} viewBox={vb.join(" ")} className={className} style={{ touchAction: "none" }} role="img" aria-label="Crtež limenog dela">
+    <svg ref={svgRef} viewBox={vb.join(" ")} className={className} style={{ touchAction: "none" }} role="img" aria-label={tr("Crtež limenog dela")}>
       <path d={path} fill={pal.fill} fillRule="evenodd" stroke={pal.stroke} strokeWidth={sw} vectorEffect="non-scaling-stroke" />
 
       {cut.holes.map((x, k) => {
@@ -118,7 +133,7 @@ export function PlateDrawing({ cut, w, h, mode, className, svgRef, frame, selCor
                 onEdgeDouble(i, pt.x, -pt.y);
               }}
             >
-              <title>Dupli klik dodaje teme</title>
+              <title>{tr("Dupli klik dodaje teme")}</title>
             </line>
           );
         })}
@@ -135,14 +150,22 @@ export function PlateDrawing({ cut, w, h, mode, className, svgRef, frame, selCor
             </>
           )}
           {/* the holes' places, chained from the left and bottom edges */}
-          {chainX.slice(1).map((x, k) => (x - chainX[k] > 0.05 ? <DimH key={`cx${k}`} x1={chainX[k]} x2={x} y={h + g} fs={fs * 0.85} label={fmt(x - chainX[k])} color={pal.dim} /> : null))}
-          {chainY.slice(1).map((y, k) => (y - chainY[k] > 0.05 ? <DimV key={`cy${k}`} y1={chainY[k]} y2={y} x={w + g} fs={fs * 0.85} label={fmt(y - chainY[k])} color={pal.dim} /> : null))}
+          {chainX
+            .slice(1)
+            .map((x, k) =>
+              x - chainX[k] > 0.05 ? <DimH key={`cx${k}`} x1={chainX[k]} x2={x} y={h + g} fs={fs * 0.85} label={fmt(x - chainX[k])} color={pal.dim} /> : null,
+            )}
+          {chainY
+            .slice(1)
+            .map((y, k) =>
+              y - chainY[k] > 0.05 ? <DimV key={`cy${k}`} y1={chainY[k]} y2={y} x={w + g} fs={fs * 0.85} label={fmt(y - chainY[k])} color={pal.dim} /> : null,
+            )}
           {/* hole sizes */}
           {[...byD].map(([d, ks]) => {
             const x = cut.holes[ks[0]];
             return (
               <text key={`d${d}`} x={x.x + d / 2 + fs * 0.3} y={Y(x.y) - d / 2 - fs * 0.3} fontWeight={700}>
-                {ks.length > 1 ? `${ks.length}× ` : ""}Ø{fmt(d)}
+                {tr("{0}Ø{1}", ks.length > 1 ? `${ks.length}× ` : "", fmt(d))}
               </text>
             );
           })}
@@ -156,7 +179,15 @@ export function PlateDrawing({ cut, w, h, mode, className, svgRef, frame, selCor
             const l = Math.hypot(dx, dy) || 1;
             const t = Math.min(fs * 2.4, l * 0.45);
             return (
-              <text key={`c${i}`} x={p.x + (dx / l) * t} y={Y(p.y + (dy / l) * t)} fontSize={fs * 0.85} textAnchor="middle" dominantBaseline="middle" opacity={0.9}>
+              <text
+                key={`c${i}`}
+                x={p.x + (dx / l) * t}
+                y={Y(p.y + (dy / l) * t)}
+                fontSize={fs * 0.85}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                opacity={0.9}
+              >
                 {words.join(" ")}
               </text>
             );
@@ -181,7 +212,15 @@ export function PlateDrawing({ cut, w, h, mode, className, svgRef, frame, selCor
         ))}
 
       {live && (
-        <text x={live.x + fs * 0.6} y={Y(live.y) - fs * 0.6} fontSize={fs} fill={pal.sel} fontWeight={700} fontFamily="ui-monospace, monospace" pointerEvents="none">
+        <text
+          x={live.x + fs * 0.6}
+          y={Y(live.y) - fs * 0.6}
+          fontSize={fs}
+          fill={pal.sel}
+          fontWeight={700}
+          fontFamily="ui-monospace, monospace"
+          pointerEvents="none"
+        >
           {live.text}
         </text>
       )}

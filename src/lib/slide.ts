@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { END_KINDS, fittingKind } from "./fittings";
 import { measure } from "./format";
 import { distance } from "./geometry";
@@ -46,18 +47,18 @@ function margin(m: MemberDraft, t: SlideThing): number {
 function places(m: MemberDraft, t: SlideThing): { at: number; label: string }[] {
   const len = distance(m.a, m.b);
   const out = [
-    { at: 0, label: "kraj A" },
-    { at: len, label: "kraj B" },
-    { at: len / 2, label: "sredina" },
+    { at: 0, label: tr("kraj A") },
+    { at: len, label: tr("kraj B") },
+    { at: len / 2, label: tr("sredina") },
   ];
   const others = [
-    ...(m.holes ?? []).flatMap((h, k) => (t.kind === "hole" && k === t.k ? [] : [{ at: h.at, word: "rupa" }])),
-    ...(m.fittings ?? []).flatMap((f, k) => (t.kind === "fitting" && k === t.k ? [] : [{ at: f.at, word: "okov" }])),
+    ...(m.holes ?? []).flatMap((h, k) => (t.kind === "hole" && k === t.k ? [] : [{ at: h.at, word: tr("rupa") }])),
+    ...(m.fittings ?? []).flatMap((f, k) => (t.kind === "fitting" && k === t.k ? [] : [{ at: f.at, word: tr("okov") }])),
   ];
   for (const o of others) {
-    out.push({ at: o.at, label: `u ravni sa: ${o.word}` });
+    out.push({ at: o.at, label: tr("u ravni sa: {0}", o.word) });
     // The same distance from the other end: pairs placed alike from both ends.
-    if (Math.abs(len - 2 * o.at) > 1) out.push({ at: len - o.at, label: `kao ${o.word}, od drugog kraja` });
+    if (Math.abs(len - 2 * o.at) > 1) out.push({ at: len - o.at, label: tr("kao {0}, od drugog kraja", o.word) });
   }
   return out;
 }
@@ -100,5 +101,5 @@ export function typedSlide(m: MemberDraft, t: SlideThing, now: number, mm: numbe
 /** The live text: how far it is from each end, and what it caught on. */
 export function slideText(m: MemberDraft, s: SlideAt): string {
   const len = distance(m.a, m.b);
-  return `${measure(s.at)} od A · ${measure(len - s.at)} od B${s.label ? ` · ${s.label}` : ""}`;
+  return tr("{0} od A · {1} od B{2}", measure(s.at), measure(len - s.at), s.label ? ` · ${s.label}` : "");
 }

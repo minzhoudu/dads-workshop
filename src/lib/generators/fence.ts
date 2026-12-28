@@ -1,18 +1,6 @@
 import { depthSize, faceSize } from "../geometry";
 import type { MemberDraft } from "../types";
-import {
-  bar,
-  bool,
-  estimateLabor,
-  fmtMm,
-  num,
-  paintField,
-  paintItems,
-  posts,
-  spread,
-  str,
-  surfaceArea,
-} from "./helpers";
+import { bar, bool, estimateLabor, fmtMm, num, paintField, paintItems, posts, spread, str, surfaceArea } from "./helpers";
 import type { GeneratedItem, Generator } from "./types";
 
 export const fenceGenerator: Generator = {

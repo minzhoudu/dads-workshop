@@ -30,7 +30,17 @@ export const carportGenerator: Generator = {
       default: 2200,
       help: "Od poda do vrha prednje grede. Voda se sliva na ovu stranu.",
     },
-    { key: "heightHigh", label: "Visina više strane", type: "number", unit: "mm", min: 1800, max: 4500, step: 10, default: 2450, help: "Od poda do vrha zadnje grede." },
+    {
+      key: "heightHigh",
+      label: "Visina više strane",
+      type: "number",
+      unit: "mm",
+      min: 1800,
+      max: 4500,
+      step: 10,
+      default: 2450,
+      help: "Od poda do vrha zadnje grede.",
+    },
     {
       key: "mount",
       label: "Postavljanje",
@@ -56,7 +66,17 @@ export const carportGenerator: Generator = {
       default: 1050,
       help: "Za polikarbonat najviše 1050 mm (pola table), da tabla leži na rogu i na spoju i na sredini.",
     },
-    { key: "overhang", label: "Prepust krova", type: "number", unit: "mm", min: 0, max: 800, step: 10, default: 200, help: "Koliko rogovi izlaze ispred (i iza) greda." },
+    {
+      key: "overhang",
+      label: "Prepust krova",
+      type: "number",
+      unit: "mm",
+      min: 0,
+      max: 800,
+      step: 10,
+      default: 200,
+      help: "Koliko rogovi izlaze ispred (i iza) greda.",
+    },
     {
       key: "roofing",
       label: "Pokrivka",
@@ -109,7 +129,9 @@ export const carportGenerator: Generator = {
         postXs.forEach((x, i) => members.push(bar(`${row.name} – stubovi`, `Stub ${i + 1}`, postCode, [x, 0, row.z], [x, postTop, row.z])));
         postCount += postXs.length;
       }
-      members.push(bar(`${row.name} – greda`, wall && !row.posts ? "Greda uz zid" : "Greda", beamCode, [0, row.top - bm / 2, row.z], [L, row.top - bm / 2, row.z]));
+      members.push(
+        bar(`${row.name} – greda`, wall && !row.posts ? "Greda uz zid" : "Greda", beamCode, [0, row.top - bm / 2, row.z], [L, row.top - bm / 2, row.z]),
+      );
       if (row.posts && bool(params, "braces")) {
         for (const x of postXs) {
           for (const side of [-1, 1]) {
@@ -148,7 +170,11 @@ export const carportGenerator: Generator = {
       const yP = (z: number) => yAt(z) + r / 2 / cosA + sm / 2;
       const first = members.length;
       for (const z of zs) members.push(bar("Krov – podrožnice", "Podrožnica", smallCode, [0, yP(z), z], [L, yP(z), z]));
-      members = leanPieces(members, zs.map((_, k) => first + k), ctx);
+      members = leanPieces(
+        members,
+        zs.map((_, k) => first + k),
+        ctx,
+      );
       purlins = zs.length;
     }
 

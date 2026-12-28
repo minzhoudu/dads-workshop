@@ -1,5 +1,9 @@
 "use server";
 
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { settings } from "@/db/schema";
+import { rememberPrefs } from "@/lib/prefsCookies";
 import { isAPIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -9,6 +13,8 @@ import { safeNext } from "@/lib/nextPath";
 
 export interface AuthState {
   error?: string;
+  /** Signed in, with a language or units other than this page has: the address to load. */
+  open?: string;
   /** The registration went through and now waits for the administrator. */
   sent?: boolean;
   /** What was typed, so a failed attempt does not empty the form. */
@@ -46,12 +52,18 @@ export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
   const email = String(form.get("email") ?? "").trim();
   const p = signInSchema.safeParse({ email, password: form.get("password") });
   if (!p.success) return { error: p.error.issues[0]?.message, email };
+  const next = safeNext(form.get("next"));
   try {
-    await auth.api.signInEmail({ body: p.data, headers: await headers() });
+    const { user } = await auth.api.signInEmail({ body: p.data, headers: await headers() });
+    const [chosen] = await db.select({ lang: settings.language, units: settings.units }).from(settings).where(eq(settings.userId, user.id));
+    // What was picked as a visitor stays when nothing was picked in the settings yet.
+    const changed = await rememberPrefs({ lang: chosen?.lang ?? undefined, units: chosen?.units ?? undefined });
+    // The texts of another language come only with a page loaded anew, which a redirect here would not do.
+    if (changed) return { open: next };
   } catch (e) {
     return { error: message(e), email };
   }
-  redirect(safeNext(form.get("next")));
+  redirect(next);
 }
 
 const signUpSchema = z

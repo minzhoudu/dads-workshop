@@ -200,7 +200,10 @@ export const kennelGenerator: Generator = {
     // against the rail, not each as a separate setup: count them as pieces, not as distinct cuts.
     const sloped = (m: MemberDraft) => /zid$/.test(m.group) && m.group !== "Zadnji zid" && m.label === "Šipka";
     const sideBars = members.filter(sloped).length;
-    const laborHours = estimateLabor(members.filter((m) => !sloped(m)), extra + 0.5 + sideBars * 0.15);
+    const laborHours = estimateLabor(
+      members.filter((m) => !sloped(m)),
+      extra + 0.5 + sideBars * 0.15,
+    );
     return { members, items: items.filter((i) => i.quantity > 0), laborHours, notes };
   },
 };

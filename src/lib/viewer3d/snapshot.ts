@@ -73,7 +73,8 @@ export function renderModelImage(
     model.add(piece);
     // The corners of each piece's box, so the fit below sees the profile's size too.
     const r = Math.max(p.widthMm, p.heightMm) / 2;
-    for (const q of [m.a, m.b]) for (const dx of [-r, r]) for (const dy of [-r, r]) for (const dz of [-r, r]) points.push(new Vector3(q[0] + dx, q[1] + dy, q[2] + dz));
+    for (const q of [m.a, m.b])
+      for (const dx of [-r, r]) for (const dy of [-r, r]) for (const dz of [-r, r]) points.push(new Vector3(q[0] + dx, q[1] + dy, q[2] + dz));
   });
   // Plates, a little see-through so the frame under them still shows.
   const plateMaterials: MeshStandardMaterial[] = [];
@@ -82,7 +83,14 @@ export function renderModelImage(
     const edges = new EdgesGeometry(geometry, 25);
     disposables.push(geometry, edges);
     const kind = panelMaterial(pnl.material).kind;
-    const mat = new MeshStandardMaterial({ color: PANEL_COLORS[kind].fill, metalness: kind === "drvo" ? 0 : 0.2, roughness: 0.7, transparent: true, opacity: kind === "polikarbonat" ? 0.35 : 0.75, depthWrite: false });
+    const mat = new MeshStandardMaterial({
+      color: PANEL_COLORS[kind].fill,
+      metalness: kind === "drvo" ? 0 : 0.2,
+      roughness: 0.7,
+      transparent: true,
+      opacity: kind === "polikarbonat" ? 0.35 : 0.75,
+      depthWrite: false,
+    });
     plateMaterials.push(mat);
     model.add(new Mesh(geometry, mat), new LineSegments(edges, lines));
     for (const q of panelCorners(pnl)) points.push(new Vector3(...q));

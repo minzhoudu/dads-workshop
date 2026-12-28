@@ -22,7 +22,11 @@ const MINUTE = 60;
 /** The visitor's address. Vercel sets this header itself, so there it cannot be made up. */
 const addressOf = (headers?: Headers) => headers?.get("x-forwarded-for")?.split(",")[0].trim() || "local";
 
-const emailOf = (body: unknown) => String((body as { email?: unknown } | undefined)?.email ?? "").trim().toLowerCase().slice(0, 320);
+const emailOf = (body: unknown) =>
+  String((body as { email?: unknown } | undefined)?.email ?? "")
+    .trim()
+    .toLowerCase()
+    .slice(0, 320);
 
 const pairKey = (email: string, address: string) => `signin:pair:${email}:${address}`;
 
@@ -84,7 +88,12 @@ const options = {
         before: async (s) => {
           const [u] = await db.select({ status: user.status }).from(user).where(eq(user.id, s.userId));
           if (u?.status === "approved") return;
-          throw new APIError("FORBIDDEN", u?.status === "blocked" ? { code: "ACCOUNT_BLOCKED", message: "Account blocked" } : { code: "ACCOUNT_PENDING", message: "Account waiting for approval" });
+          throw new APIError(
+            "FORBIDDEN",
+            u?.status === "blocked"
+              ? { code: "ACCOUNT_BLOCKED", message: "Account blocked" }
+              : { code: "ACCOUNT_PENDING", message: "Account waiting for approval" },
+          );
         },
       },
     },

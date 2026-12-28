@@ -1,5 +1,6 @@
+import { tr } from "@/lib/i18n";
 import { useMemo, useRef, useState } from "react";
-import { measure } from "@/lib/format";
+import { exampleLength, measure } from "@/lib/format";
 import { drawnBar } from "@/lib/sketch/draw";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
 import { AXES, drawEnd, drawStart, snapScene, type Anchor, type DrawResult } from "@/lib/viewer3d/infer";
@@ -20,7 +21,7 @@ interface Done {
   chained: boolean;
 }
 
-export const BAD_MEASURE = "Upiši meru u milimetrima, na primer 1200 (može i 120 cm ili 1,2 m)";
+export const badMeasureNote = () => tr("Upiši meru u milimetrima, na primer {0} (može i 120 cm ili 1,2 m)", exampleLength(1200));
 export const badMeasure = (v: number | null) => v === null || Math.abs(v) < 1 || Math.abs(v) > 100_000;
 
 /** A bar from click to click. */
@@ -53,7 +54,7 @@ export function DrawTool({
     ...(r.fitA && { fitA: true }),
     ...(r.fitB && { fitB: true }),
   });
-  const onFrom = (next: MemberDraft[], p: Vec3) => ({ members: next, panels, from: { p, at: p, label: "kraj šipke", snapped: true } });
+  const onFrom = (next: MemberDraft[], p: Vec3) => ({ members: next, panels, from: { p, at: p, label: tr("kraj šipke"), snapped: true } });
 
   function commit(r: DrawResult) {
     const bar = barOf(r);
@@ -87,7 +88,7 @@ export function DrawTool({
     },
     enter: (text, eye, pointed, held) => {
       const v = parseMeasure(text);
-      if (v === null || badMeasure(v)) return BAD_MEASURE;
+      if (v === null || badMeasure(v)) return badMeasureNote();
       const l = Math.abs(v);
       const r = op && pointed && drawEnd(eye, snaps, pointed.x, pointed.y, op.from, held, l);
       if (r) {
@@ -96,7 +97,7 @@ export function DrawTool({
       }
       // Typed right after the click: the length of the bar just drawn.
       const prev = standing();
-      if (!prev) return "Prvo pomeri kursor u pravcu u kom ide, pa ukucaj meru";
+      if (!prev) return tr("Prvo pomeri kursor u pravcu u kom ide, pa ukucaj meru");
       const bar: MemberDraft = { ...prev.bar, b: roundPoint(add(prev.bar.a, mul(prev.dir, l))) };
       delete bar.fitB;
       const next = [...prev.before, bar];
@@ -112,12 +113,14 @@ export function DrawTool({
     hint: () =>
       finger
         ? op
-          ? "Dodirni gde ide, ili posle toga upiši meru u polje dole"
-          : "Dodirni gde šipka počinje · dva prsta okreću model"
+          ? tr("Dodirni gde ide, ili posle toga upiši meru u polje dole")
+          : tr("Dodirni gde šipka počinje · dva prsta okreću model")
         : op
-          ? "Klikni gde se šipka završava, ili ukucaj dužinu pa Enter · strelice drže pravac (↑ visina, → širina, ← dubina), Shift drži trenutni · Esc prekida"
-          : "Klikni gde šipka počinje: na drugoj šipki, njenom kraju ili na podu · povlačenje okreće model · Esc za kraj",
-    measure: "Dužina",
+          ? tr(
+              "Klikni gde se šipka završava, ili ukucaj dužinu pa Enter · strelice drže pravac (↑ visina, → širina, ← dubina), Shift drži trenutni · Esc prekida",
+            )
+          : tr("Klikni gde šipka počinje: na drugoj šipki, njenom kraju ili na podu · povlačenje okreće model · Esc za kraj"),
+    measure: tr("Dužina"),
     live: (u) => {
       const r = u && "end" in u ? u.end : null;
       return r && { value: measure(r.length), color: r.axis !== null ? AXES[r.axis].color : null };
@@ -142,7 +145,7 @@ export function DrawTool({
       {end && <Stroke points={[end.a, end.b]} color={color} bold={!!held} />}
       {op && <Dot p={end?.a ?? op.from.at} color={FREE} />}
       {start && <Mark p={start.at} label={start.label} color={start.snapped ? SNAPPED : FREE} />}
-      {end && <Mark p={end.b} value={`${measure(end.length)} mm`} label={end.label} color={end.snapped ? SNAPPED : color} />}
+      {end && <Mark p={end.b} value={tr("{0} mm", measure(end.length))} label={end.label} color={end.snapped ? SNAPPED : color} />}
     </>
   );
 }

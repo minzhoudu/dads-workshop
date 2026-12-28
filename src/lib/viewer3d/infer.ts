@@ -115,7 +115,15 @@ export function snapScene(
     const corners = panelCorners(p);
     const c = mul(corners.reduce(add), 1 / corners.length);
     const n = panelNormal(p);
-    out.plates.push({ kind: "plate", index: k, c, e: [unit(p.u), unit(p.v), n], h: [len(p.u) / 2, len(p.v) / 2, Math.abs(dot(sub(corners[4], corners[0]), n)) / 2], round: false, corners });
+    out.plates.push({
+      kind: "plate",
+      index: k,
+      c,
+      e: [unit(p.u), unit(p.v), n],
+      h: [len(p.u) / 2, len(p.v) / 2, Math.abs(dot(sub(corners[4], corners[0]), n)) / 2],
+      round: false,
+      corners,
+    });
   }
   return out;
 }
@@ -253,7 +261,9 @@ export const toStep = (v: number, step: number) => Math.round(v / step) * step;
 /** The plane free points land on: level with `at`, or upright and facing the camera when it looks along the floor. */
 export function freePlane(eye: Eye, at: Vec3): { o: Vec3; n: Vec3; e1: Vec3; e2: Vec3 } {
   if (Math.abs(eye.look[1]) > 0.3) return { o: at, n: [0, 1, 0], e1: [1, 0, 0], e2: [0, 0, 1] };
-  return Math.abs(eye.look[2]) >= Math.abs(eye.look[0]) ? { o: at, n: [0, 0, 1], e1: [1, 0, 0], e2: [0, 1, 0] } : { o: at, n: [1, 0, 0], e1: [0, 0, 1], e2: [0, 1, 0] };
+  return Math.abs(eye.look[2]) >= Math.abs(eye.look[0])
+    ? { o: at, n: [0, 0, 1], e1: [1, 0, 0], e2: [0, 1, 0] }
+    : { o: at, n: [1, 0, 0], e1: [0, 0, 1], e2: [0, 1, 0] };
 }
 
 export function onPlane(ray: Ray, o: Vec3, n: Vec3): Vec3 | null {
@@ -406,7 +416,8 @@ export function drawStart(eye: Eye, scene: SnapScene, x: number, y: number): Anc
   if (bar) {
     const p = alongBar(eye, ray, bar, front);
     // The marker sits on the side looked at, in the middle of its width.
-    const at = front && !bar.round ? add(p, mul(front.n, Math.abs(dot(front.n, bar.e[2])) > 0.5 ? 0 : Math.abs(dot(front.n, bar.e[0])) > 0.5 ? bar.h[0] : bar.h[1])) : p;
+    const at =
+      front && !bar.round ? add(p, mul(front.n, Math.abs(dot(front.n, bar.e[2])) > 0.5 ? 0 : Math.abs(dot(front.n, bar.e[0])) > 0.5 ? bar.h[0] : bar.h[1])) : p;
     return { p, at, label: "na šipki", bar: bar.index, snapped: true };
   }
   const line = guideAt(eye, ray, x, y, scene);

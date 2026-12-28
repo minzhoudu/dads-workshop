@@ -1,10 +1,11 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { type ReactNode, useState } from "react";
 import { NumberField } from "@/components/workspace/NumberField";
 import { ProfileSelect } from "@/components/workspace/ProfileSelect";
 import { distance } from "@/lib/geometry";
-import { number, plural } from "@/lib/format";
+import { number, plural, toUnit } from "@/lib/format";
 import { MAX_LABEL } from "@/lib/limits";
 import { MAX_JOINT_PIECES, cornersAmong, cutSummary, makeButt, makeButts, makeMiter, makeMiters, resolveCuts, type Corner } from "@/lib/joints";
 import { LEAN_NONE, LEAN_TITLE, buttNote, canLean, leanSelection } from "./jointMenu";
@@ -55,13 +56,14 @@ export function SelectionPanel(props: Props) {
         {measures}
         {props.help ?? (
           <p className={members.length ? "mt-2.5" : ""}>
-            <b className="text-steel-200">Klik</b> bira deo ili ceo sklop, <b className="text-steel-200">dupli klik</b> ulazi dublje: u sklop, pa na jednu
-            stranu šipke. <b className="text-steel-200">Ctrl + klik</b> dodaje još delova, a <b className="text-steel-200">Shift + prevlačenje</b> (ili alat
-            Okvir) bira sve što pravougaonik dodirne. <b className="text-steel-200">Desni klik</b> nudi sve što se sa delom može.
+            <b className="text-steel-200">{tr("Klik")}</b> {tr("bira deo ili ceo sklop,")} <b className="text-steel-200">{tr("dupli klik")}</b>{" "}
+            {tr("ulazi dublje: u sklop, pa na jednu stranu šipke.")} <b className="text-steel-200">{tr("Ctrl + klik")}</b> {tr("dodaje još delova, a")}{" "}
+            <b className="text-steel-200">{tr("Shift + prevlačenje")}</b> {tr("(ili alat Okvir) bira sve što pravougaonik dodirne.")}{" "}
+            <b className="text-steel-200">{tr("Desni klik")}</b> {tr("nudi sve što se sa delom može.")}
             {!editing && (
               <>
                 {" "}
-                Za izmene klikni <b className="text-steel-200">✎ Uredi</b>.
+                {tr("Za izmene klikni")} <b className="text-steel-200">{tr("✎ Uredi")}</b>.
               </>
             )}
           </p>
@@ -76,43 +78,45 @@ export function SelectionPanel(props: Props) {
       {measures && <div className="mt-4 border-t border-steel-800 pt-3">{measures}</div>}
       {selected.length >= 2 && <Joints {...props} />}
       <CountLine
-        title="Rupe"
-        text={holes ? `${holes} ${plural(holes, "rupa", "rupe", "rupa")}` : selected.length === 1 ? "Ovaj deo nema rupa." : "Izabrani delovi nemaju rupa."}
+        title={tr("Rupe")}
+        text={
+          holes ? `${holes} ${plural(holes, "rupa", "rupe", "rupa")}` : selected.length === 1 ? tr("Ovaj deo nema rupa.") : tr("Izabrani delovi nemaju rupa.")
+        }
         count={holes}
         open={editing ? props.onHoles : undefined}
-        button="Rupe…"
+        button={tr("Rupe…")}
       />
       <CountLine
-        title="Okov"
+        title={tr("Okov")}
         text={
           fittings
             ? `${fittings} ${plural(fittings, "komad", "komada", "komada")}`
             : selected.length === 1
-              ? "Na ovom delu nema okova."
-              : "Na izabranim delovima nema okova."
+              ? tr("Na ovom delu nema okova.")
+              : tr("Na izabranim delovima nema okova.")
         }
         count={fittings}
         open={editing ? props.onFittings : undefined}
-        button="Okov…"
+        button={tr("Okov…")}
       />
       {(props.onMenu || editing) && (
         <div className={`mt-4 flex flex-wrap border-t border-steel-700 pt-3 ${props.tools ? "items-end gap-x-5 gap-y-3" : "items-center gap-2"}`}>
           {props.onMenu && (
             <button
               className="btn btn-ghost py-1.5 text-xs"
-              title="Isto što i desni klik na deo"
+              title={tr("Isto što i desni klik na deo")}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 props.onMenu?.({ x: r.left, y: r.top });
               }}
             >
-              ☰ Sve radnje…
+              {tr("☰ Sve radnje…")}
             </button>
           )}
           {props.tools}
           {editing && (
             <button className="btn btn-danger ml-auto py-1.5 text-xs" onClick={props.onDelete}>
-              Obriši ({selected.length})
+              {tr("Obriši ({0})", selected.length)}
             </button>
           )}
         </div>
@@ -160,7 +164,7 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
       members.map((x, j) => (j === index ? next : x)),
       key,
     );
-  const coords = (p: MemberDraft["a"]) => formatPoint(p, (v) => number(round1(v)));
+  const coords = (p: MemberDraft["a"]) => formatPoint(p, (v) => toUnit(v));
   const turnable = canTurn(byCode.get(m.profileCode));
   const rollable = canRoll(byCode.get(m.profileCode));
   const pa = turn && project(turn.view, m.a);
@@ -171,15 +175,15 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
   if (!editing) {
     return (
       <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-        <Info label="Naziv" value={m.label} />
-        <Info label="Sklop" value={m.assembly ? pathTitle(m.assembly) : "samostalan deo"} />
-        <Info label="Profil" value={byCode.get(m.profileCode)?.name ?? m.profileCode} />
-        {(turnable || (rollable && !!m.roll)) && <Info label="Profil stoji" value={lieWord(m)} />}
-        <Info label="Dužina sečenja" value={`${number(Math.round(cut.longMm))} mm`} strong />
-        {cutText && <Info label="Krajevi" value={cutText} />}
-        {turn && <Info label="Ugao u ovom pogledu" value={angle === null ? "upravan na pogled" : `${number(angle, angle % 1 ? 1 : 0)}°`} />}
-        <Info label="Početak (A), mm" value={coords(m.a)} mono />
-        <Info label="Kraj (B), mm" value={coords(m.b)} mono />
+        <Info label={tr("Naziv")} value={m.label} />
+        <Info label={tr("Sklop")} value={m.assembly ? pathTitle(m.assembly) : tr("samostalan deo")} />
+        <Info label={tr("Profil")} value={byCode.get(m.profileCode)?.name ?? m.profileCode} />
+        {(turnable || (rollable && !!m.roll)) && <Info label={tr("Profil stoji")} value={lieWord(m)} />}
+        <Info label={tr("Dužina sečenja")} value={tr("{0} mm", toUnit(cut.longMm))} strong />
+        {cutText && <Info label={tr("Krajevi")} value={cutText} />}
+        {turn && <Info label={tr("Ugao u ovom pogledu")} value={angle === null ? tr("upravan na pogled") : `${number(angle, angle % 1 ? 1 : 0)}°`} />}
+        <Info label={tr("Početak (A), mm")} value={coords(m.a)} mono />
+        <Info label={tr("Kraj (B), mm")} value={coords(m.b)} mono />
       </dl>
     );
   }
@@ -187,37 +191,37 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <label className="block">
-        <span className="label">Naziv</span>
+        <span className="label">{tr("Naziv")}</span>
         <input className="input" maxLength={MAX_LABEL} value={m.label} onChange={(e) => replace({ ...m, label: e.target.value }, `label${index}`)} />
       </label>
       <div>
-        <div className="label">Sklop</div>
-        <div className="py-2 text-sm text-steel-300">{m.assembly ? pathTitle(m.assembly) : "samostalan deo"}</div>
+        <div className="label">{tr("Sklop")}</div>
+        <div className="py-2 text-sm text-steel-300">{m.assembly ? pathTitle(m.assembly) : tr("samostalan deo")}</div>
       </div>
       <div className="sm:col-span-2">
         <label className="block">
-          <span className="label">Profil</span>
+          <span className="label">{tr("Profil")}</span>
           <ProfileSelect profiles={profiles} value={m.profileCode} onChange={(profileCode) => replace({ ...m, profileCode })} />
         </label>
         {rollable && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-steel-300">
             {turnable && (
               <>
-                Stoji: {lieWord(m)}
+                {tr("Stoji: {0}", lieWord(m))}
                 <button
                   className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
                   onClick={() => replace({ ...m, turned: !m.turned })}
-                  title="Okreće cev oko njene ose: uspravna postaje položena i obrnuto. Osa i dužina ostaju iste."
+                  title={tr("Okreće cev oko njene ose: uspravna postaje položena i obrnuto. Osa i dužina ostaju iste.")}
                 >
-                  ⤾ Okreni profil 90°
+                  {tr("⤾ Okreni profil 90°")}
                 </button>
               </>
             )}
-            <span className="flex items-center gap-1.5" title="Nagib profila oko njegove ose, u stepenima (podrožnica nagnuta kao krov)">
-              Nagib
+            <span className="flex items-center gap-1.5" title={tr("Nagib profila oko njegove ose, u stepenima (podrožnica nagnuta kao krov)")}>
+              {tr("Nagib")}
               <span className="w-24">
                 <NumberField
-                  label="Nagib profila"
+                  label={tr("Nagib profila")}
                   value={m.roll ?? 0}
                   min={-180}
                   max={180}
@@ -230,42 +234,38 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
               className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400 disabled:cursor-not-allowed disabled:opacity-40"
               onClick={() => leanSelection(members, [index], byCode, onChange)}
               disabled={!canLean(members, [index], byCode)}
-              title={canLean(members, [index], byCode) ? LEAN_TITLE : LEAN_NONE}
+              title={canLean(members, [index], byCode) ? tr(LEAN_TITLE) : tr(LEAN_NONE)}
             >
-              ⟋ Nasloni na šipku ispod
+              {tr("⟋ Nasloni na šipku ispod")}
             </button>
             <SectionThumb m={m} profile={byCode.get(m.profileCode)} />
           </div>
         )}
       </div>
       <div>
-        <label className="label">{cutText ? "Dužina po sredini profila" : "Dužina sečenja"}</label>
+        <label className="label">{cutText ? tr("Dužina po sredini profila") : tr("Dužina sečenja")}</label>
         <NumberField
           key={index}
           late
-          label="Dužina"
+          label={tr("Dužina")}
           value={round1(len)}
           min={1}
           max={30000}
           unit="mm"
           onChange={(v) => replace(setLength(m, v, anchor), `len${index}`)}
         />
-        {cutText && (
-          <div className="mt-1 text-xs text-spark-300">
-            Seče se {number(Math.round(cut.longMm))} mm · {cutText}
-          </div>
-        )}
+        {cutText && <div className="mt-1 text-xs text-spark-300">{tr("Seče se {0} mm · {1}", toUnit(cut.longMm), cutText)}</div>}
       </div>
       {turn && (
         <div>
-          <span className="label">Ugao (0° desno, 90° gore)</span>
+          <span className="label">{tr("Ugao (0° desno, 90° gore)")}</span>
           {angle === null ? (
-            <div className="py-1.5 text-xs text-steel-400">Deo je upravan na ovaj pogled.</div>
+            <div className="py-1.5 text-xs text-steel-400">{tr("Deo je upravan na ovaj pogled.")}</div>
           ) : (
             <NumberField
               key={`${index}${turn.view.key}`}
               late
-              label="Ugao"
+              label={tr("Ugao")}
               value={angle}
               min={-360}
               max={360}
@@ -276,7 +276,7 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
         </div>
       )}
       <div>
-        <label className="label">Kraj koji stoji u mestu</label>
+        <label className="label">{tr("Kraj koji stoji u mestu")}</label>
         <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
           {(["a", "b"] as const).map((e) => (
             <button
@@ -291,7 +291,7 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
       </div>
       {turn && (
         <div>
-          <span className="label">Okreni oko kraja {anchor.toUpperCase()}</span>
+          <span className="label">{tr("Okreni oko kraja {0}", anchor.toUpperCase())}</span>
           <div className="flex flex-wrap gap-1">
             {[90, -90, 45, -45].map((deg) => (
               <button
@@ -307,8 +307,8 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
         </div>
       )}
       <div className="text-xs text-steel-500 sm:col-span-2 lg:col-span-4">
-        Početak A: <span className="font-mono">{coords(m.a)}</span> &nbsp;·&nbsp; Kraj B: <span className="font-mono">{coords(m.b)}</span> &nbsp;(mm: ↔ desno, ↕
-        gore, ⤢ dubina)
+        {tr("Početak A:")} <span className="font-mono">{coords(m.a)}</span> {tr("·  Kraj B:")} <span className="font-mono">{coords(m.b)}</span>{" "}
+        {tr("(mm: ↔ desno, ↕ gore, ⤢ dubina)")}
       </div>
     </div>
   );
@@ -316,7 +316,20 @@ function Single({ members, index, profiles, byCode, editing, onChange, turn }: P
 
 /** Which end of each chosen piece stays put when they all get one length. */
 type Keep = "top" | "bottom" | End;
-const KEEP_WORDS: Record<Keep, string> = { top: "gornji kraj", bottom: "donji kraj", a: "kraj A", b: "kraj B" };
+const KEEP_WORDS: Record<Keep, string> = {
+  get top() {
+    return tr("gornji kraj");
+  },
+  get bottom() {
+    return tr("donji kraj");
+  },
+  get a() {
+    return tr("kraj A");
+  },
+  get b() {
+    return tr("kraj B");
+  },
+};
 
 /** The end of `m` that stays: by height, or A for a piece that lies level. */
 function keptEnd(m: MemberDraft, keep: Keep): End {
@@ -340,18 +353,16 @@ function Multi({ members, selected, profiles, byCode, editing, onChange }: Props
   return (
     <div className="flex flex-wrap items-end gap-4">
       <div>
-        <div className="label">Izabrano</div>
-        <div className="text-sm font-semibold">
-          {selected.length} delova · ukupno {number(Math.round(total))} mm
-        </div>
+        <div className="label">{tr("Izabrano")}</div>
+        <div className="text-sm font-semibold">{tr("{0} delova · ukupno {1} mm", selected.length, toUnit(total))}</div>
       </div>
       {editing ? (
         <label className="block w-64">
-          <span className="label">Profil za sve izabrane</span>
+          <span className="label">{tr("Profil za sve izabrane")}</span>
           <ProfileSelect
             profiles={profiles}
             value={sameCode ?? ""}
-            placeholder="— različiti profili —"
+            placeholder={tr("— različiti profili —")}
             onChange={(code) => {
               const set = new Set(selected);
               onChange(members.map((m, i) => (set.has(i) ? { ...m, profileCode: code } : m)));
@@ -360,18 +371,18 @@ function Multi({ members, selected, profiles, byCode, editing, onChange }: Props
         </label>
       ) : (
         <div>
-          <div className="label">Profil</div>
-          <div className="text-sm">{sameCode ? (byCode.get(sameCode)?.name ?? sameCode) : "različiti"}</div>
+          <div className="label">{tr("Profil")}</div>
+          <div className="text-sm">{sameCode ? (byCode.get(sameCode)?.name ?? sameCode) : tr("različiti")}</div>
         </div>
       )}
       {editing && (
         <div className="flex items-end gap-2">
           <label className="block w-36">
-            <span className="label">Dužina za sve</span>
+            <span className="label">{tr("Dužina za sve")}</span>
             <NumberField
               key={selected.join(",")}
               late
-              label="Dužina za sve izabrane"
+              label={tr("Dužina za sve izabrane")}
               value={lengths[0]}
               mixed={!sameLength}
               min={1}
@@ -384,12 +395,12 @@ function Multi({ members, selected, profiles, byCode, editing, onChange }: Props
             />
           </label>
           <label className="block">
-            <span className="label">U mestu stoji</span>
+            <span className="label">{tr("U mestu stoji")}</span>
             <select
               className="input"
               value={keep}
               onChange={(e) => setKeep(e.target.value as Keep)}
-              title="Koji kraj svake izabrane šipke ostaje gde jeste; pomera se drugi. Kod vodoravnih šipki „gornji“ i „donji“ znače kraj A."
+              title={tr("Koji kraj svake izabrane šipke ostaje gde jeste; pomera se drugi. Kod vodoravnih šipki „gornji“ i „donji“ znače kraj A.")}
             >
               {(Object.keys(KEEP_WORDS) as Keep[]).map((k) => (
                 <option key={k} value={k}>
@@ -402,9 +413,9 @@ function Multi({ members, selected, profiles, byCode, editing, onChange }: Props
       )}
       {turnable.length > 0 && (
         <div>
-          <div className="label">Profil stoji</div>
+          <div className="label">{tr("Profil stoji")}</div>
           <div className="flex items-center gap-2 text-sm">
-            {lies.size === 1 ? [...lies][0] : "različito"}
+            {lies.size === 1 ? [...lies][0] : tr("različito")}
             {editing && (
               <button
                 className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400"
@@ -412,9 +423,9 @@ function Multi({ members, selected, profiles, byCode, editing, onChange }: Props
                   const set = new Set(turnable);
                   onChange(members.map((m, i) => (set.has(i) ? { ...m, turned: !m.turned } : m)));
                 }}
-                title="Svaka izabrana pravougaona cev se okreće oko svoje ose: uspravna postaje položena i obrnuto"
+                title={tr("Svaka izabrana pravougaona cev se okreće oko svoje ose: uspravna postaje položena i obrnuto")}
               >
-                ⤾ Okreni profil 90°{turnable.length > 1 ? ` (${turnable.length})` : ""}
+                {tr("⤾ Okreni profil 90°{0}", turnable.length > 1 ? ` (${turnable.length})` : "")}
               </button>
             )}
           </div>
@@ -422,14 +433,14 @@ function Multi({ members, selected, profiles, byCode, editing, onChange }: Props
       )}
       {editing && rollable.length > 0 && (
         <div>
-          <div className="label">Nagib profila</div>
+          <div className="label">{tr("Nagib profila")}</div>
           <button
             className="rounded-md border border-steel-600 bg-steel-800 px-2 py-1 text-xs font-semibold hover:border-steel-400 disabled:cursor-not-allowed disabled:opacity-40"
             onClick={() => leanSelection(members, rollable, byCode, onChange)}
             disabled={!canLean(members, rollable, byCode)}
-            title={canLean(members, rollable, byCode) ? LEAN_TITLE : LEAN_NONE}
+            title={canLean(members, rollable, byCode) ? tr(LEAN_TITLE) : tr(LEAN_NONE)}
           >
-            ⟋ Nasloni na šipku ispod{rollable.length > 1 ? ` (${rollable.length})` : ""}
+            {tr("⟋ Nasloni na šipku ispod{0}", rollable.length > 1 ? ` (${rollable.length})` : "")}
           </button>
         </div>
       )}
@@ -445,10 +456,10 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
 
   const { corners, reason } = cornersAmong(members, selected, byCode);
   if (!corners.length) {
-    return selected.length === 2 ? <p className="mt-3 border-t border-steel-800 pt-3 text-xs text-steel-500">Spoj: {reason}</p> : null;
+    return selected.length === 2 ? <p className="mt-3 border-t border-steel-800 pt-3 text-xs text-steel-500">{tr("Spoj: {0}", reason)}</p> : null;
   }
 
-  const name = (i: number) => members[i].label || `deo ${i + 1}`;
+  const name = (i: number) => members[i].label || tr("deo {0}", i + 1);
   const apply = (list: Corner[], join: (ms: MemberDraft[], c: Corner) => MemberDraft[] | { error: string }) => {
     let next = members;
     for (const c of list) {
@@ -481,22 +492,24 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
     const tee = c.info.tee;
     const now =
       c.info.kind === "miter"
-        ? `gerung ${miterAngle}° na oba dela`
+        ? tr("gerung {0}° na oba dela", miterAngle)
         : c.info.kind === "butt" && c.info.through !== null
-          ? `sučeono, ${name(c.info.through)} prolazi${buttNote(c)}`
+          ? tr("sučeono, {0} prolazi{1}", name(c.info.through), buttNote(c))
           : tee !== null
-            ? `${name(tee === c.i ? c.j : c.i)} ulazi u ${name(tee)}`
-            : "krajevi se ne poklapaju";
+            ? tr("{0} ulazi u {1}", name(tee === c.i ? c.j : c.i), name(tee))
+            : tr("krajevi se ne poklapaju");
     return (
       <div className="mt-3 border-t border-steel-800 pt-3">
-        <div className="label">
-          Spoj u uglu od {number(Math.round(c.info.angle))}° · sada: {now}
-        </div>
+        <div className="label">{tr("Spoj u uglu od {0}° · sada: {1}", number(Math.round(c.info.angle)), now)}</div>
         {editing && (
           <div className="flex flex-wrap gap-1.5">
             {tee === null && (
-              <button className={btn(c.info.kind === "miter")} onClick={() => apply([c], toMiter)} title="Oba dela se seku pod uglom i sastaju po dijagonali">
-                ◸ Gerung {miterAngle}°
+              <button
+                className={btn(c.info.kind === "miter")}
+                onClick={() => apply([c], toMiter)}
+                title={tr("Oba dela se seku pod uglom i sastaju po dijagonali")}
+              >
+                {tr("◸ Gerung {0}°", miterAngle)}
               </button>
             )}
             {(tee !== null ? [tee] : [c.i, c.j]).map((t) => (
@@ -506,11 +519,11 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
                 onClick={() => apply([c], toButt(t))}
                 title={
                   buttNote(c)
-                    ? `${name(t === c.i ? c.j : c.i)} se seče koso i staje ravno uz ${name(t)}`
-                    : "Ravan rez; jedan deo ide do kraja, drugi se naslanja na njega"
+                    ? tr("{0} se seče koso i staje ravno uz {1}", name(t === c.i ? c.j : c.i), name(t))
+                    : tr("Ravan rez; jedan deo ide do kraja, drugi se naslanja na njega")
                 }
               >
-                ┗ Sučeono – {name(t)} prolazi{buttNote(c)}
+                {tr("┗ Sučeono – {0} prolazi{1}", name(t), buttNote(c))}
               </button>
             ))}
           </div>
@@ -525,7 +538,7 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
   return (
     <div className="mt-3 border-t border-steel-800 pt-3">
       <div className="label">
-        Uglova između izabranih: {corners.length} · u gerungu {mitered}, sučeono {corners.filter((c) => c.info.kind === "butt").length}
+        {tr("Uglova između izabranih: {0} · u gerungu {1}, sučeono {2}", corners.length, mitered, corners.filter((c) => c.info.kind === "butt").length)}
       </div>
       {editing && (
         <div className="flex flex-wrap gap-1.5">
@@ -535,18 +548,18 @@ function Joints({ members, selected, byCode, editing, onChange }: Props) {
             onClick={() => applyAll(makeMiters(members, cornerPairs, byCode))}
             title={
               cornerPairs.length
-                ? "Gde se sastaju tri dela (npr. ugao stola), u gerung idu dva vodoravna, a treći se ravno naslanja ispod njih"
-                : "Spoj u obliku slova T: jedna šipka prolazi, pa ide samo sučeono"
+                ? tr("Gde se sastaju tri dela (npr. ugao stola), u gerung idu dva vodoravna, a treći se ravno naslanja ispod njih")
+                : tr("Spoj u obliku slova T: jedna šipka prolazi, pa ide samo sučeono")
             }
           >
-            ◸ Svi uglovi u gerung
+            {tr("◸ Svi uglovi u gerung")}
           </button>
           <button
             className={btn(false)}
             onClick={() => applyAll(makeButts(members, corners, byCode))}
-            title="Šipka koja prolazi ostaje cela (inače uspravna), ostale staju uz nju; pod kosim uglom se seku koso"
+            title={tr("Šipka koja prolazi ostaje cela (inače uspravna), ostale staju uz nju; pod kosim uglom se seku koso")}
           >
-            ┗ Svi uglovi sučeono
+            {tr("┗ Svi uglovi sučeono")}
           </button>
         </div>
       )}
@@ -571,8 +584,13 @@ function SectionThumb({ m, profile }: { m: MemberDraft; profile: ProfileLite | u
   const r = Math.max(...pic.contours.flat().map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))), 1) * 1.25;
   const d = pic.contours.map((poly) => `M${poly.map((p) => p.map((c) => Math.round(c * 100) / 100).join(",")).join("L")}Z`).join("");
   return (
-    <span className="flex items-center gap-1.5" title={`Presek ${pic.from}: gore je ${pic.up}, desno je ${pic.right}`}>
-      <svg viewBox={`${-r} ${-r} ${2 * r} ${2 * r}`} className="h-12 w-12 rounded bg-steel-950 ring-1 ring-steel-700" role="img" aria-label="Presek profila">
+    <span className="flex items-center gap-1.5" title={tr("Presek {0}: gore je {1}, desno je {2}", pic.from, pic.up, pic.right)}>
+      <svg
+        viewBox={`${-r} ${-r} ${2 * r} ${2 * r}`}
+        className="h-12 w-12 rounded bg-steel-950 ring-1 ring-steel-700"
+        role="img"
+        aria-label={tr("Presek profila")}
+      >
         <line x1={0} y1={-r} x2={0} y2={r} stroke="#334155" strokeWidth={r / 60} />
         <line x1={-r} y1={0} x2={r} y2={0} stroke="#334155" strokeWidth={r / 60} />
         <path d={d} fillRule="evenodd" fill="rgba(255,138,61,0.55)" stroke="#ff8a3d" strokeWidth={r / 40} />

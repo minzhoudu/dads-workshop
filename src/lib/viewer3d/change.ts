@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { putIn } from "@/lib/assembly";
 import { sectionFrame, type SectionLie } from "@/lib/joints";
 import { FLIP_PLACE } from "@/lib/mirror";
@@ -74,7 +75,10 @@ export function carryMember(m: MemberDraft, { at, turn }: Motion, kind?: Profile
 }
 
 /** The motion that turns about the line through `c` along `axis`. */
-const turning = (c: Vec3, axis: Vec3, deg: number): Motion => ({ at: (p) => roundPoint(add(c, turnVector(sub(p, c), axis, deg))), turn: (v) => turnVector(v, axis, deg) });
+const turning = (c: Vec3, axis: Vec3, deg: number): Motion => ({
+  at: (p) => roundPoint(add(c, turnVector(sub(p, c), axis, deg))),
+  turn: (v) => turnVector(v, axis, deg),
+});
 
 /** The piece turned about the line through `c` along `axis`, its section with it. */
 export const turnMember = (m: MemberDraft, c: Vec3, axis: Vec3, deg: number, kind?: ProfileKind): MemberDraft => carryMember(m, turning(c, axis, deg), kind);
@@ -127,7 +131,8 @@ export function movingParts(d: Drawing, byCode: Map<string, ProfileLite>, target
 }
 
 /** The plates copied along with `target`. */
-export const platesOf = ({ members, panels }: Drawing, target: Target) => (target.plate === null ? platesWith(members, panels, target.members) : [target.plate]);
+export const platesOf = ({ members, panels }: Drawing, target: Target) =>
+  target.plate === null ? platesWith(members, panels, target.members) : [target.plate];
 
 /**
  * Copies of `target`, the last one changed by `ch` (`divide`) or each one changed by `ch` from the one
@@ -141,7 +146,8 @@ export function copied(
   { n, divide }: Copies,
   open: string | null,
 ): (Drawing & { target: Target }) | { error: string } {
-  if (drawing.members.length + n * target.members.length > MAX_PIECES || n > 500) return { error: `Previše kopija: projekat može imati najviše ${MAX_PIECES} delova` };
+  if (drawing.members.length + n * target.members.length > MAX_PIECES || n > 500)
+    return { error: tr("Previše kopija: projekat može imati najviše {0} delova", MAX_PIECES) };
   const pieces = target.members.map((i) => drawing.members[i]);
   const sheets = platesOf(drawing, target).map((k) => {
     const p = drawing.panels[k];
@@ -220,7 +226,7 @@ export function pulled({ members, panels }: Drawing, pull: Pull, dir: Vec3, delt
   if (pull.edge) {
     const { k, edge } = pull.edge;
     const { w, h } = panelSize(panels[k]);
-    if ((edge[0] === "u" ? w : h) + delta < MIN_PULL) return { error: "Ploča bi ostala bez širine" };
+    if ((edge[0] === "u" ? w : h) + delta < MIN_PULL) return { error: tr("Ploča bi ostala bez širine") };
     return { members, panels: panels.map((p, j) => (j === k ? pullPlate(p, edge, delta) : p)) };
   }
   let next: MemberDraft[];
@@ -237,7 +243,7 @@ export function pulled({ members, panels }: Drawing, pull: Pull, dir: Vec3, delt
   } else {
     const ends = new Map(pull.ends.map((e) => [e.i, e.end]));
     const lengths = pull.ends.map(({ i }) => sectionFrame(members[i].a, members[i].b)?.length ?? 0);
-    if (Math.min(...lengths) + delta < MIN_PULL) return { error: "Šipka bi ostala bez dužine" };
+    if (Math.min(...lengths) + delta < MIN_PULL) return { error: tr("Šipka bi ostala bez dužine") };
     next = members.map((m, i) => {
       const end = ends.get(i);
       return end ? setLength(m, (sectionFrame(m.a, m.b)?.length ?? 0) + delta, end === "a" ? "b" : "a") : m;
@@ -245,4 +251,3 @@ export function pulled({ members, panels }: Drawing, pull: Pull, dir: Vec3, delt
   }
   return { members: next, panels: followPanels(members, next, panels) };
 }
-

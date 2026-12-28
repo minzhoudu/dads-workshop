@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { saveBusinessInfo } from "@/app/actions";
@@ -114,15 +115,26 @@ export function PrintDialog({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 p-2 sm:p-4" onPointerDown={(e) => e.target === e.currentTarget && close()} onKeyDown={onKeyDown}>
-        <div ref={card} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Štampa i PDF" className="card outline-none mx-auto max-w-6xl !bg-steel-900 p-3 shadow-2xl sm:p-5">
+      <div
+        className="fixed inset-0 z-50 overflow-y-auto bg-black/70 p-2 sm:p-4"
+        onPointerDown={(e) => e.target === e.currentTarget && close()}
+        onKeyDown={onKeyDown}
+      >
+        <div
+          ref={card}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={tr("Štampa i PDF")}
+          className="card outline-none mx-auto max-w-6xl !bg-steel-900 p-3 shadow-2xl sm:p-5"
+        >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
               {(
                 [
-                  ["shop", "Radionički list"],
-                  ["quote", "Ponuda za kupca"],
-                  ["costing", "Obračun"],
+                  ["shop", tr("Radionički list")],
+                  ["quote", tr("Ponuda za kupca")],
+                  ["costing", tr("Obračun")],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -136,9 +148,9 @@ export function PrintDialog({
             </div>
             <div className="flex items-center gap-2">
               <button className="btn btn-primary" onClick={() => window.print()}>
-                🖨 Štampaj / sačuvaj PDF
+                {tr("🖨 Štampaj / sačuvaj PDF")}
               </button>
-              <button className="btn btn-ghost" onClick={close} aria-label="Zatvori">
+              <button className="btn btn-ghost" onClick={close} aria-label={tr("Zatvori")}>
                 ✕
               </button>
             </div>
@@ -148,90 +160,89 @@ export function PrintDialog({
             <div className="space-y-3">
               {kind === "shop" ? (
                 <>
-                  <p className="text-xs text-steel-400">
-                    Za tezgu: krojna lista sa uglovima testere, plan sečenja po šipkama i crtež. Bez cena.
-                  </p>
-                  {check("3D izgled", shop.model, (model) => setShop({ ...shop, model }))}
-                  {check("Crtež sa merama", shop.drawing, (drawing) => setShop({ ...shop, drawing }))}
-                  {data.members.some((m) => m.assembly) && check("Crteži sklopova", shop.assemblies, (assemblies) => setShop({ ...shop, assemblies }))}
-                  {check("Nabavka i plan sečenja", shop.plan, (plan) => setShop({ ...shop, plan }))}
+                  <p className="text-xs text-steel-400">{tr("Za tezgu: krojna lista sa uglovima testere, plan sečenja po šipkama i crtež. Bez cena.")}</p>
+                  {check(tr("3D izgled"), shop.model, (model) => setShop({ ...shop, model }))}
+                  {check(tr("Crtež sa merama"), shop.drawing, (drawing) => setShop({ ...shop, drawing }))}
+                  {data.members.some((m) => m.assembly) && check(tr("Crteži sklopova"), shop.assemblies, (assemblies) => setShop({ ...shop, assemblies }))}
+                  {check(tr("Nabavka i plan sečenja"), shop.plan, (plan) => setShop({ ...shop, plan }))}
                 </>
               ) : kind === "costing" ? (
                 <p className="text-xs text-steel-400">
-                  Za vas: svaka stavka sa cenom i kako je izračunata – čelik po profilu, oprema, rad, režija i marža. Ne daje se kupcu. Sačuvaj ga uz
-                  projekat kad ga završiš.
+                  {tr(
+                    "Za vas: svaka stavka sa cenom i kako je izračunata – čelik po profilu, oprema, rad, režija i marža. Ne daje se kupcu. Sačuvaj ga uz projekat kad ga završiš.",
+                  )}
                 </p>
               ) : (
                 <>
                   <p className="text-xs text-steel-400">
-                    Za kupca: šta se radi, šta je uključeno i cena. Režija i marža se ne vide – ugrađene su u cenu materijala i izrade.
+                    {tr("Za kupca: šta se radi, šta je uključeno i cena. Režija i marža se ne vide – ugrađene su u cenu materijala i izrade.")}
                   </p>
                   <div className="space-y-2">
                     <label className="block">
-                      <span className="label">Naziv radionice</span>
+                      <span className="label">{tr("Naziv radionice")}</span>
                       <input
                         className="input"
                         value={quote.business.name}
-                        placeholder="npr. Bravarija Petrović"
+                        placeholder={tr("npr. Bravarija Petrović")}
                         onChange={(e) => setBusiness({ name: e.target.value })}
                         onBlur={saveInfo}
                       />
                     </label>
                     <label className="block">
-                      <span className="label">Podaci radionice</span>
+                      <span className="label">{tr("Podaci radionice")}</span>
                       <textarea
                         className="input min-h-16"
                         value={quote.business.details}
-                        placeholder={"tel. 06x xxx xxxx\nUlica i broj, mesto\nPIB, tekući račun…"}
+                        placeholder={tr("tel. 06x xxx xxxx\nUlica i broj, mesto\nPIB, tekući račun…")}
                         onChange={(e) => setBusiness({ details: e.target.value })}
                         onBlur={saveInfo}
                       />
                     </label>
                     <div className="text-[11px] text-steel-500">
                       {saving
-                        ? "Čuvam…"
+                        ? tr("Čuvam…")
                         : infoState === "saved"
-                          ? "Sačuvano za sve ponude ✓"
+                          ? tr("Sačuvano za sve ponude ✓")
                           : infoState === "error"
-                            ? "Nije sačuvano, pokušaj ponovo."
-                            : "Pamti se za sve buduće ponude."}
+                            ? tr("Nije sačuvano, pokušaj ponovo.")
+                            : tr("Pamti se za sve buduće ponude.")}
                     </div>
                   </div>
                   <label className="block">
-                    <span className="label">Opis posla</span>
+                    <span className="label">{tr("Opis posla")}</span>
                     <textarea className="input min-h-16" value={quote.description} onChange={(e) => setQuote({ ...quote, description: e.target.value })} />
                   </label>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block">
-                      <span className="label">Ponuda važi</span>
+                      <span className="label">{tr("Ponuda važi")}</span>
                       <NumberField value={quote.validDays} min={1} max={365} unit="dana" onChange={(validDays) => setQuote({ ...quote, validDays })} />
                     </label>
                     <label className="block">
-                      <span className="label">Rok izrade</span>
+                      <span className="label">{tr("Rok izrade")}</span>
                       <input
                         className="input"
                         value={quote.leadTime}
-                        placeholder="npr. 10 dana"
+                        placeholder={tr("npr. 10 dana")}
                         onChange={(e) => setQuote({ ...quote, leadTime: e.target.value })}
                       />
                     </label>
                   </div>
                   <label className="block">
-                    <span className="label">Napomena za kupca</span>
+                    <span className="label">{tr("Napomena za kupca")}</span>
                     <textarea
                       className="input min-h-16"
                       value={quote.customerNote}
-                      placeholder="npr. Cena ne uključuje farbanje."
+                      placeholder={tr("npr. Cena ne uključuje farbanje.")}
                       onChange={(e) => setQuote({ ...quote, customerNote: e.target.value })}
                     />
                   </label>
-                  <div role="group" aria-label="Cena u ponudi">
-                    <span className="label">Cena u ponudi</span>
+                  <div role="group" aria-label={tr("Cena u ponudi")}>
+                    <span className="label">{tr("Cena u ponudi")}</span>
                     <div className="flex rounded-md border border-steel-700 p-0.5 text-xs">
                       {(
                         [
-                          ["split", "Materijal i izrada posebno"],
-                          ["total", "Samo ukupno"],
+                          ["split", tr("Materijal i izrada posebno")],
+                          ["total", tr("Samo ukupno")],
                         ] as const
                       ).map(([key, label]) => (
                         <button
@@ -245,21 +256,21 @@ export function PrintDialog({
                       ))}
                     </div>
                   </div>
-                  {check("3D izgled", quote.model, (model) => setQuote({ ...quote, model }))}
-                  {check("Skica sa merama", quote.drawing, (drawing) => setQuote({ ...quote, drawing }))}
-                  {wantImage && image === "none" && <p className="text-[11px] text-steel-500">Ovaj uređaj ne može da napravi 3D sliku.</p>}
+                  {check(tr("3D izgled"), quote.model, (model) => setQuote({ ...quote, model }))}
+                  {check(tr("Skica sa merama"), quote.drawing, (drawing) => setQuote({ ...quote, drawing }))}
+                  {wantImage && image === "none" && <p className="text-[11px] text-steel-500">{tr("Ovaj uređaj ne može da napravi 3D sliku.")}</p>}
                   {wantImage && image !== "none" && (
                     <p className="text-[11px] text-steel-500">
                       {recall3D(scene)?.camera
-                        ? "3D slika je iz ugla iz kog je model poslednji put gledan u 3D prikazu."
-                        : "3D slika je iz uobičajenog ugla. Za drugi ugao okreni model u 3D prikazu, pa ponovo otvori štampu."}
+                        ? tr("3D slika je iz ugla iz kog je model poslednji put gledan u 3D prikazu.")
+                        : tr("3D slika je iz uobičajenog ugla. Za drugi ugao okreni model u 3D prikazu, pa ponovo otvori štampu.")}
                     </p>
                   )}
                 </>
               )}
               <p className="rounded-md bg-steel-850 p-3 text-xs leading-relaxed text-steel-400">
-                U prozoru za štampu izaberi štampač ili <b className="text-steel-200">Sačuvaj kao PDF</b>. Na telefonu: Štampaj, pa sačuvaj ili
-                podeli PDF (npr. preko Vibera).
+                {tr("U prozoru za štampu izaberi štampač ili")} <b className="text-steel-200">{tr("Sačuvaj kao PDF")}</b>
+                {tr(". Na telefonu: Štampaj, pa sačuvaj ili podeli PDF (npr. preko Vibera).")}
               </p>
             </div>
 

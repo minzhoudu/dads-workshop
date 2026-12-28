@@ -1,7 +1,8 @@
+import { tr } from "@/lib/i18n";
 import { useState, type MouseEvent } from "react";
 import { sectionMarks, type SectionMarks } from "@/lib/sketch/section2d";
 import { faceSize } from "@/lib/geometry";
-import { number } from "@/lib/format";
+import { toUnit } from "@/lib/format";
 import { pickPosition } from "@/lib/cutlist";
 import { resolveCuts, type MemberCut } from "@/lib/joints";
 import { placeBalloons } from "@/lib/sketch/balloons";
@@ -96,15 +97,15 @@ export function Blueprint({ members, panels = [], profiles, memberPos, highlight
     .map((m, i) => ({ m, pos: memberPos[i], profile: byCode.get(m.profileCode), cut: cuts[i], picked: selSet.has(i) }))
     .filter((d): d is Drawable => !!d.profile);
   const pickedPos = new Set(selected.map((i) => memberPos[i]));
-  const onPick = onSelect
-    ? (pos: number, additive: boolean) => onSelect(pickPosition(memberPos, selected, pos, additive))
-    : undefined;
+  const onPick = onSelect ? (pos: number, additive: boolean) => onSelect(pickPosition(memberPos, selected, pos, additive)) : undefined;
   const onClear = onSelect && selected.length ? () => onSelect([]) : undefined;
 
   if (!drawable.length && !panels.length) {
     return (
-      <div className={`flex h-64 items-center justify-center rounded-lg text-sm ${paper ? "border border-gray-400 text-gray-500" : "blueprint text-sky-200/70"}`}>
-        Projekat još nema delova za crtanje.
+      <div
+        className={`flex h-64 items-center justify-center rounded-lg text-sm ${paper ? "border border-gray-400 text-gray-500" : "blueprint text-sky-200/70"}`}
+      >
+        {tr("Projekat još nema delova za crtanje.")}
       </div>
     );
   }
@@ -250,7 +251,21 @@ function BlueprintView({
       };
     }
     const dir = len2d < 0.5 ? "o" : Math.abs(dy) < 0.5 ? "u" : Math.abs(dx) < 0.5 ? "v" : "o";
-    return { pos, picked, depth, round: false, a, b, center, len2d, dir, holes, fits, sec: sectionMarks(view, m, profile, cut), points: outline(view, m, profile, cut) };
+    return {
+      pos,
+      picked,
+      depth,
+      round: false,
+      a,
+      b,
+      center,
+      len2d,
+      dir,
+      holes,
+      fits,
+      sec: sectionMarks(view, m, profile, cut),
+      points: outline(view, m, profile, cut),
+    };
   });
   shapes.sort((s1, s2) => s1.depth - s2.depth);
 
@@ -287,20 +302,24 @@ function BlueprintView({
       <figcaption className={`flex items-center justify-between border-b px-3 py-1.5 text-xs uppercase tracking-widest ${pal.caption}`}>
         <span>{view.title}</span>
         <span className={`flex items-center gap-2 ${pal.captionNote}`}>
-          {big && "točkić zumira, prevlačenje pomera ·"} mere u mm
+          {tr("{0} mere u mm", big && tr("točkić zumira, prevlačenje pomera ·"))}
           {big && (
             <>
-              <button className={TOOL} onClick={() => zoom(1 / 1.5)} aria-label="Približi">
+              <button className={TOOL} onClick={() => zoom(1 / 1.5)} aria-label={tr("Približi")}>
                 +
               </button>
-              <button className={TOOL} onClick={() => zoom(1.5)} aria-label="Udalji">
+              <button className={TOOL} onClick={() => zoom(1.5)} aria-label={tr("Udalji")}>
                 −
               </button>
             </>
           )}
           {onBig && (
-            <button className={`${TOOL} normal-case`} onClick={() => onBig(!big)} title={big ? "Opet svi izgledi" : "Samo ovaj izgled, preko cele širine"}>
-              {big ? "✕ svi izgledi" : "⤢ uvećaj"}
+            <button
+              className={`${TOOL} normal-case`}
+              onClick={() => onBig(!big)}
+              title={big ? tr("Opet svi izgledi") : tr("Samo ovaj izgled, preko cele širine")}
+            >
+              {big ? tr("✕ svi izgledi") : tr("⤢ uvećaj")}
             </button>
           )}
         </span>
@@ -363,7 +382,17 @@ function BlueprintView({
                   />
                 ))}
                 {s.holes.circles.map((h, k) => (
-                  <circle key={k} cx={h.c[0]} cy={h.c[1]} r={h.r} fill="none" stroke={common.stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+                  <circle
+                    key={k}
+                    cx={h.c[0]}
+                    cy={h.c[1]}
+                    r={h.r}
+                    fill="none"
+                    stroke={common.stroke}
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
                 ))}
                 {s.holes.lines.map((h, k) => (
                   <line
@@ -395,16 +424,16 @@ function BlueprintView({
           })}
         </g>
 
-        <DimH x1={minX} x2={maxX} y={maxY + gap} fs={fs} label={number(w)} colors={pal.dims} />
-        <DimV y1={minY} y2={maxY} x={minX - gap} fs={fs} label={number(h)} colors={pal.dims} />
+        <DimH x1={minX} x2={maxX} y={maxY + gap} fs={fs} label={toUnit(w)} colors={pal.dims} />
+        <DimV y1={minY} y2={maxY} x={minX - gap} fs={fs} label={toUnit(h)} colors={pal.dims} />
         {showChainU &&
-          chainU.slice(1).map((x, i) => (
-            <DimH key={`cu${i}`} x1={chainU[i]} x2={x} y={minY - gap} fs={fs * 0.8} label={number(x - chainU[i])} light colors={pal.dims} />
-          ))}
+          chainU
+            .slice(1)
+            .map((x, i) => <DimH key={`cu${i}`} x1={chainU[i]} x2={x} y={minY - gap} fs={fs * 0.8} label={toUnit(x - chainU[i])} light colors={pal.dims} />)}
         {showChainV &&
-          chainV.slice(1).map((y, i) => (
-            <DimV key={`cv${i}`} y1={chainV[i]} y2={y} x={maxX + gap} fs={fs * 0.8} label={number(y - chainV[i])} light colors={pal.dims} />
-          ))}
+          chainV
+            .slice(1)
+            .map((y, i) => <DimV key={`cv${i}`} y1={chainV[i]} y2={y} x={maxX + gap} fs={fs * 0.8} label={toUnit(y - chainV[i])} light colors={pal.dims} />)}
 
         {balloons.map((s) => (
           <g key={`b${s.pos}`} {...pickProps(s.pos)}>
@@ -417,15 +446,7 @@ function BlueprintView({
               strokeWidth={pickedPos.has(s.pos) ? 2 : 1}
               vectorEffect="non-scaling-stroke"
             />
-            <text
-              x={s.x}
-              y={s.y}
-              fontSize={s.pos > 99 ? fs * 0.75 : fs}
-              fill={pal.balloonText}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontWeight={600}
-            >
+            <text x={s.x} y={s.y} fontSize={s.pos > 99 ? fs * 0.75 : fs} fill={pal.balloonText} textAnchor="middle" dominantBaseline="central" fontWeight={600}>
               {s.pos}
             </text>
           </g>

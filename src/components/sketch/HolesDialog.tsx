@@ -1,10 +1,11 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
 import { distance } from "@/lib/geometry";
-import { number, plural } from "@/lib/format";
+import { plural, toUnit } from "@/lib/format";
 import { DEFAULT_HOLE_D, drillSides, holeSpans, rowPositions, sideFacing, SIDE_ORDER, wallsOnLine } from "@/lib/holes";
 import type { Hole, MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { drill } from "@/lib/viewer3d/drill";
@@ -12,12 +13,24 @@ import { BarPreview, type Spot } from "./BarPreview";
 
 /** The side a hole is drilled from, as said in the window: "odozgo" for a hole drilled from above. */
 const FROM: Record<string, string> = {
-  gore: "odozgo",
-  dole: "odozdo",
-  levo: "s leva",
-  desno: "s desna",
-  spreda: "spreda",
-  pozadi: "pozadi",
+  get gore() {
+    return tr("odozgo");
+  },
+  get dole() {
+    return tr("odozdo");
+  },
+  get levo() {
+    return tr("s leva");
+  },
+  get desno() {
+    return tr("s desna");
+  },
+  get spreda() {
+    return tr("spreda");
+  },
+  get pozadi() {
+    return tr("pozadi");
+  },
 };
 
 const btn = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:opacity-40";
@@ -149,18 +162,18 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
     const p = byCode.get(m.profileCode);
     const missed = p && holeSpans(p, h).length === 0;
     return [
-      `Ø${number(h.d)}`,
-      `${number(h.at)} mm od A`,
+      `Ø${toUnit(h.d)}`,
+      tr("{0} mm od A", toUnit(h.at)),
       s ? FROM[s.word] : "",
-      h.off ? `pomereno ${number(h.off)} mm` : "",
-      h.through ? "prolazna" : "",
-      missed ? "⚠ promašuje profil" : "",
+      h.off ? tr("pomereno {0} mm", toUnit(h.off)) : "",
+      h.through ? tr("prolazna") : "",
+      missed ? tr("⚠ promašuje profil") : "",
     ]
       .filter(Boolean)
       .join(" · ");
   };
 
-  const name = single ? first?.label || "izabrani deo" : `${list.length} izabranih delova`;
+  const name = single ? first?.label || tr("izabrani deo") : tr("{0} izabranih delova", list.length);
   const holes = single ? (first?.holes ?? []) : [];
   const total = pieces.reduce((s, m) => s + (m.holes?.length ?? 0), 0);
   // The bar drawn: the one drilled, seen from the side the row is drilled from (or the side of the hole being changed).
@@ -181,7 +194,7 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
       shape: "hole",
       picked: single && k === editK,
       bad: missed(h),
-      title: `Ø${number(h.d)} · ${number(h.at)} mm od A`,
+      title: tr("Ø{0} · {1} mm od A", toUnit(h.d), toUnit(h.at)),
       onPick: single ? () => pickOne(k) : undefined,
     })),
     ...(shown && canAdd ? rowOn(shown) : []).map((h, k): Spot => ({ key: `n${k}`, at: h.at, off: h.off, d: h.d, shape: "hole", fresh: true, bad: missed(h) })),
@@ -189,10 +202,10 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
   const viewWord = shown && view ? drillSides(shown).find((x) => x.axis === view.axis && x.side === view.side)?.word : undefined;
 
   return (
-    <Modal label="Rupe" className="max-w-3xl" onClose={onClose} onSubmit={finish}>
-      <h2 className="card-title">Rupe · {name}</h2>
+    <Modal label={tr("Rupe")} className="max-w-3xl" onClose={onClose} onSubmit={finish}>
+      <h2 className="card-title">{tr("Rupe · {0}", name)}</h2>
       {!first ? (
-        <p className="text-sm text-steel-400">Izabrani delovi više ne postoje.</p>
+        <p className="text-sm text-steel-400">{tr("Izabrani delovi više ne postoje.")}</p>
       ) : (
         <>
           {shown && view && (
@@ -203,22 +216,22 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
               spots={spots}
               legend={
                 <>
-                  <span className="text-spark-400">●</span> nove · <span className="text-steel-200">○</span> postojeće
-                  {elsewhere > 0 && ` · još ${elsewhere} na drugim stranama`}
+                  <span className="text-spark-400">●</span> {tr("nove ·")} <span className="text-steel-200">○</span>{" "}
+                  {tr("postojeće{0}", elsewhere > 0 && ` ${tr("· još {0} na drugim stranama", elsewhere)}`)}
                 </>
               }
-              caption={`${viewWord ? `Gledano ${FROM[viewWord]}` : "Strana koja se buši"}${single ? "" : ` · prikazan ${shown.label || "prvi deo"}, isto ide u svih ${drilledPieces}`}`}
+              caption={`${viewWord ? tr("Gledano {0}", FROM[viewWord]) : tr("Strana koja se buši")}${single ? "" : ` ${tr("· prikazan {0}, isto ide u svih {1}", shown.label || tr("prvi deo"), drilledPieces)}`}`}
             />
           )}
 
           <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Postojeće rupe</div>
+            <div className="text-xs font-bold uppercase tracking-wide text-spark-400">{tr("Postojeće rupe")}</div>
             <div className="text-xs text-steel-400">
               {total
-                ? `${total} ${plural(total, "rupa", "rupe", "rupa")}${single ? "" : ` u ${list.length} izabranih delova`}`
+                ? `${total} ${plural(total, "rupa", "rupe", "rupa")}${single ? "" : ` ${tr("u {0} izabranih delova", list.length)}`}`
                 : single
-                  ? "Ovaj deo još nema rupa."
-                  : "Izabrani delovi još nemaju rupa."}
+                  ? tr("Ovaj deo još nema rupa.")
+                  : tr("Izabrani delovi još nemaju rupa.")}
             </div>
             {total > 0 && (
               <button
@@ -229,7 +242,7 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
                   setPieceHoles(() => []);
                 }}
               >
-                Obriši sve{single ? "" : " u izabranim"}
+                {tr("Obriši sve{0}", single ? "" : ` ${tr("u izabranim")}`)}
               </button>
             )}
           </div>
@@ -242,7 +255,7 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
                     <button
                       type="button"
                       className={`rounded px-1.5 hover:bg-steel-800 ${editK === k ? "text-spark-300" : "text-steel-400 hover:text-steel-100"}`}
-                      title="Izmeni ovu rupu"
+                      title={tr("Izmeni ovu rupu")}
                       onClick={() => pickOne(k)}
                     >
                       ✎
@@ -250,7 +263,7 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
                     <button
                       type="button"
                       className="rounded px-1.5 text-steel-400 hover:bg-steel-800 hover:text-red-300"
-                      title="Obriši ovu rupu"
+                      title={tr("Obriši ovu rupu")}
                       onClick={() => {
                         setEditK(null);
                         setPieceHoles((m) => (m.holes ?? []).filter((_, j) => j !== k));
@@ -284,12 +297,12 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
                 }}
                 disabled={!sides.length}
               />
-              Nove rupe
+              {tr("Nove rupe")}
             </label>
             {adding && (
               <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-3">
                 <label className="block">
-                  <span className="label">Buši se</span>
+                  <span className="label">{tr("Buši se")}</span>
                   <select className="input" value={chosen ?? ""} onChange={(e) => setWord(e.target.value)}>
                     {sides.map((w) => (
                       <option key={w} value={w}>
@@ -299,51 +312,52 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
                   </select>
                 </label>
                 <label className="block w-24">
-                  <span className="label">Prečnik</span>
+                  <span className="label">{tr("Prečnik")}</span>
                   <NumberField value={d} min={1} max={100} unit="Ø" onChange={setD} />
                 </label>
                 <label className="block w-20">
-                  <span className="label">Broj</span>
+                  <span className="label">{tr("Broj")}</span>
                   <NumberField value={count} min={1} max={100} onChange={(v) => setCount(Math.max(1, Math.round(v)))} />
                 </label>
                 <label className="block w-28">
-                  <span className="label">{even ? "Od oba kraja" : "Prva od kraja A"}</span>
+                  <span className="label">{even ? tr("Od oba kraja") : tr("Prva od kraja A")}</span>
                   <NumberField value={from} min={0} max={30000} unit="mm" onChange={setFrom} />
                 </label>
                 {!even && count > 1 && (
                   <label className="block w-28">
-                    <span className="label">Razmak</span>
+                    <span className="label">{tr("Razmak")}</span>
                     <NumberField value={step} min={1} max={30000} unit="mm" onChange={setStep} />
                   </label>
                 )}
                 <label className="block w-28">
-                  <span className="label" title="Pomeraj rupe od sredine stranice, poprečno (npr. bliže ivici ugaonika)">
-                    Pomeraj od sredine
+                  <span className="label" title={tr("Pomeraj rupe od sredine stranice, poprečno (npr. bliže ivici ugaonika)")}>
+                    {tr("Pomeraj od sredine")}
                   </span>
                   <NumberField value={off} min={-500} max={500} unit="mm" onChange={setOff} />
                 </label>
                 <label
                   className="flex items-center gap-1.5 pb-2 text-xs text-steel-300"
-                  title="Rupe raspoređene ravnomerno, sa istim razmakom od oba kraja (jedna rupa ide na sredinu)"
+                  title={tr("Rupe raspoređene ravnomerno, sa istim razmakom od oba kraja (jedna rupa ide na sredinu)")}
                 >
                   <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} />
-                  Ravnomerno, jednako od oba kraja
+                  {tr("Ravnomerno, jednako od oba kraja")}
                 </label>
                 {twoWalls && !further && (
-                  <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title="Burgija prolazi kroz oba zida cevi">
+                  <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300" title={tr("Burgija prolazi kroz oba zida cevi")}>
                     <input type="checkbox" checked={through} onChange={(e) => setThrough(e.target.checked)} />
-                    Prolazna (kroz oba zida)
+                    {tr("Prolazna (kroz oba zida)")}
                   </label>
                 )}
                 {beyond && (
                   <label
                     className="flex items-center gap-1.5 pb-2 text-xs text-steel-300"
-                    title="Rupa ide kroz celu šipku i dalje kroz šipke i ploče koje leže uz nju, u istoj liniji (za zavrtanj kroz dva dela)"
+                    title={tr("Rupa ide kroz celu šipku i dalje kroz šipke i ploče koje leže uz nju, u istoj liniji (za zavrtanj kroz dva dela)")}
                   >
-                    <input type="checkbox" checked={further} onChange={(e) => setFurther(e.target.checked)} />I kroz deo ispod
+                    <input type="checkbox" checked={further} onChange={(e) => setFurther(e.target.checked)} />
+                    {tr("I kroz deo ispod")}
                   </label>
                 )}
-                {misses && <div className="pb-2 text-xs text-red-300">Na tom pomeraju rupa promašuje profil.</div>}
+                {misses && <div className="pb-2 text-xs text-red-300">{tr("Na tom pomeraju rupa promašuje profil.")}</div>}
               </div>
             )}
           </div>
@@ -355,17 +369,17 @@ export function HolesDialog({ members, indices, byCode, onChange, beyond, editHo
           <button
             type="button"
             className="btn btn-ghost mr-auto"
-            title="Ove rupe ostaju, pa se može podesiti još jedan red (npr. sa druge strane)"
+            title={tr("Ove rupe ostaju, pa se može podesiti još jedan red (npr. sa druge strane)")}
             onClick={keepRow}
           >
-            + Zadrži ove i dodaj još
+            {tr("+ Zadrži ove i dodaj još")}
           </button>
         )}
         <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Otkaži
+          {tr("Otkaži")}
         </button>
         <button type="submit" className="btn btn-primary">
-          {added ? `Gotovo · ${added} ${plural(added, "nova rupa", "nove rupe", "novih rupa")}` : "Gotovo"}
+          {added ? tr("Gotovo · {0} {1}", added, plural(added, "nova rupa", "nove rupe", "novih rupa")) : tr("Gotovo")}
         </button>
       </div>
     </Modal>
@@ -399,15 +413,15 @@ function HoleEditor({
   return (
     <div className="mt-1.5 mb-2 flex flex-wrap items-end gap-x-3 gap-y-2 rounded-md border border-spark-500/40 bg-steel-950/60 p-2.5">
       <label className="block w-24">
-        <span className="label">Prečnik</span>
+        <span className="label">{tr("Prečnik")}</span>
         <NumberField value={hole.d} min={1} max={100} unit="Ø" onChange={(d) => onChange({ d })} />
       </label>
       <label className="block w-28">
-        <span className="label">Od kraja A</span>
+        <span className="label">{tr("Od kraja A")}</span>
         <NumberField value={hole.at} min={0} max={len} unit="mm" onChange={(at) => onChange({ at })} />
       </label>
       <label className="block w-28">
-        <span className="label">Od kraja B</span>
+        <span className="label">{tr("Od kraja B")}</span>
         <NumberField
           value={Math.round((len - hole.at) * 10) / 10}
           min={0}
@@ -417,7 +431,7 @@ function HoleEditor({
         />
       </label>
       <label className="block">
-        <span className="label">Buši se</span>
+        <span className="label">{tr("Buši se")}</span>
         <select
           className="input"
           value={`${hole.axis}${hole.side}`}
@@ -434,17 +448,17 @@ function HoleEditor({
         </select>
       </label>
       <label className="block w-28">
-        <span className="label">Pomeraj od sredine</span>
+        <span className="label">{tr("Pomeraj od sredine")}</span>
         <NumberField value={hole.off ?? 0} min={-500} max={500} unit="mm" onChange={(off) => onChange({ off })} />
       </label>
       {twoWalls && (
         <label className="flex items-center gap-1.5 pb-2 text-xs text-steel-300">
           <input type="checkbox" checked={!!hole.through} onChange={(e) => onChange({ through: e.target.checked })} />
-          Prolazna
+          {tr("Prolazna")}
         </label>
       )}
       <button type="button" className={btn} onClick={onDone}>
-        ✓ U redu
+        {tr("✓ U redu")}
       </button>
     </div>
   );

@@ -1,3 +1,5 @@
+import { tr } from "@/lib/i18n";
+import { roundLength } from "./format";
 import { holesNote, holesOn, holesSignature } from "./holes";
 import { resolveCuts, sectionFrame, type MemberCut } from "./joints";
 import type { MemberDraft, ProfileLite, Vec3 } from "./types";
@@ -25,7 +27,7 @@ export interface Position {
 }
 
 /** "levi/desni par sa poz. 3": a piece that looks like another one but is its mirror image. */
-export const twinNote = (p: Position) => (p.twin ? `levi/desni par sa poz. ${p.twin}` : "");
+export const twinNote = (p: Position) => (p.twin ? tr("levi/desni par sa poz. {0}", p.twin) : "");
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -53,8 +55,8 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
       return;
     }
     const cut = cuts[i];
-    const len = Math.round(cut.longMm);
-    const shortMm = Math.round(cut.shortMm);
+    const len = roundLength(cut.longMm);
+    const shortMm = roundLength(cut.shortMm);
     const angles = [angle(cut.a.angle), angle(cut.b.angle)].sort((x, y) => y - x) as [number, number];
     // Steel weight follows the centreline: what a miter adds on the outside it takes from the inside.
     const kg = (cut.centreMm / 1000) * profile.weightKgPerM;
@@ -73,7 +75,18 @@ export function buildPositions(members: MemberDraft[], profiles: ProfileLite[]) 
       existing.weightKg += kg;
       if (!existing.labels.includes(m.label)) existing.labels.push(m.label);
     } else {
-      map.set(key, { profile, lengthMm: len, shortMm, angles, cutKind: kind, quantity: 1, labels: [m.label], weightKg: kg, holes: holesNote(holes, profile, cut.centreMm), holeCount: holes.length });
+      map.set(key, {
+        profile,
+        lengthMm: len,
+        shortMm,
+        angles,
+        cutKind: kind,
+        quantity: 1,
+        labels: [m.label],
+        weightKg: kg,
+        holes: holesNote(holes, profile, cut.centreMm),
+        holeCount: holes.length,
+      });
     }
   });
 

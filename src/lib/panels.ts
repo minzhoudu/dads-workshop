@@ -1,3 +1,4 @@
+import { localName, tr } from "@/lib/i18n";
 import { within } from "@/lib/assembly";
 import { resolveCuts, sectionFrame, sectionPoints } from "./joints";
 import { cutArea, holesSummary, outlinePoints, type Pt } from "./plates";
@@ -27,17 +28,98 @@ export interface PanelMaterial {
 }
 
 export const PANEL_MATERIALS: PanelMaterial[] = [
-  { code: "LIM_15_1000x2000", label: "Crni lim 1,5 mm", kind: "lim", thicknessMm: 1.5, sheet: [2000, 1000], kgPerM2: 11.8 },
-  { code: "LIM_2_1000x2000", label: "Crni lim 2 mm", kind: "lim", thicknessMm: 2, sheet: [2000, 1000], kgPerM2: 15.7 },
-  { code: "LIM_3_1250x2500", label: "Crni lim 3 mm", kind: "lim", thicknessMm: 3, sheet: [2500, 1250], kgPerM2: 23.6 },
-  { code: "LIM_REBRASTI_4", label: "Rebrasti lim 4/6 mm", kind: "rebrasti", thicknessMm: 4, sheet: [2000, 1000], kgPerM2: 33.8 },
-  { code: "TR_LIM", label: "Trapezni lim 0,5 mm", kind: "trapezni", thicknessMm: 0.5, sheet: null, kgPerM2: 4.5 },
-  { code: "POLIKARBONAT_10", label: "Polikarbonat 10 mm", kind: "polikarbonat", thicknessMm: 10, sheet: [6000, 2100], kgPerM2: 1.7 },
-  { code: "SPER_VODO_15", label: "Vodootporna šperploča 15 mm", kind: "drvo", thicknessMm: 15, sheet: [2500, 1250], kgPerM2: 10 },
-  { code: "OSB_15", label: "OSB ploča 15 mm", kind: "drvo", thicknessMm: 15, sheet: [2500, 1250], kgPerM2: 9.5 },
+  {
+    code: "LIM_15_1000x2000",
+    get label() {
+      return localName("Crni lim 1,5 mm");
+    },
+    kind: "lim",
+    thicknessMm: 1.5,
+    sheet: [2000, 1000],
+    kgPerM2: 11.8,
+  },
+  {
+    code: "LIM_2_1000x2000",
+    get label() {
+      return localName("Crni lim 2 mm");
+    },
+    kind: "lim",
+    thicknessMm: 2,
+    sheet: [2000, 1000],
+    kgPerM2: 15.7,
+  },
+  {
+    code: "LIM_3_1250x2500",
+    get label() {
+      return localName("Crni lim 3 mm");
+    },
+    kind: "lim",
+    thicknessMm: 3,
+    sheet: [2500, 1250],
+    kgPerM2: 23.6,
+  },
+  {
+    code: "LIM_REBRASTI_4",
+    get label() {
+      return localName("Rebrasti lim 4/6 mm");
+    },
+    kind: "rebrasti",
+    thicknessMm: 4,
+    sheet: [2000, 1000],
+    kgPerM2: 33.8,
+  },
+  {
+    code: "TR_LIM",
+    get label() {
+      return localName("Trapezni lim 0,5 mm");
+    },
+    kind: "trapezni",
+    thicknessMm: 0.5,
+    sheet: null,
+    kgPerM2: 4.5,
+  },
+  {
+    code: "POLIKARBONAT_10",
+    get label() {
+      return localName("Polikarbonat 10 mm");
+    },
+    kind: "polikarbonat",
+    thicknessMm: 10,
+    sheet: [6000, 2100],
+    kgPerM2: 1.7,
+  },
+  {
+    code: "SPER_VODO_15",
+    get label() {
+      return localName("Vodootporna šperploča 15 mm");
+    },
+    kind: "drvo",
+    thicknessMm: 15,
+    sheet: [2500, 1250],
+    kgPerM2: 10,
+  },
+  {
+    code: "OSB_15",
+    get label() {
+      return localName("OSB ploča 15 mm");
+    },
+    kind: "drvo",
+    thicknessMm: 15,
+    sheet: [2500, 1250],
+    kgPerM2: 9.5,
+  },
 ];
 
-const FALLBACK: PanelMaterial = { code: "", label: "Ploča", kind: "lim", thicknessMm: 2, sheet: null, kgPerM2: 15.7 };
+const FALLBACK: PanelMaterial = {
+  code: "",
+  get label() {
+    return tr("Ploča");
+  },
+  kind: "lim",
+  thicknessMm: 2,
+  sheet: null,
+  kgPerM2: 15.7,
+};
 
 export function panelMaterial(code: string): PanelMaterial {
   return PANEL_MATERIALS.find((m) => m.code === code) ?? { ...FALLBACK, code, label: code };
@@ -110,7 +192,7 @@ export interface FillPlan {
 export function sideWord(n: Vec3): string {
   const k = [0, 1, 2].reduce((best, i) => (Math.abs(n[i]) > Math.abs(n[best]) ? i : best), 0);
   const pos = n[k] > 0;
-  return k === 1 ? (pos ? "gore" : "dole") : k === 2 ? (pos ? "napred" : "nazad") : pos ? "desno" : "levo";
+  return tr([pos ? "desno" : "levo", pos ? "gore" : "dole", pos ? "napred" : "nazad"][k]);
 }
 
 /**
@@ -127,7 +209,7 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
     const f = m && sectionFrame(m.a, m.b, m);
     return p && f ? [{ i, m, p, f }] : [];
   });
-  if (bars.length < 2) return { error: "Izaberi bar dve šipke koje okružuju polje (npr. sve četiri strane rama)." };
+  if (bars.length < 2) return { error: tr("Izaberi bar dve šipke koje okružuju polje (npr. sve četiri strane rama).") };
 
   // The plane: the two most different directions among the bars; for parallel bars, the direction across them.
   let n: Vec3 | null = null;
@@ -150,7 +232,7 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
       const across = sub(w, mul(d, dot(w, d)));
       if (len(across) > (far ? len(far) : 1)) far = across;
     }
-    if (!far) return { error: "Izabrane šipke leže jedna na drugoj, pa ne okružuju nikakvo polje." };
+    if (!far) return { error: tr("Izabrane šipke leže jedna na drugoj, pa ne okružuju nikakvo polje.") };
     n = unit(cross(d, far));
   }
   // Up for a lying panel; otherwise the positive direction of the axis it faces.
@@ -187,7 +269,7 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
   const centres = boxes.map((b) => b.c[2]);
   const spread = Math.max(...centres) - Math.min(...centres);
   if (spread > Math.max(...boxes.map((b) => b.size)) + 1) {
-    return { error: "Izabrane šipke nisu u istoj ravni (npr. uz ram je izabrana i noga). Izaberi samo šipke koje okružuju polje." };
+    return { error: tr("Izabrane šipke nisu u istoj ravni (npr. uz ram je izabrana i noga). Izaberi samo šipke koje okružuju polje.") };
   }
 
   // The opening: between the inner faces of the bars on either side of the middle; an open side
@@ -227,7 +309,7 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
     build(place, material, inset) {
       const over = place.startsWith("over");
       if (!over && splitter) {
-        return { error: "Preko sredine polja ide šipka, pa tu ima više otvora. Ispuni svaki otvor posebno: alatom Ploča klikni unutar svakog otvora." };
+        return { error: tr("Preko sredine polja ide šipka, pa tu ima više otvora. Ispuni svaki otvor posebno: alatom Ploča klikni unutar svakog otvora.") };
       }
       const [a0, a1] = over ? outer(0) : inner(0);
       const [b0, b1] = over ? outer(1) : inner(1);
@@ -237,7 +319,9 @@ export function planFill(members: MemberDraft[], byCode: Map<string, ProfileLite
       const y1 = b1 - inset;
       if (x1 - x0 < 5 || y1 - y0 < 5) {
         return {
-          error: over ? "Polje je premalo za ploču." : "Između izabranih šipki nema otvora. Izaberi šipke sa svih strana polja ili stavi ploču preko rama.",
+          error: over
+            ? tr("Polje je premalo za ploču.")
+            : tr("Između izabranih šipki nema otvora. Izaberi šipke sa svih strana polja ili stavi ploču preko rama."),
         };
       }
       const level = place === "over+" || place === "inside+" ? hi[2] : place === "over-" || place === "inside-" ? lo[2] : middle;
@@ -573,13 +657,13 @@ export function panelItems(panels: PanelDraft[], catalog: CatalogItemLite[]) {
     if (c.unit === "m²") {
       // Sold by area in the price list even though a sheet size is known: buy the area.
       const qty = Math.ceil(panels.filter((p) => p.material === catalogCode).reduce((s, p) => s + panelSize(p).areaM2, 0) * 10 - 1e-9) / 10;
-      return [{ catalogCode: c.code, name: `${c.name} (ploče)`, quantity: qty, unit: c.unit, unitPrice: c.unitPrice, generated: true }];
+      return [{ catalogCode: c.code, name: tr("{0} (ploče)", c.name), quantity: qty, unit: c.unit, unitPrice: c.unitPrice, generated: true }];
     }
-    if (quantity > 0) out.push({ catalogCode: c.code, name: `${c.name} (ploče)`, quantity, unit: c.unit, unitPrice: c.unitPrice, generated: true });
+    if (quantity > 0) out.push({ catalogCode: c.code, name: tr("{0} (ploče)", c.name), quantity, unit: c.unit, unitPrice: c.unitPrice, generated: true });
     if (cutM2 > 0 && sheet) {
       // The sheet's price spread over its area.
       const perM2 = Math.round(c.unitPrice / ((sheet[0] * sheet[1]) / 1e6));
-      out.push({ catalogCode: c.code, name: `${c.name} (delovi po m²)`, quantity: cutM2, unit: "m²", unitPrice: perM2, generated: true });
+      out.push({ catalogCode: c.code, name: tr("{0} (delovi po m²)", c.name), quantity: cutM2, unit: "m²", unitPrice: perM2, generated: true });
     }
     return out;
   });
@@ -622,7 +706,7 @@ export function panelRows(panels: PanelDraft[]): PanelRow[] {
     const [w, h] = [Math.round(Math.max(s.w, s.h)), Math.round(Math.min(s.w, s.h))];
     const key = panelKey(p);
     const mat = panelMaterial(p.material);
-    const note = p.cut ? [p.cut.shape === "circle" ? "krug" : "sečeno", holesSummary(p.cut.holes)].filter(Boolean).join(", ") : "";
+    const note = p.cut ? [p.cut.shape === "circle" ? tr("krug") : tr("sečeno"), holesSummary(p.cut.holes)].filter(Boolean).join(", ") : "";
     const row = rows.get(key) ?? { material: p.material, label: mat.label, names: [], w, h, note, count: 0, areaM2: 0, kg: 0, indices: [] };
     const real = panelArea(p);
     row.count += 1;
@@ -635,14 +719,17 @@ export function panelRows(panels: PanelDraft[]): PanelRow[] {
   return [...rows.values()].sort((a, b) => a.label.localeCompare(b.label) || b.w * b.h - a.w * a.h);
 }
 
+/** The names the app gives to panels, in either language. */
+export const PANEL_LABEL = /^(?:Ploča|Panel) (\d+)$/;
+
 /** A name for a new panel: "Ploča N", one past the highest such number in use. */
 export function nextPanelLabel(panels: PanelDraft[]): string {
   let n = 0;
   for (const p of panels) {
-    const m = /^Ploča (\d+)$/.exec(p.label);
+    const m = PANEL_LABEL.exec(p.label);
     if (m) n = Math.max(n, Number(m[1]));
   }
-  return `Ploča ${n + 1}`;
+  return tr("Ploča {0}", n + 1);
 }
 
 // ---- 2D ----

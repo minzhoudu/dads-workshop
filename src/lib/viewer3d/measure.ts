@@ -3,7 +3,23 @@ import { sectionFrame, type MemberCut } from "@/lib/joints";
 import { panelFaces, panelPoint, panelSize } from "@/lib/panels";
 import { outlinePoints, type Pt } from "@/lib/plates";
 import type { MemberDraft, PanelDraft, ProfileLite, Vec3 } from "@/lib/types";
-import { barAt, alongBar, EDGE_PX, guideAt, hit, linesCross, nearRay, POINT_PX, pxFrom, through, type Candidate, type Eye, type Hit, type Ray, type SnapScene } from "./infer";
+import {
+  barAt,
+  alongBar,
+  EDGE_PX,
+  guideAt,
+  hit,
+  linesCross,
+  nearRay,
+  POINT_PX,
+  pxFrom,
+  through,
+  type Candidate,
+  type Eye,
+  type Hit,
+  type Ray,
+  type SnapScene,
+} from "./infer";
 import { add, clamp, dot, len, linesMeet, mul, roundPoint, sub, unitVector } from "./vec";
 
 /*
@@ -41,7 +57,13 @@ const MIN_MIDDLE = 8;
 const ROUNDING = Math.cos((20 * Math.PI) / 180);
 
 /** The points and edges of the bars and plates in `snaps`. */
-export function measureScene(snaps: SnapScene, members: MemberDraft[], panels: PanelDraft[], byCode: Map<string, ProfileLite>, cuts: MemberCut[]): MeasureScene {
+export function measureScene(
+  snaps: SnapScene,
+  members: MemberDraft[],
+  panels: PanelDraft[],
+  byCode: Map<string, ProfileLite>,
+  cuts: MemberCut[],
+): MeasureScene {
   const points: MeasurePoint[] = [];
   const edges: Edge[] = [];
   const point = (p: Vec3, label: string, corner: boolean, slack = 3, bias = 0) => points.push({ p, label, corner, slack, bias });
@@ -240,7 +262,8 @@ export function lineAt(eye: Eye, scene: MeasureScene, x: number, y: number): Lin
   const front = frontOf(ray, scene.snaps);
   const on = edgeAt(eye, ray, x, y, scene.edges, front);
   // The edges of a rounded corner are only steps of it.
-  if (on && len(sub(on.edge.b, on.edge.a)) >= MIN_MIDDLE) return { a: on.edge.a, b: on.edge.b, p: on.p, label: on.edge.label === "na ivici" ? "ivica šipke" : on.edge.label };
+  if (on && len(sub(on.edge.b, on.edge.a)) >= MIN_MIDDLE)
+    return { a: on.edge.a, b: on.edge.b, p: on.p, label: on.edge.label === "na ivici" ? "ivica šipke" : on.edge.label };
   const line = guideAt(eye, ray, x, y, scene.snaps);
   if (line) return { a: add(line.p, mul(line.g.dir, -GUIDE_ARM)), b: add(line.p, mul(line.g.dir, GUIDE_ARM)), p: line.p, label: "pomoćna linija" };
   const bar = front?.s.kind === "plate" ? null : barAt(eye, ray, x, y, scene.snaps.bars, front);
@@ -250,7 +273,14 @@ export function lineAt(eye: Eye, scene: MeasureScene, x: number, y: number): Lin
 /** The point under the pointer an angle can have its corner at. */
 export function cornerOfAngle(eye: Eye, scene: MeasureScene, x: number, y: number): MeasureSpot | null {
   const ray = eye.ray(x, y);
-  const c = nearest(eye, ray, x, y, scene.points.filter((q) => q.corner), frontOf(ray, scene.snaps))?.c;
+  const c = nearest(
+    eye,
+    ray,
+    x,
+    y,
+    scene.points.filter((q) => q.corner),
+    frontOf(ray, scene.snaps),
+  )?.c;
   return c ? { p: c.p, label: c.label } : null;
 }
 

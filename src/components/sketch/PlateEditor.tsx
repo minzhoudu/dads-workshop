@@ -1,9 +1,10 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
-import { number, plural } from "@/lib/format";
+import { number, plural, toUnit } from "@/lib/format";
 import { MAX_LABEL, MAX_PLATE_HOLES } from "@/lib/limits";
 import { PANEL_MATERIALS, panelMaterial } from "@/lib/panels";
 import { cutArea, cutPoints, fitCut, holesSummary, patternHoles, rectCut, resizeCut, type HolePattern, type HolePatternInput } from "@/lib/plates";
@@ -14,14 +15,35 @@ import { PlateDrawing } from "./PlateDrawing";
 type Corner = "sharp" | "bevel" | "round";
 
 const PATTERNS: { key: HolePattern; label: string }[] = [
-  { key: "corners", label: "4 u uglovima" },
-  { key: "centre", label: "Jedna u sredini" },
-  { key: "row", label: "Red rupa" },
-  { key: "circle", label: "Na krugu" },
+  {
+    key: "corners",
+    get label() {
+      return tr("4 u uglovima");
+    },
+  },
+  {
+    key: "centre",
+    get label() {
+      return tr("Jedna u sredini");
+    },
+  },
+  {
+    key: "row",
+    get label() {
+      return tr("Red rupa");
+    },
+  },
+  {
+    key: "circle",
+    get label() {
+      return tr("Na krugu");
+    },
+  },
 ];
 
 const btn = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:opacity-40";
-const tab = (on: boolean) => `rounded-md px-3 py-1.5 text-xs font-semibold ${on ? "bg-spark-500 text-steel-950" : "bg-steel-800 text-steel-300 hover:text-steel-100"}`;
+const tab = (on: boolean) =>
+  `rounded-md px-3 py-1.5 text-xs font-semibold ${on ? "bg-spark-500 text-steel-950" : "bg-steel-800 text-steel-300 hover:text-steel-100"}`;
 const r1 = (v: number) => Math.round(v * 10) / 10 || 0;
 const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
 const unit = (a: Vec3): Vec3 => {
@@ -75,7 +97,15 @@ export function PlateEditor({
   const [selHole, setSelHole] = useState<number | null>(null);
   const [place, setPlace] = useState(places?.[0]?.key ?? "");
   const [cornerSize, setCornerSize] = useState(10);
-  const [holes, setHoles] = useState<HolePatternInput>({ pattern: "corners", d: 13, margin: 25, count: 3, along: "x", at: Math.round(h0 / 2), pcd: Math.round(Math.min(w0, h0) * 0.6) });
+  const [holes, setHoles] = useState<HolePatternInput>({
+    pattern: "corners",
+    d: 13,
+    margin: 25,
+    count: 3,
+    along: "x",
+    at: Math.round(h0 / 2),
+    pcd: Math.round(Math.min(w0, h0) * 0.6),
+  });
   const [drag, setDrag] = useState<{ kind: "corner" | "hole"; i: number; frame: { w: number; h: number } } | null>(null);
   const [live, setLive] = useState<{ x: number; y: number; text: string } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -87,8 +117,14 @@ export function PlateEditor({
   const poly = cut.shape === "poly";
   const points = poly ? cutPoints(cut, w, h) : [];
   const corner = selCorner !== null && points[selCorner] ? points[selCorner] : null;
-  const shownKind: Corner = corner ? cornerKind(corner) : points.length && points.every((p) => cornerKind(p) === cornerKind(points[0])) ? cornerKind(points[0]) : "sharp";
-  const fit = mat.sheet ? Math.max(Math.floor(mat.sheet[0] / w) * Math.floor(mat.sheet[1] / h), Math.floor(mat.sheet[0] / h) * Math.floor(mat.sheet[1] / w)) : 0;
+  const shownKind: Corner = corner
+    ? cornerKind(corner)
+    : points.length && points.every((p) => cornerKind(p) === cornerKind(points[0]))
+      ? cornerKind(points[0])
+      : "sharp";
+  const fit = mat.sheet
+    ? Math.max(Math.floor(mat.sheet[0] / w) * Math.floor(mat.sheet[1] / h), Math.floor(mat.sheet[0] / h) * Math.floor(mat.sheet[1] / w))
+    : 0;
 
   /** The plate point under the pointer, mm (y up). */
   function toPlate(e: { clientX: number; clientY: number }): [number, number] {
@@ -182,7 +218,7 @@ export function PlateEditor({
     const [x0, y0] = toPlate(e);
     const x = Math.round(x0 / step) * step;
     const y = Math.round(y0 / step) * step;
-    setLive({ x, y, text: `${number(x)} ; ${number(y)}` });
+    setLive({ x, y, text: `${toUnit(x)} ; ${toUnit(y)}` });
     if (drag.kind === "corner") setPoints(points.map((p, i) => (i === drag.i ? { ...p, x, y } : p)));
     else changeHole(drag.i, { x: Math.min(Math.max(x, 0), w), y: Math.min(Math.max(y, 0), h) });
   }
@@ -229,7 +265,7 @@ export function PlateEditor({
 
   return (
     <Modal
-      label="Limeni deo"
+      label={tr("Limeni deo")}
       className="max-w-6xl"
       onClose={onClose}
       onKeyDown={(e) => {
@@ -240,7 +276,7 @@ export function PlateEditor({
         }
       }}
     >
-      <h2 className="card-title">Limeni deo{label ? ` · ${label}` : ""}</h2>
+      <h2 className="card-title">{tr("Limeni deo{0}", label ? ` · ${label}` : "")}</h2>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {/* the drawing */}
         <div>
@@ -262,7 +298,9 @@ export function PlateEditor({
             />
           </div>
           <p className="mt-1.5 text-xs text-steel-400">
-            Vuci temena i rupe mišem (lepi se na 5 mm, sa Alt na 1 mm). Dupli klik na ivicu dodaje teme, klik na teme ga bira, Delete briše izabrano teme ili rupu.
+            {tr(
+              "Vuci temena i rupe mišem (lepi se na 5 mm, sa Alt na 1 mm). Dupli klik na ivicu dodaje teme, klik na teme ga bira, Delete briše izabrano teme ili rupu.",
+            )}
           </p>
         </div>
 
@@ -271,13 +309,20 @@ export function PlateEditor({
           <div className="grid grid-cols-2 gap-3">
             <div className="col-span-2 sm:col-span-1 lg:col-span-2">
               <label className="label" htmlFor="plate-label">
-                Naziv
+                {tr("Naziv")}
               </label>
-              <input id="plate-label" className="input" maxLength={MAX_LABEL} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="npr. Ankerska ploča" />
+              <input
+                id="plate-label"
+                className="input"
+                maxLength={MAX_LABEL}
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder={tr("npr. Ankerska ploča")}
+              />
             </div>
             <div className="col-span-2 sm:col-span-1 lg:col-span-2">
               <label className="label" htmlFor="plate-material">
-                Materijal
+                {tr("Materijal")}
               </label>
               <select id="plate-material" className="input" value={material} onChange={(e) => setMaterial(e.target.value)}>
                 {!known && <option value={material}>{mat.label}</option>}
@@ -291,40 +336,40 @@ export function PlateEditor({
           </div>
 
           <section>
-            <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-spark-400">Oblik</div>
+            <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-spark-400">{tr("Oblik")}</div>
             <div className="mb-2 flex gap-2">
               <button className={tab(poly)} onClick={() => makeShape("rect")}>
-                ▭ Pravougaonik
+                {tr("▭ Pravougaonik")}
               </button>
               <button className={tab(!poly)} onClick={() => makeShape("circle")}>
-                ◯ Krug
+                {tr("◯ Krug")}
               </button>
             </div>
             <div className="flex flex-wrap gap-3">
               <label className="block w-28">
-                <span className="label">{poly ? "Širina" : "Prečnik"}</span>
-                <NumberField late label={poly ? "Širina" : "Prečnik"} value={w} min={1} max={6000} unit="mm" onChange={setW} />
+                <span className="label">{poly ? tr("Širina") : tr("Prečnik")}</span>
+                <NumberField late label={poly ? tr("Širina") : tr("Prečnik")} value={w} min={1} max={6000} unit="mm" onChange={setW} />
               </label>
               {poly && (
                 <label className="block w-28">
-                  <span className="label">Visina</span>
-                  <NumberField late label="Visina" value={h} min={1} max={6000} unit="mm" onChange={setH} />
+                  <span className="label">{tr("Visina")}</span>
+                  <NumberField late label={tr("Visina")} value={h} min={1} max={6000} unit="mm" onChange={setH} />
                 </label>
               )}
             </div>
             {poly && (
               <div className="mt-3 flex flex-wrap items-end gap-3">
                 <label className="block">
-                  <span className="label">{corner ? `Izabrano teme (${(selCorner ?? 0) + 1})` : "Svi uglovi"}</span>
+                  <span className="label">{corner ? tr("Izabrano teme ({0})", (selCorner ?? 0) + 1) : tr("Svi uglovi")}</span>
                   <select className="input" value={shownKind} onChange={(e) => applyCorner(e.target.value as Corner, cornerSize)}>
-                    <option value="sharp">Oštri</option>
-                    <option value="bevel">Zarubljeni (45°)</option>
-                    <option value="round">Zaobljeni</option>
+                    <option value="sharp">{tr("Oštri")}</option>
+                    <option value="bevel">{tr("Zarubljeni (45°)")}</option>
+                    <option value="round">{tr("Zaobljeni")}</option>
                   </select>
                 </label>
                 {shownKind !== "sharp" && (
                   <label className="block w-24">
-                    <span className="label">{shownKind === "round" ? "Poluprečnik" : "Zarub"}</span>
+                    <span className="label">{shownKind === "round" ? tr("Poluprečnik") : tr("Zarub")}</span>
                     <NumberField
                       value={corner ? (corner.r ?? corner.c ?? cornerSize) : (points[0]?.r ?? points[0]?.c ?? cornerSize)}
                       min={0.5}
@@ -340,10 +385,10 @@ export function PlateEditor({
                 {corner && (
                   <>
                     <button className={btn} onClick={removeCorner} disabled={points.length <= 3}>
-                      Ukloni teme
+                      {tr("Ukloni teme")}
                     </button>
                     <button className={btn} onClick={() => setSelCorner(null)}>
-                      Svi uglovi
+                      {tr("Svi uglovi")}
                     </button>
                   </>
                 )}
@@ -353,17 +398,17 @@ export function PlateEditor({
 
           <section>
             <div className="mb-1.5 flex items-baseline gap-2">
-              <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Rupe</div>
-              <div className="text-xs text-steel-400">{cut.holes.length ? holesSummary(cut.holes) : "nema"}</div>
+              <div className="text-xs font-bold uppercase tracking-wide text-spark-400">{tr("Rupe")}</div>
+              <div className="text-xs text-steel-400">{cut.holes.length ? holesSummary(cut.holes) : tr("nema")}</div>
               {cut.holes.length > 0 && (
                 <button className="ml-auto text-xs text-red-300 hover:underline" onClick={() => (setCut({ ...cut, holes: [] }), setSelHole(null))}>
-                  Ukloni sve
+                  {tr("Ukloni sve")}
                 </button>
               )}
             </div>
             <div className="flex flex-wrap items-end gap-3">
               <label className="block">
-                <span className="label">Raspored</span>
+                <span className="label">{tr("Raspored")}</span>
                 <select className="input" value={holes.pattern} onChange={(e) => setHoles({ ...holes, pattern: e.target.value as HolePattern })}>
                   {PATTERNS.map((p) => (
                     <option key={p.key} value={p.key}>
@@ -373,44 +418,49 @@ export function PlateEditor({
                 </select>
               </label>
               <label className="block w-20">
-                <span className="label">Prečnik</span>
+                <span className="label">{tr("Prečnik")}</span>
                 <NumberField value={holes.d} min={1} max={500} unit="Ø" onChange={(d) => setHoles({ ...holes, d })} />
               </label>
               {(holes.pattern === "corners" || holes.pattern === "row") && (
                 <label className="block w-24">
-                  <span className="label">Od ivice</span>
+                  <span className="label">{tr("Od ivice")}</span>
                   <NumberField value={holes.margin} min={0} max={3000} unit="mm" onChange={(margin) => setHoles({ ...holes, margin })} />
                 </label>
               )}
               {(holes.pattern === "row" || holes.pattern === "circle") && (
                 <label className="block w-20">
-                  <span className="label">Broj</span>
+                  <span className="label">{tr("Broj")}</span>
                   <NumberField value={holes.count} min={1} max={100} onChange={(v) => setHoles({ ...holes, count: Math.round(v) })} />
                 </label>
               )}
               {holes.pattern === "row" && (
                 <>
                   <label className="block">
-                    <span className="label">Pravac</span>
+                    <span className="label">{tr("Pravac")}</span>
                     <select className="input" value={holes.along} onChange={(e) => setHoles({ ...holes, along: e.target.value as "x" | "y" })}>
-                      <option value="x">po širini</option>
-                      <option value="y">po visini</option>
+                      <option value="x">{tr("po širini")}</option>
+                      <option value="y">{tr("po visini")}</option>
                     </select>
                   </label>
                   <label className="block w-24">
-                    <span className="label">{holes.along === "x" ? "Od donje ivice" : "Od leve ivice"}</span>
+                    <span className="label">{holes.along === "x" ? tr("Od donje ivice") : tr("Od leve ivice")}</span>
                     <NumberField value={holes.at} min={0} max={6000} unit="mm" onChange={(at) => setHoles({ ...holes, at })} />
                   </label>
                 </>
               )}
               {holes.pattern === "circle" && (
                 <label className="block w-24">
-                  <span className="label">Krug rupa</span>
+                  <span className="label">{tr("Krug rupa")}</span>
                   <NumberField value={holes.pcd} min={1} max={6000} unit="Ø" onChange={(pcd) => setHoles({ ...holes, pcd })} />
                 </label>
               )}
-              <button className={btn} onClick={addHoles} disabled={cut.holes.length + patternHoles(w, h, holes).length > MAX_PLATE_HOLES} title={`Najviše ${MAX_PLATE_HOLES} rupa u ploči`}>
-                + Dodaj
+              <button
+                className={btn}
+                onClick={addHoles}
+                disabled={cut.holes.length + patternHoles(w, h, holes).length > MAX_PLATE_HOLES}
+                title={tr("Najviše {0} rupa u ploči", MAX_PLATE_HOLES)}
+              >
+                {tr("+ Dodaj")}
               </button>
             </div>
             {cut.holes.length > 0 && (
@@ -419,9 +469,9 @@ export function PlateEditor({
                   <thead className="sticky top-0 bg-steel-900 text-steel-400">
                     <tr>
                       <th className="px-2 py-1 text-left font-normal">#</th>
-                      <th className="px-1 py-1 text-left font-normal">Od leve</th>
-                      <th className="px-1 py-1 text-left font-normal">Od dole</th>
-                      <th className="px-1 py-1 text-left font-normal">Ø</th>
+                      <th className="px-1 py-1 text-left font-normal">{tr("Od leve")}</th>
+                      <th className="px-1 py-1 text-left font-normal">{tr("Od dole")}</th>
+                      <th className="px-1 py-1 text-left font-normal">{tr("Ø")}</th>
                       <th />
                     </tr>
                   </thead>
@@ -430,16 +480,20 @@ export function PlateEditor({
                       <tr key={k} className={selHole === k ? "bg-spark-500/15" : ""} onClick={() => (setSelHole(k), setSelCorner(null))}>
                         <td className="px-2 text-steel-400">{k + 1}</td>
                         <td className="w-24 px-1 py-0.5">
-                          <NumberField label={`Rupa ${k + 1}, od leve`} value={x.x} min={0} max={w} onChange={(v) => changeHole(k, { x: v })} />
+                          <NumberField label={tr("Rupa {0}, od leve", k + 1)} value={x.x} min={0} max={w} onChange={(v) => changeHole(k, { x: v })} />
                         </td>
                         <td className="w-24 px-1 py-0.5">
-                          <NumberField label={`Rupa ${k + 1}, od dole`} value={x.y} min={0} max={h} onChange={(v) => changeHole(k, { y: v })} />
+                          <NumberField label={tr("Rupa {0}, od dole", k + 1)} value={x.y} min={0} max={h} onChange={(v) => changeHole(k, { y: v })} />
                         </td>
                         <td className="w-20 px-1 py-0.5">
-                          <NumberField label={`Rupa ${k + 1}, prečnik`} value={x.d} min={1} max={500} onChange={(v) => changeHole(k, { d: v })} />
+                          <NumberField label={tr("Rupa {0}, prečnik", k + 1)} value={x.d} min={1} max={500} onChange={(v) => changeHole(k, { d: v })} />
                         </td>
                         <td className="px-1">
-                          <button className="rounded px-1.5 text-steel-400 hover:bg-steel-800 hover:text-red-300" title="Ukloni rupu" onClick={() => removeHole(k)}>
+                          <button
+                            className="rounded px-1.5 text-steel-400 hover:bg-steel-800 hover:text-red-300"
+                            title={tr("Ukloni rupu")}
+                            onClick={() => removeHole(k)}
+                          >
                             ✕
                           </button>
                         </td>
@@ -453,7 +507,7 @@ export function PlateEditor({
 
           {places && places.length > 0 && (
             <label className="block">
-              <span className="label">Postavi</span>
+              <span className="label">{tr("Postavi")}</span>
               <select className="input" value={place} onChange={(e) => setPlace(e.target.value)}>
                 {places.map((p) => (
                   <option key={p.key} value={p.key}>
@@ -465,14 +519,10 @@ export function PlateEditor({
           )}
 
           <div className="rounded-md bg-steel-950/60 px-3 py-2 text-xs leading-relaxed text-steel-300">
-            <b className="text-steel-100">
-              {number(w)} × {number(h)} mm
-            </b>{" "}
-            · {mat.label} · {number(areaM2, 3)} m² · <b className="text-steel-100">{number(areaM2 * mat.kgPerM2, 2)} kg</b>
+            <b className="text-steel-100">{tr("{0} × {1} mm", toUnit(w), toUnit(h))}</b> {tr("· {0} · {1} m² ·", mat.label, number(areaM2, 3))}{" "}
+            <b className="text-steel-100">{tr("{0} kg", number(areaM2 * mat.kgPerM2, 2))}</b>
             {mat.sheet && fit > 0 && (
-              <div>
-                Iz table {number(mat.sheet[0])}×{number(mat.sheet[1])} izlazi do {fit} {plural(fit, "komad", "komada", "komada")}.
-              </div>
+              <div>{tr("Iz table {0}×{1} izlazi do {2} {3}.", toUnit(mat.sheet[0]), toUnit(mat.sheet[1]), fit, plural(fit, "komad", "komada", "komada"))}</div>
             )}
           </div>
         </div>
@@ -480,10 +530,10 @@ export function PlateEditor({
 
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button className="btn btn-ghost" onClick={onClose}>
-          Otkaži
+          {tr("Otkaži")}
         </button>
         <button className="btn btn-primary" onClick={submit}>
-          {places ? "Postavi" : "Gotovo"}
+          {places ? tr("Postavi") : tr("Gotovo")}
         </button>
       </div>
     </Modal>

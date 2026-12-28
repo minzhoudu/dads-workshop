@@ -1,8 +1,9 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import { distance } from "@/lib/geometry";
-import { number } from "@/lib/format";
+import { toUnit } from "@/lib/format";
 import { endWord } from "@/lib/holes";
 import type { Hole, MemberDraft, ProfileLite } from "@/lib/types";
 
@@ -69,15 +70,15 @@ export function BarPreview({
   const dimY = cy + bh / 2 + 22;
   return (
     <div className="rounded-lg border border-steel-700 bg-steel-950/70 p-2">
-      <svg viewBox={`0 0 ${W} ${dimY + 20}`} className="w-full" role="img" aria-label="Šipka">
+      <svg viewBox={`0 0 ${W} ${dimY + 20}`} className="w-full" role="img" aria-label={tr("Šipka")}>
         <text x={X0} y={14} className="fill-steel-400 text-[11px]">
-          A · {endWord(m, "a")}
+          {tr("A · {0}", endWord(m, "a"))}
         </text>
         <text x={X1} y={14} textAnchor="end" className="fill-steel-400 text-[11px]">
-          {endWord(m, "b")} · B
+          {tr("{0} · B", endWord(m, "b"))}
         </text>
         <text x={W / 2} y={14} textAnchor="middle" className="fill-steel-300 font-mono text-[11px]">
-          {number(Math.round(len * 10) / 10)} mm
+          {tr("{0} mm", toUnit(len))}
         </text>
         <rect x={X0} y={cy - bh / 2} width={X1 - X0} height={bh} rx={2} fill="#3b4650" stroke="#75838d" />
         <line x1={X0} y1={cy} x2={X1} y2={cy} stroke="#75838d" strokeDasharray="6 4" strokeWidth={0.6} />
@@ -131,7 +132,7 @@ export function BarPreview({
               textAnchor="middle"
               className={`fill-sky-200 font-mono ${wide >= 30 ? "text-[10px]" : "text-[9px]"}`}
             >
-              {number(Math.round((v - a) * 10) / 10)}
+              {toUnit(v - a)}
             </text>
           ) : null;
         })}

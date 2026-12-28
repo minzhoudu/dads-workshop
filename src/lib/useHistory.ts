@@ -31,20 +31,13 @@ export function useHistory<T>(initial: T) {
   const undo = useCallback(
     () =>
       setS((cur) =>
-        cur.past.length
-          ? { past: cur.past.slice(0, -1), present: cur.past[cur.past.length - 1], future: [cur.present, ...cur.future], key: null }
-          : cur,
+        cur.past.length ? { past: cur.past.slice(0, -1), present: cur.past[cur.past.length - 1], future: [cur.present, ...cur.future], key: null } : cur,
       ),
     [],
   );
 
   const redo = useCallback(
-    () =>
-      setS((cur) =>
-        cur.future.length
-          ? { past: [...cur.past, cur.present], present: cur.future[0], future: cur.future.slice(1), key: null }
-          : cur,
-      ),
+    () => setS((cur) => (cur.future.length ? { past: [...cur.past, cur.present], present: cur.future[0], future: cur.future.slice(1), key: null } : cur)),
     [],
   );
 

@@ -14,13 +14,7 @@ export function upright(m: MemberDraft): MemberDraft {
   return Math.abs(f.ey[1]) > Math.abs(f.ex[1]) + 1e-9 ? { ...m, turned: true } : m;
 }
 
-export function bar(
-  group: string,
-  label: string,
-  profileCode: string,
-  a: Vec3,
-  b: Vec3,
-): MemberDraft {
+export function bar(group: string, label: string, profileCode: string, a: Vec3, b: Vec3): MemberDraft {
   return { group, label, profileCode, a, b };
 }
 

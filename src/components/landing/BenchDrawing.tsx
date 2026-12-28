@@ -39,7 +39,19 @@ export function Dimension({ view, a, b, label, t, side = 1 }: { view: View; a: V
 }
 
 /** The bench's boxes, solid (steel and wood) or as a blueprint (lines only). */
-export function BenchFaces({ view, shift, fade, blueprint = false, parts = BENCH }: { view: View; shift?: (p: Part) => V3; fade?: (p: Part) => number; blueprint?: boolean; parts?: Part[] }) {
+export function BenchFaces({
+  view,
+  shift,
+  fade,
+  blueprint = false,
+  parts = BENCH,
+}: {
+  view: View;
+  shift?: (p: Part) => V3;
+  fade?: (p: Part) => number;
+  blueprint?: boolean;
+  parts?: Part[];
+}) {
   return faces(view, parts, shift ?? (() => [0, 0, 0]), fade ?? (() => 1)).map((f) => (
     <polygon
       key={f.key}

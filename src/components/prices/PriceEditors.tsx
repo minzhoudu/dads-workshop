@@ -1,17 +1,18 @@
 "use client";
 
+import { key, localName, serbianName, tr } from "@/lib/i18n";
 import { useState, useTransition, type ReactNode } from "react";
 import { deleteCatalogItem, deleteProfile, saveCatalogItem, saveProfile } from "@/app/cenovnik/actions";
 import { askConfirm } from "@/components/ui/dialogs";
 import { Modal } from "@/components/ui/Modal";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { reach } from "@/lib/reach";
-import { inputNumber, number, parseNumber } from "@/lib/format";
+import { inputLength, inputNumber, number, parseLength, parseNumber } from "@/lib/format";
 import { dimsOf, PROFILE_KINDS, profileName, profileWeight } from "@/lib/prices/profileSpec";
 import type { ProfileKind } from "@/lib/types";
 import type { CatalogRow, ProfileRow } from "./PriceList";
 
-const UNITS = ["kom", "m", "m²", "kg", "l", "set", "par", "tabla", "h", "paušal"];
+const UNITS = ["kom", "m", "m²", "kg", "l", "set", "par", "tabla", "h", key("paušal")];
 
 /** "1,8" or "1.250" → number; NaN when empty or not a number. */
 const parse = (s: string, dotDecimal = false) => parseNumber(s, dotDecimal) ?? NaN;
@@ -22,7 +23,7 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
     <Modal label={title} className="max-w-lg !bg-steel-900" onClose={onClose}>
       <div className="mb-4 flex items-center justify-between">
         <h2 className="card-title !mb-0">{title}</h2>
-        <button type="button" className="text-steel-400 hover:text-steel-100" onClick={onClose} aria-label="Zatvori">
+        <button type="button" className="text-steel-400 hover:text-steel-100" onClick={onClose} aria-label={tr("Zatvori")}>
           ✕
         </button>
       </div>
@@ -63,18 +64,18 @@ function Footer({
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {editing && (
           <button type="button" className="btn btn-ghost text-red-300 hover:!border-red-500" onClick={onDelete} disabled={pending}>
-            <BusyLabel busy={pending && deleting} label="Brišem…">
-              Obriši
+            <BusyLabel busy={pending && deleting} label={tr("Brišem…")}>
+              {tr("Obriši")}
             </BusyLabel>
           </button>
         )}
         <span className="flex-1" />
         <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Otkaži
+          {tr("Otkaži")}
         </button>
         <button type="submit" className="btn btn-primary" disabled={pending}>
-          <BusyLabel busy={pending && !deleting} label="Čuvam…">
-            {editing ? "Sačuvaj" : "Dodaj u cenovnik"}
+          <BusyLabel busy={pending && !deleting} label={tr("Čuvam…")}>
+            {editing ? tr("Sačuvaj") : tr("Dodaj u cenovnik")}
           </BusyLabel>
         </button>
       </div>
@@ -89,8 +90,10 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
   const [b, setB] = useState(show(start.b, 2));
   const [t, setT] = useState(show(start.t, 2));
   const [name, setName] = useState<string | null>(row && row.name !== profileName(row.kind, start) ? row.name : null);
-  const [weight, setWeight] = useState<string | null>(row && Math.abs(row.weightKgPerM - profileWeight(row.kind, start)) > 0.0005 ? show(row.weightKgPerM, 3) : null);
-  const [stock, setStock] = useState(String(row?.stockLengthMm ?? 6000));
+  const [weight, setWeight] = useState<string | null>(
+    row && Math.abs(row.weightKgPerM - profileWeight(row.kind, start)) > 0.0005 ? show(row.weightKgPerM, 3) : null,
+  );
+  const [stock, setStock] = useState(inputLength(row?.stockLengthMm ?? 6000));
   const [perKg, setPerKg] = useState(row ? show(row.price, 2) : "");
   const [perBar, setPerBar] = useState<string | null>(null);
   const [url, setUrl] = useState(row?.sourceUrl ?? "");
@@ -104,7 +107,8 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
   const autoWeight = dimsOk ? profileWeight(kind, dims) : NaN;
   const autoName = dimsOk ? profileName(kind, dims) : "";
   const kgPerM = weight !== null ? parse(weight, true) : autoWeight;
-  const kgPerBar = (kgPerM * parse(stock)) / 1000;
+  const stockMm = Math.round(parseLength(stock) ?? NaN);
+  const kgPerBar = (kgPerM * stockMm) / 1000;
   // The price can be typed per kg or per bar; the other one follows.
   const priceKg = perBar !== null ? parse(perBar) / kgPerBar : parse(perKg);
   const priceBar = perBar !== null ? parse(perBar) : priceKg * kgPerBar;
@@ -113,7 +117,7 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
     e.preventDefault();
     setDeleting(false);
     startSaving(async () => {
-      const input = { kind, ...dims, name: name ?? autoName, weightKgPerM: kgPerM, stockLengthMm: parse(stock), pricePerKg: priceKg, sourceUrl: url };
+      const input = { kind, ...dims, name: name ?? autoName, weightKgPerM: kgPerM, stockLengthMm: stockMm, pricePerKg: priceKg, sourceUrl: url };
       const res = await reach(() => saveProfile(input, row?.id));
       if ("error" in res) setError(res.error);
       else onSaved(res.id);
@@ -121,7 +125,16 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
   }
 
   async function remove() {
-    if (!row || !(await askConfirm({ title: "Obrisati iz cenovnika?", message: `„${row.name}“ se briše iz cenovnika.`, confirmLabel: "Obriši", danger: true }))) return;
+    if (
+      !row ||
+      !(await askConfirm({
+        title: tr("Obrisati iz cenovnika?"),
+        message: tr("„{0}“ se briše iz cenovnika.", row.name),
+        confirmLabel: tr("Obriši"),
+        danger: true,
+      }))
+    )
+      return;
     setDeleting(true);
     startSaving(async () => {
       const res = await reach(() => deleteProfile(row.id));
@@ -131,9 +144,9 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
   }
 
   return (
-    <Dialog title={row ? "Izmeni profil" : "Novi profil"} onClose={onClose}>
+    <Dialog title={row ? tr("Izmeni profil") : tr("Novi profil")} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <Field label="Vrsta">
+        <Field label={tr("Vrsta")}>
           <select className="input" value={kind} onChange={(e) => setKind(e.target.value as ProfileKind)} autoFocus={!row}>
             {(Object.keys(PROFILE_KINDS) as ProfileKind[]).map((k) => (
               <option key={k} value={k}>
@@ -158,24 +171,41 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
           )}
         </div>
         <Field
-          label="Naziv"
-          hint={name !== null && autoName && name !== autoName ? <Reset onClick={() => setName(null)}>vrati „{autoName}“</Reset> : "Sastavlja se sam od vrste i mera."}
+          label={tr("Naziv")}
+          hint={
+            name !== null && autoName && name !== autoName ? (
+              <Reset onClick={() => setName(null)}>{tr("vrati „{0}“", autoName)}</Reset>
+            ) : (
+              tr("Sastavlja se sam od vrste i mera.")
+            )
+          }
         >
-          <input className="input" value={name ?? autoName} placeholder="npr. Pravougaona cev 120×60×3" onChange={(e) => setName(e.target.value)} />
+          <input className="input" value={name ?? autoName} placeholder={tr("npr. Pravougaona cev 120×60×3")} onChange={(e) => setName(e.target.value)} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field
-            label="Težina, kg/m"
-            hint={weight !== null && Number.isFinite(autoWeight) ? <Reset onClick={() => setWeight(null)}>proračun: {number(autoWeight, 3)}</Reset> : "Proračun za čelik; prepišite iz kataloga ako znate tačnu."}
+            label={tr("Težina, kg/m")}
+            hint={
+              weight !== null && Number.isFinite(autoWeight) ? (
+                <Reset onClick={() => setWeight(null)}>{tr("proračun: {0}", number(autoWeight, 3))}</Reset>
+              ) : (
+                tr("Proračun za čelik; prepišite iz kataloga ako znate tačnu.")
+              )
+            }
           >
-            <input className="input text-right font-mono" inputMode="decimal" value={weight ?? show(autoWeight, 3)} onChange={(e) => setWeight(e.target.value)} />
+            <input
+              className="input text-right font-mono"
+              inputMode="decimal"
+              value={weight ?? show(autoWeight, 3)}
+              onChange={(e) => setWeight(e.target.value)}
+            />
           </Field>
-          <Field label="Dužina šipke, mm">
+          <Field label={tr("Dužina šipke, mm")}>
             <input className="input text-right font-mono" inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} />
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Cena, din/kg">
+          <Field label={tr("Cena, din/kg")}>
             <input
               className="input text-right font-mono"
               inputMode="decimal"
@@ -186,16 +216,11 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
               }}
             />
           </Field>
-          <Field label={`Cena šipke${Number.isFinite(kgPerBar) && kgPerBar > 0 ? ` (${number(kgPerBar, 1)} kg)` : ""}, din`}>
-            <input
-              className="input text-right font-mono"
-              inputMode="decimal"
-              value={perBar ?? show(priceBar, 0)}
-              onChange={(e) => setPerBar(e.target.value)}
-            />
+          <Field label={tr("Cena šipke{0}, din", Number.isFinite(kgPerBar) && kgPerBar > 0 ? ` ${tr("({0} kg)", number(kgPerBar, 1))}` : "")}>
+            <input className="input text-right font-mono" inputMode="decimal" value={perBar ?? show(priceBar, 0)} onChange={(e) => setPerBar(e.target.value)} />
           </Field>
         </div>
-        <Field label="Link do proizvoda (nije obavezno)" hint="Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.">
+        <Field label={tr("Link do proizvoda (nije obavezno)")} hint={tr("Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.")}>
           <input className="input" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
         <Footer error={error} pending={pending} deleting={deleting} editing={!!row} onDelete={remove} onClose={onClose} />
@@ -227,7 +252,7 @@ export function CatalogEditor({
 }) {
   const [name, setName] = useState(row?.name ?? "");
   const [category, setCategory] = useState(row?.category ?? defaultCategory ?? "");
-  const [unit, setUnit] = useState(row?.unit ?? "kom");
+  const [unit, setUnit] = useState(row?.unit ?? localName("kom"));
   const [price, setPrice] = useState(row ? show(row.price, 2) : "");
   const [url, setUrl] = useState(row?.sourceUrl ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -238,7 +263,9 @@ export function CatalogEditor({
     e.preventDefault();
     setDeleting(false);
     startSaving(async () => {
-      const res = await reach(() => saveCatalogItem({ name, category, unit, price: parse(price), sourceUrl: url }, row?.id));
+      const res = await reach(() =>
+        saveCatalogItem({ name, category: serbianName(category), unit: serbianName(unit), price: parse(price), sourceUrl: url }, row?.id),
+      );
       if ("error" in res) setError(res.error);
       else onSaved(res.id);
     });
@@ -247,9 +274,9 @@ export function CatalogEditor({
   async function remove() {
     if (!row) return;
     const ok = await askConfirm({
-      title: "Obrisati iz cenovnika?",
-      message: `„${row.name}“ se briše iz cenovnika. Projekti u kojima je dodata zadržavaju je sa svojom cenom.`,
-      confirmLabel: "Obriši",
+      title: tr("Obrisati iz cenovnika?"),
+      message: tr("„{0}“ se briše iz cenovnika. Projekti u kojima je dodata zadržavaju je sa svojom cenom.", row.name),
+      confirmLabel: tr("Obriši"),
       danger: true,
     });
     if (!ok) return;
@@ -262,33 +289,39 @@ export function CatalogEditor({
   }
 
   return (
-    <Dialog title={row ? "Izmeni stavku" : "Nova stavka"} onClose={onClose}>
+    <Dialog title={row ? tr("Izmeni stavku") : tr("Nova stavka")} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <Field label="Naziv">
-          <input className="input" value={name} autoFocus placeholder="npr. Pocinkovanje, Prevoz do kupca, Brava Yale…" onChange={(e) => setName(e.target.value)} />
+        <Field label={tr("Naziv")}>
+          <input
+            className="input"
+            value={name}
+            autoFocus
+            placeholder={tr("npr. Pocinkovanje, Prevoz do kupca, Brava Yale…")}
+            onChange={(e) => setName(e.target.value)}
+          />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Kategorija" hint="Izaberite postojeću ili upišite novu.">
-            <input className="input" list="price-categories" value={category} placeholder="npr. Usluge" onChange={(e) => setCategory(e.target.value)} />
+          <Field label={tr("Kategorija")} hint={tr("Izaberite postojeću ili upišite novu.")}>
+            <input className="input" list="price-categories" value={category} placeholder={tr("npr. Usluge")} onChange={(e) => setCategory(e.target.value)} />
             <datalist id="price-categories">
               {categories.map((c) => (
                 <option key={c} value={c} />
               ))}
             </datalist>
           </Field>
-          <Field label="Jedinica">
+          <Field label={tr("Jedinica")}>
             <input className="input" list="price-units" value={unit} onChange={(e) => setUnit(e.target.value)} />
             <datalist id="price-units">
-              {UNITS.map((u) => (
+              {UNITS.map(localName).map((u) => (
                 <option key={u} value={u} />
               ))}
             </datalist>
           </Field>
         </div>
-        <Field label={`Cena, din / ${unit.trim() || "jed."}`}>
+        <Field label={tr("Cena, din / {0}", unit.trim() || tr("jed."))}>
           <input className="input text-right font-mono" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         </Field>
-        <Field label="Link do proizvoda (nije obavezno)" hint="Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.">
+        <Field label={tr("Link do proizvoda (nije obavezno)")} hint={tr("Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.")}>
           <input className="input" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
         <Footer error={error} pending={pending} deleting={deleting} editing={!!row} onDelete={remove} onClose={onClose} />

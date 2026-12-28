@@ -2,6 +2,7 @@
 
 import { and, desc, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
@@ -24,6 +25,9 @@ import {
   MAX_PLATE_HOLES,
   MAX_UNIT,
 } from "@/lib/limits";
+import { LANG_COOKIE, UNITS_COOKIE } from "@/lib/i18n/prefs";
+import { localPieces, localPlates } from "@/lib/i18n/project";
+import { activatePrefs } from "@/lib/i18n/server";
 import { materialize } from "@/lib/materialize";
 import { MAX_SHEET_PARTS, sheetPartCount } from "@/lib/panels";
 import { saveProblem } from "@/lib/saveProblem";
@@ -394,7 +398,15 @@ const partSchema = z.object({ name: partName, members: z.array(memberSchema).min
 export async function listParts(): Promise<PartRow[]> {
   const userId = await requireUserId();
   const rows = await db.select().from(parts).where(eq(parts.userId, userId)).orderBy(desc(parts.updatedAt));
-  return rows.map((r) => ({ id: r.id, name: r.name, members: r.members, panels: r.panels, updatedAt: r.updatedAt.toISOString() }));
+  const jar = await cookies();
+  activatePrefs(`${jar.get(LANG_COOKIE)?.value}-${jar.get(UNITS_COOKIE)?.value}`);
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    members: localPieces(r.members),
+    panels: r.panels && localPlates(r.panels),
+    updatedAt: r.updatedAt.toISOString(),
+  }));
 }
 
 /** Saves pieces as a part; a part of the same name is replaced. */

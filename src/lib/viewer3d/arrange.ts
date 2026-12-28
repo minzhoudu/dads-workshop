@@ -123,11 +123,23 @@ export const shifted = (members: MemberDraft[], by: Map<number, Vec3>): MemberDr
   });
 
 /** The pieces and the plates on them, reflected in the plane where `axis` is `at`, ready to be added as copies. */
-function reflected({ members, panels }: Drawing, indices: number[], axis: Axis, at: number, open: string | null): { pieces: MemberDraft[]; plates: PanelDraft[]; platesAt: number[] } {
+function reflected(
+  { members, panels }: Drawing,
+  indices: number[],
+  axis: Axis,
+  at: number,
+  open: string | null,
+): { pieces: MemberDraft[]; plates: PanelDraft[]; platesAt: number[] } {
   const platesAt = platesWith(members, panels, indices);
   return {
-    pieces: otherHand(indices.map((i) => mirrorMember(members[i], axis, at)), open),
-    plates: otherHand(platesAt.map((k) => mirrorPanel(panels[k], axis, at)), open),
+    pieces: otherHand(
+      indices.map((i) => mirrorMember(members[i], axis, at)),
+      open,
+    ),
+    plates: otherHand(
+      platesAt.map((k) => mirrorPanel(panels[k], axis, at)),
+      open,
+    ),
     platesAt,
   };
 }
@@ -145,7 +157,8 @@ function middle(members: MemberDraft[], axis: Axis, open: string | null): number
 }
 
 /** A mirror image of the pieces at the same place on the other side of the model, e.g. a left leg on the right. */
-export const mirrorAcross = (d: Drawing, indices: number[], axis: Axis, open: string | null) => reflected(d, indices, axis, middle(d.members, axis, open), open);
+export const mirrorAcross = (d: Drawing, indices: number[], axis: Axis, open: string | null) =>
+  reflected(d, indices, axis, middle(d.members, axis, open), open);
 
 /** Whether the mirror image across the model would land on the pieces themselves. */
 export function inMiddle(members: MemberDraft[], indices: number[], axis: Axis, open: string | null): boolean {
@@ -163,7 +176,13 @@ export function canStretch(members: MemberDraft[], indices: number[], axis: Axis
 }
 
 /** The pieces `indices` pulled `delta` mm longer along `axis` toward `sign`, cut across the middle: what is past it moves, what crosses it grows. */
-export function stretchPart(members: MemberDraft[], indices: number[], axis: Axis, sign: Sign, delta: number): { members: MemberDraft[]; moved: number; stretched: number } | { error: string } {
+export function stretchPart(
+  members: MemberDraft[],
+  indices: number[],
+  axis: Axis,
+  sign: Sign,
+  delta: number,
+): { members: MemberDraft[]; moved: number; stretched: number } | { error: string } {
   const list = indices.map((i) => members[i]);
   const dir = unitAxis(axis, sign);
   const ts = list.flatMap((m) => [dot(m.a, dir), dot(m.b, dir)]);

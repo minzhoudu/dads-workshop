@@ -178,7 +178,7 @@ export function useTool<U>(spec: Spec<U>) {
       status.set({ typed: typed.slice(0, -1) });
       return true;
     }
-    if (status.get().ready && (/^[0-9.,+\-x*/]$/i.test(e.key) || (typed && /^[mc ;×°]$/i.test(e.key)))) {
+    if (status.get().ready && (/^[0-9.,+\-x*/]$/i.test(e.key) || (typed && /^[mcinft ;×°"']$/i.test(e.key)))) {
       status.set({ typed: typed + e.key });
       return true;
     }
@@ -214,7 +214,15 @@ export function useTool<U>(spec: Spec<U>) {
       ctrl: () => spec.onCtrl?.(),
     };
     const now = spec.live?.(under);
-    status.set({ measure: spec.measure, unit: spec.unit ?? "mm", value: now?.value ?? null, color: now?.color ?? null, hint: note ?? spec.hint(), locked: !!lock, ready: !!spec.enter && (!!step || !!spec.canRetype?.()) });
+    status.set({
+      measure: spec.measure,
+      unit: spec.unit ?? "mm",
+      value: now?.value ?? null,
+      color: now?.color ?? null,
+      hint: note ?? spec.hint(),
+      locked: !!lock,
+      ready: !!spec.enter && (!!step || !!spec.canRetype?.()),
+    });
   });
   useEffect(() => () => status.reset(), [status]);
 

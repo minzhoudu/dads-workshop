@@ -1,3 +1,4 @@
+import { parseLength } from "@/lib/format";
 import { r1 } from "./vec";
 
 /*
@@ -5,16 +6,10 @@ import { r1 } from "./vec";
  * two sides of a rectangle, or how many copies to make.
  */
 
-/** A typed measure in mm: "1200", "1.200", "120 cm", "1,2 m"; null when it is not one. */
+/** A typed measure in mm, to a tenth: "1200", "1.200", "120 cm", "1,2 m"; null when it is not one. */
 export function parseMeasure(text: string): number | null {
-  const m = /^([-+]?)\s*(\d+(?:[.,]\d+)*)\s*(mm|cm|m)?$/i.exec(text.trim());
-  if (!m) return null;
-  // Dots before groups of three digits separate thousands, as the app writes them ("1.200").
-  const digits = !m[3] && /^\d{1,3}(\.\d{3})+$/.test(m[2]) ? m[2].replace(/\./g, "") : m[2].replace(",", ".");
-  const v = Number(digits);
-  if (!Number.isFinite(v)) return null;
-  const mm = v * (m[3]?.toLowerCase() === "m" ? 1000 : m[3]?.toLowerCase() === "cm" ? 10 : 1);
-  return (m[1] === "-" ? -1 : 1) * r1(mm);
+  const v = parseLength(text);
+  return v === null ? null : r1(v);
 }
 
 /** The sign a measure was typed with: "+50" and "-50" change the length, "50" is the new length. */

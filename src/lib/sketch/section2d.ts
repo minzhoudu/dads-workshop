@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { sectionContours } from "@/lib/holes";
 import { isSlanted, sectionFrame, type MemberCut } from "@/lib/joints";
 import type { MemberDraft, ProfileLite, Vec3 } from "@/lib/types";
@@ -51,7 +52,16 @@ export function sectionMarks(view: ViewDef, m: MemberDraft, profile: ProfileLite
 
   if (Math.abs(f.dir[view.depth]) > 0.9) {
     const d = contours
-      .map((poly) => `M${poly.map(([x, y]) => project(view, at(m.a, x, y)).map((c) => Math.round(c * 100) / 100).join(",")).join("L")}Z`)
+      .map(
+        (poly) =>
+          `M${poly
+            .map(([x, y]) =>
+              project(view, at(m.a, x, y))
+                .map((c) => Math.round(c * 100) / 100)
+                .join(","),
+            )
+            .join("L")}Z`,
+      )
       .join("");
     return { endOn: d, lines: [] };
   }
@@ -135,7 +145,7 @@ export function sectionPicture(m: MemberDraft, profile: ProfileLite): { contours
   const word = (v: Vec3) => {
     const i = [0, 1, 2].reduce((b, j) => (Math.abs(v[j]) > Math.abs(v[b]) ? j : b), 0);
     const pos = v[i] > 0;
-    return i === 0 ? (pos ? "desno" : "levo") : i === 1 ? (pos ? "gore" : "dole") : pos ? "napred" : "nazad";
+    return i === 0 ? (pos ? "desno" : "levo") : i === 1 ? (pos ? "gore" : "dole") : pos ? tr("napred") : tr("nazad");
   };
   const contours = sectionContours(profile).map((poly) =>
     poly.map(([x, y]): Pt => {
@@ -143,5 +153,5 @@ export function sectionPicture(m: MemberDraft, profile: ProfileLite): { contours
       return [dot3(w, right), -dot3(w, up)];
     }),
   );
-  return { contours, from: upright ? "gledano odozgo" : "gledano od kraja A", up: word(up), right: word(right) };
+  return { contours, from: upright ? tr("gledano odozgo") : tr("gledano od kraja A"), up: word(up), right: word(right) };
 }

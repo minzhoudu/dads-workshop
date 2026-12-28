@@ -1,23 +1,36 @@
 "use client";
 
+import { key, localName, tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
 import { END_KINDS, fittingAt, fittingKind, isPlaceable, KIND_WORDS, type FittingKind } from "@/lib/fittings";
 import { distance } from "@/lib/geometry";
-import { number, plural } from "@/lib/format";
+import { number, plural, toUnit } from "@/lib/format";
 import { drillSides, endWord, rowPositions, sideFacing, SIDE_ORDER } from "@/lib/holes";
 import type { CatalogItemLite, Fitting, FittingTurn, MemberDraft, ProfileLite } from "@/lib/types";
 import { BarPreview, type Spot } from "./BarPreview";
 
 /** The face a fitting sits on, as said in the window. */
 const ON: Record<string, string> = {
-  gore: "gornja strana",
-  dole: "donja strana",
-  levo: "leva strana",
-  desno: "desna strana",
-  spreda: "prednja strana",
-  pozadi: "zadnja strana",
+  get gore() {
+    return tr("gornja strana");
+  },
+  get dole() {
+    return tr("donja strana");
+  },
+  get levo() {
+    return tr("leva strana");
+  },
+  get desno() {
+    return tr("desna strana");
+  },
+  get spreda() {
+    return tr("prednja strana");
+  },
+  get pozadi() {
+    return tr("zadnja strana");
+  },
 };
 
 const btn = "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:opacity-40";
@@ -35,22 +48,22 @@ type End = "a" | "b" | "both";
 function TurnSelect({ value, onChange, title }: { value: FittingTurn | undefined; onChange: (turn: FittingTurn | undefined) => void; title: string }) {
   return (
     <label className="block">
-      <span className="label">Okrenut</span>
+      <span className="label">{tr("Okrenut")}</span>
       <select className="input" title={title} value={value ?? 0} onChange={(e) => onChange((Number(e.target.value) || undefined) as FittingTurn | undefined)}>
-        <option value={0}>kao obično</option>
-        <option value={90}>za 90°</option>
-        <option value={180}>za 180°</option>
-        <option value={270}>za 270°</option>
+        <option value={0}>{tr("kao obično")}</option>
+        <option value={90}>{tr("za 90°")}</option>
+        <option value={180}>{tr("za 180°")}</option>
+        <option value={270}>{tr("za 270°")}</option>
       </select>
     </label>
   );
 }
 
-const TURN_TITLE = "Okreće okov na strani na kojoj stoji (npr. rezu ili kvaku popreko umesto uzduž šipke)";
-const END_TURN_TITLE = "Okreće okov oko šipke, na kraju na kom stoji";
+const TURN_TITLE = key("Okreće okov na strani na kojoj stoji (npr. rezu ili kvaku popreko umesto uzduž šipke)");
+const END_TURN_TITLE = key("Okreće okov oko šipke, na kraju na kom stoji");
 
 /** "kraj A · gore" */
-const endLabel = (m: MemberDraft, end: "a" | "b") => `kraj ${end.toUpperCase()} · ${endWord(m, end)}`;
+const endLabel = (m: MemberDraft, end: "a" | "b") => tr("kraj {0} · {1}", end.toUpperCase(), endWord(m, end));
 
 /** The items that can be placed, hardware first, the rest by category and name. */
 function placeable(catalog: CatalogItemLite[]): CatalogItemLite[] {
@@ -61,15 +74,15 @@ function placeable(catalog: CatalogItemLite[]): CatalogItemLite[] {
 function ItemSelect({ items, value, onChange }: { items: CatalogItemLite[]; value: string; onChange: (code: string) => void }) {
   const cats = [...new Set(items.map((c) => c.category))];
   return (
-    <select aria-label="Okov iz cenovnika" className="input max-w-[22rem]" value={value} onChange={(e) => onChange(e.target.value)}>
-      {!items.some((c) => c.code === value) && <option value={value}>{value} (nema u cenovniku)</option>}
+    <select aria-label={tr("Okov iz cenovnika")} className="input max-w-[22rem]" value={value} onChange={(e) => onChange(e.target.value)}>
+      {!items.some((c) => c.code === value) && <option value={value}>{tr("{0} (nema u cenovniku)", value)}</option>}
       {cats.map((cat) => (
-        <optgroup key={cat} label={cat}>
+        <optgroup key={cat} label={localName(cat)}>
           {items
             .filter((c) => c.category === cat)
             .map((c) => (
               <option key={c.code} value={c.code}>
-                {c.name} · {number(c.unitPrice)} din
+                {tr("{0} · {1} din", c.name, number(c.unitPrice))}
               </option>
             ))}
         </optgroup>
@@ -211,13 +224,13 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
     const len = distance(m.a, m.b);
     const s = drillSides(m).find((y) => y.axis === x.axis && y.side === x.side);
     const place = END_KINDS.includes(kindOf(x))
-      ? `na kraju ${x.at <= len / 2 ? `A · ${endWord(m, "a")}` : `B · ${endWord(m, "b")}`}`
-      : [`${number(x.at)} mm od A`, s ? ON[s.word] : "", x.off ? `pomereno ${number(x.off)} mm` : ""].filter(Boolean).join(" · ");
-    const turned = x.turn ? ` · okrenut ${x.turn}°` : "";
-    return { name: c?.name ?? `${x.code} (nema u cenovniku)`, place: place + turned, missing: !c };
+      ? tr("na kraju {0}", x.at <= len / 2 ? `A · ${endWord(m, "a")}` : `B · ${endWord(m, "b")}`)
+      : [tr("{0} mm od A", toUnit(x.at)), s ? ON[s.word] : "", x.off ? tr("pomereno {0} mm", toUnit(x.off)) : ""].filter(Boolean).join(" · ");
+    const turned = x.turn ? ` ${tr("· okrenut {0}°", x.turn)}` : "";
+    return { name: c?.name ?? tr("{0} (nema u cenovniku)", x.code), place: place + turned, missing: !c };
   };
 
-  const name = single ? first?.label || "izabrani deo" : `${list.length} izabranih delova`;
+  const name = single ? first?.label || tr("izabrani deo") : tr("{0} izabranih delova", list.length);
   const fittings = single ? (first?.fittings ?? []) : [];
   const total = pieces.reduce((s, m) => s + (m.fittings?.length ?? 0), 0);
 
@@ -255,17 +268,17 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
       ...spot(x),
       picked: single && k === editK,
       bad: !byCode.has(x.code),
-      title: `${byCode.get(x.code)?.name ?? x.code} · ${number(x.at)} mm od A`,
+      title: tr("{0} · {1} mm od A", byCode.get(x.code)?.name ?? x.code, toUnit(x.at)),
       onPick: single ? () => pickOne(k) : undefined,
     })),
     ...(shown && canAdd ? rowOn(shown) : []).map((x, k): Spot => ({ key: `n${k}`, ...spot(x), fresh: true })),
   ];
 
   return (
-    <Modal label="Okov" className="max-w-3xl" onClose={onClose} onSubmit={finish}>
-      <h2 className="card-title">Okov · {name}</h2>
+    <Modal label={tr("Okov")} className="max-w-3xl" onClose={onClose} onSubmit={finish}>
+      <h2 className="card-title">{tr("Okov · {0}", name)}</h2>
       {!first ? (
-        <p className="text-sm text-steel-400">Izabrani delovi više ne postoje.</p>
+        <p className="text-sm text-steel-400">{tr("Izabrani delovi više ne postoje.")}</p>
       ) : (
         <>
           {shown && view && (
@@ -276,22 +289,22 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
               spots={spots}
               legend={
                 <>
-                  <span className="text-spark-400">■</span> novi · <span className="text-steel-200">□</span> postojeći
-                  {elsewhere > 0 && ` · još ${elsewhere} na drugim stranama`}
+                  <span className="text-spark-400">■</span> {tr("novi ·")} <span className="text-steel-200">□</span>{" "}
+                  {tr("postojeći{0}", elsewhere > 0 && ` ${tr("· još {0} na drugim stranama", elsewhere)}`)}
                 </>
               }
-              caption={`${viewWord ? ON[viewWord][0].toUpperCase() + ON[viewWord].slice(1) : "Strana"}${single ? "" : ` · prikazan ${shown.label || "prvi deo"}, isto ide na sve izabrane`}`}
+              caption={`${viewWord ? ON[viewWord][0].toUpperCase() + ON[viewWord].slice(1) : tr("Strana")}${single ? "" : ` ${tr("· prikazan {0}, isto ide na sve izabrane", shown.label || tr("prvi deo"))}`}`}
             />
           )}
 
           <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <div className="text-xs font-bold uppercase tracking-wide text-spark-400">Postojeći okov</div>
+            <div className="text-xs font-bold uppercase tracking-wide text-spark-400">{tr("Postojeći okov")}</div>
             <div className="text-xs text-steel-400">
               {total
-                ? `${total} ${plural(total, "komad", "komada", "komada")}${single ? "" : ` na ${list.length} izabranih delova`}`
+                ? `${total} ${plural(total, "komad", "komada", "komada")}${single ? "" : ` ${tr("na {0} izabranih delova", list.length)}`}`
                 : single
-                  ? "Na ovom delu još nema okova."
-                  : "Na izabranim delovima još nema okova."}
+                  ? tr("Na ovom delu još nema okova.")
+                  : tr("Na izabranim delovima još nema okova.")}
             </div>
             {total > 0 && (
               <button
@@ -302,7 +315,7 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
                   setPieceFittings(() => []);
                 }}
               >
-                Skini sav okov{single ? "" : " sa izabranih"}
+                {tr("Skini sav okov{0}", single ? "" : ` ${tr("sa izabranih")}`)}
               </button>
             )}
           </div>
@@ -318,7 +331,7 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
                       <button
                         type="button"
                         className={`rounded px-1.5 hover:bg-steel-800 ${editK === k ? "text-spark-300" : "text-steel-400 hover:text-steel-100"}`}
-                        title="Izmeni"
+                        title={tr("Izmeni")}
                         onClick={() => pickOne(k)}
                       >
                         ✎
@@ -326,7 +339,7 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
                       <button
                         type="button"
                         className="rounded px-1.5 text-steel-400 hover:bg-steel-800 hover:text-red-300"
-                        title="Skini ovaj okov"
+                        title={tr("Skini ovaj okov")}
                         onClick={() => {
                           setEditK(null);
                           setPieceFittings((m) => (m.fittings ?? []).filter((_, j) => j !== k));
@@ -362,28 +375,28 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
                   if (e.target.checked) setEditK(null);
                 }}
               />
-              Novi okov
+              {tr("Novi okov")}
             </label>
-            {!items.length && <p className="mt-2 text-xs text-steel-400">U cenovniku nema okova (stavke na komad).</p>}
+            {!items.length && <p className="mt-2 text-xs text-steel-400">{tr("U cenovniku nema okova (stavke na komad).")}</p>}
             {adding && items.length > 0 && (
               <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-3">
                 <div>
-                  <span className="label">Okov iz cenovnika</span>
+                  <span className="label">{tr("Okov iz cenovnika")}</span>
                   <ItemSelect items={items} value={code} onChange={pick} />
                 </div>
                 {atEnd ? (
                   <label className="block">
-                    <span className="label">Ide na</span>
+                    <span className="label">{tr("Ide na")}</span>
                     <select className="input" value={end} onChange={(e) => setEnd(e.target.value as End)} title={KIND_WORDS[kind]}>
-                      <option value="a">{single ? endLabel(first, "a") : "kraj A"}</option>
-                      <option value="b">{single ? endLabel(first, "b") : "kraj B"}</option>
-                      <option value="both">oba kraja</option>
+                      <option value="a">{single ? endLabel(first, "a") : tr("kraj A")}</option>
+                      <option value="b">{single ? endLabel(first, "b") : tr("kraj B")}</option>
+                      <option value="both">{tr("oba kraja")}</option>
                     </select>
                   </label>
                 ) : (
                   <>
                     <label className="block">
-                      <span className="label">Na stranu</span>
+                      <span className="label">{tr("Na stranu")}</span>
                       <select className="input" value={chosen ?? ""} onChange={(e) => setWord(e.target.value)} disabled={!sides.length}>
                         {sides.map((w) => (
                           <option key={w} value={w}>
@@ -393,35 +406,35 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
                       </select>
                     </label>
                     <label className="block w-20">
-                      <span className="label">Broj</span>
+                      <span className="label">{tr("Broj")}</span>
                       <NumberField value={count} min={1} max={50} onChange={(v) => setCount(Math.max(1, Math.round(v)))} />
                     </label>
                     {(count > 1 || !even) && (
                       <label className="block w-28">
-                        <span className="label">{even ? "Od oba kraja" : "Prvi od kraja A"}</span>
+                        <span className="label">{even ? tr("Od oba kraja") : tr("Prvi od kraja A")}</span>
                         <NumberField value={from} min={0} max={30000} unit="mm" onChange={setFrom} />
                       </label>
                     )}
                     {!even && count > 1 && (
                       <label className="block w-28">
-                        <span className="label">Razmak</span>
+                        <span className="label">{tr("Razmak")}</span>
                         <NumberField value={step} min={1} max={30000} unit="mm" onChange={setStep} />
                       </label>
                     )}
                     <label
                       className="flex items-center gap-1.5 pb-2 text-xs text-steel-300"
-                      title="Raspoređeno ravnomerno, isto od oba kraja (jedan komad ide na sredinu)"
+                      title={tr("Raspoređeno ravnomerno, isto od oba kraja (jedan komad ide na sredinu)")}
                     >
                       <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} />
-                      {count > 1 ? "Ravnomerno, jednako od oba kraja" : "Na sredinu"}
+                      {count > 1 ? tr("Ravnomerno, jednako od oba kraja") : tr("Na sredinu")}
                     </label>
                     <label className="block w-28">
-                      <span className="label">Pomeraj od sredine</span>
+                      <span className="label">{tr("Pomeraj od sredine")}</span>
                       <NumberField value={off} min={-500} max={500} unit="mm" onChange={setOff} />
                     </label>
                   </>
                 )}
-                <TurnSelect value={turn} onChange={setTurn} title={atEnd ? END_TURN_TITLE : TURN_TITLE} />
+                <TurnSelect value={turn} onChange={setTurn} title={tr(atEnd ? END_TURN_TITLE : TURN_TITLE)} />
               </div>
             )}
           </div>
@@ -433,17 +446,17 @@ export function FittingsDialog({ members, indices, catalog, profiles, onChange, 
           <button
             type="button"
             className="btn btn-ghost mr-auto"
-            title="Ovaj okov ostaje, pa se može podesiti još jedan (npr. drugi komad ili druga strana)"
+            title={tr("Ovaj okov ostaje, pa se može podesiti još jedan (npr. drugi komad ili druga strana)")}
             onClick={keepRow}
           >
-            + Zadrži ovaj i dodaj još
+            {tr("+ Zadrži ovaj i dodaj još")}
           </button>
         )}
         <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Otkaži
+          {tr("Otkaži")}
         </button>
         <button type="submit" className="btn btn-primary">
-          {added ? `Gotovo · ${added} ${plural(added, "novi komad", "nova komada", "novih komada")}` : "Gotovo"}
+          {added ? tr("Gotovo · {0} {1}", added, plural(added, "novi komad", "nova komada", "novih komada")) : tr("Gotovo")}
         </button>
       </div>
     </Modal>
@@ -480,12 +493,12 @@ function FittingEditor({
   return (
     <div className="mt-1.5 mb-2 flex flex-wrap items-end gap-x-3 gap-y-2 rounded-md border border-spark-500/40 bg-steel-950/60 p-2.5">
       <label className="block">
-        <span className="label">Okov</span>
+        <span className="label">{tr("Okov")}</span>
         <ItemSelect items={items} value={fitting.code} onChange={(code) => onChange({ code })} />
       </label>
       {atEnd ? (
         <label className="block">
-          <span className="label">Na kraju</span>
+          <span className="label">{tr("Na kraju")}</span>
           <select className="input" value={fitting.at <= len / 2 ? "a" : "b"} onChange={(e) => onChange({ at: e.target.value === "a" ? 0 : len })}>
             <option value="a">{endLabel(m, "a")}</option>
             <option value="b">{endLabel(m, "b")}</option>
@@ -494,11 +507,11 @@ function FittingEditor({
       ) : (
         <>
           <label className="block w-28">
-            <span className="label">Od kraja A</span>
+            <span className="label">{tr("Od kraja A")}</span>
             <NumberField value={fitting.at} min={0} max={len} unit="mm" onChange={(at) => onChange({ at })} />
           </label>
           <label className="block w-28">
-            <span className="label">Od kraja B</span>
+            <span className="label">{tr("Od kraja B")}</span>
             <NumberField
               value={Math.round((len - fitting.at) * 10) / 10}
               min={0}
@@ -508,7 +521,7 @@ function FittingEditor({
             />
           </label>
           <label className="block">
-            <span className="label">Na stranu</span>
+            <span className="label">{tr("Na stranu")}</span>
             <select
               className="input"
               value={`${fitting.axis}${fitting.side}`}
@@ -525,14 +538,14 @@ function FittingEditor({
             </select>
           </label>
           <label className="block w-28">
-            <span className="label">Pomeraj od sredine</span>
+            <span className="label">{tr("Pomeraj od sredine")}</span>
             <NumberField value={fitting.off ?? 0} min={-500} max={500} unit="mm" onChange={(off) => onChange({ off })} />
           </label>
         </>
       )}
-      <TurnSelect value={fitting.turn} onChange={(turn) => onChange({ turn })} title={atEnd ? END_TURN_TITLE : TURN_TITLE} />
+      <TurnSelect value={fitting.turn} onChange={(turn) => onChange({ turn })} title={tr(atEnd ? END_TURN_TITLE : TURN_TITLE)} />
       <button type="button" className={btn} onClick={onDone}>
-        ✓ U redu
+        {tr("✓ U redu")}
       </button>
     </div>
   );

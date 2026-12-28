@@ -76,11 +76,23 @@ export function nearest(t: Rect, others: Placed[], dir: GapDir): Gap | null {
     const mid = (lo + hi) / 2;
     const [from, to]: [P2, P2] = horizontal(dir)
       ? dir === "right"
-        ? [[t.maxX, mid], [r.minX, mid]]
-        : [[t.minX, mid], [r.maxX, mid]]
+        ? [
+            [t.maxX, mid],
+            [r.minX, mid],
+          ]
+        : [
+            [t.minX, mid],
+            [r.maxX, mid],
+          ]
       : dir === "down"
-        ? [[mid, t.maxY], [mid, r.minY]]
-        : [[mid, t.minY], [mid, r.maxY]];
+        ? [
+            [mid, t.maxY],
+            [mid, r.minY],
+          ]
+        : [
+            [mid, t.minY],
+            [mid, r.maxY],
+          ];
     best = { dir, gap, from, to, neighbor: i };
   }
   return best;
@@ -102,7 +114,13 @@ export function neighborGaps(t: Rect, others: Placed[]): Gap[] {
     const opp = found.get(opposite(dir));
     if (opp && Math.abs(opp.gap - g.gap) < EQUAL_MM) g.equal = true;
     const n = others.find((o) => o.i === g.neighbor);
-    const next = n ? nearest(n.r, others.filter((o) => o.i !== g.neighbor), dir) : null;
+    const next = n
+      ? nearest(
+          n.r,
+          others.filter((o) => o.i !== g.neighbor),
+          dir,
+        )
+      : null;
     if (next && next.gap >= EQUAL_MM && Math.abs(next.gap - g.gap) < EQUAL_MM) {
       g.equal = true;
       out.push({ ...next, equal: true, chained: true });
@@ -137,7 +155,13 @@ export function snapEqualGaps(t: Rect, others: Placed[], tol: number): { d: P2; 
     ] as const) {
       if (!g) continue;
       const n = others.find((o) => o.i === g.neighbor);
-      const next = n ? nearest(n.r, others.filter((o) => o.i !== g.neighbor), dir) : null;
+      const next = n
+        ? nearest(
+            n.r,
+            others.filter((o) => o.i !== g.neighbor),
+            dir,
+          )
+        : null;
       if (next && next.gap >= EQUAL_MM) options.push(sign * (next.gap - g.gap));
     }
     const best = options.filter((c) => Math.abs(c) <= tol).sort((x, y) => Math.abs(x) - Math.abs(y))[0];

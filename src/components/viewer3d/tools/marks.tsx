@@ -1,3 +1,4 @@
+import { tx } from "@/lib/i18n";
 import { Html, Line } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
@@ -55,10 +56,12 @@ export function Mark({ p, value, label, color }: { p: Vec3; value?: string | nul
       <Dot p={p} color={color} />
       {(value || label) && (
         <Html position={p} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
-          <div className={`pointer-events-none w-max rounded bg-steel-950/90 px-2 py-1 font-mono text-xs whitespace-nowrap text-steel-100 ring-1 ring-steel-600 ${aside}`}>
+          <div
+            className={`pointer-events-none w-max rounded bg-steel-950/90 px-2 py-1 font-mono text-xs whitespace-nowrap text-steel-100 ring-1 ring-steel-600 ${aside}`}
+          >
             {value && <span className="font-semibold">{value}</span>}
             {value && label && " · "}
-            <span className="text-steel-300">{label}</span>
+            <span className="text-steel-300">{label && tx(label)}</span>
           </div>
         </Html>
       )}
@@ -74,7 +77,10 @@ export function Stroke({ points, color, bold = false }: { points: Vec3[]; color:
 export function GhostBars({ bars, beside, byCode }: { bars: MemberDraft[]; beside?: MemberDraft[]; byCode: Map<string, ProfileLite> }) {
   // Sections are made once and kept while the bars stretch.
   const codes = [...new Set(bars.map((b) => b.profileCode))].sort().join("|");
-  const shapes = useMemo(() => new Map(codes.split("|").flatMap((c) => (byCode.get(c) ? [[c, profileGeometry(byCode.get(c)!)] as const] : []))), [codes, byCode]);
+  const shapes = useMemo(
+    () => new Map(codes.split("|").flatMap((c) => (byCode.get(c) ? [[c, profileGeometry(byCode.get(c)!)] as const] : []))),
+    [codes, byCode],
+  );
   useEffect(() => () => shapes.forEach((g) => g.dispose()), [shapes]);
   const slanted = useMemo(() => {
     const flagged = bars.some((b) => b.fitA || b.fitB || b.miterA || b.miterB);

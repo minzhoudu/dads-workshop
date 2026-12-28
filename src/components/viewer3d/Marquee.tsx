@@ -8,7 +8,15 @@ const SLIP = 4;
  * The rectangle dragged over the 3D view to select what it touches (with Alt only what is wholly in
  * it). `onDone` gets it when the button comes up, or null for a click and when it was given up.
  */
-export function Marquee({ from, within, onDone }: { from: { x: number; y: number }; within: RefObject<HTMLElement | null>; onDone: (r: ScreenBox | null, inside: boolean) => void }) {
+export function Marquee({
+  from,
+  within,
+  onDone,
+}: {
+  from: { x: number; y: number };
+  within: RefObject<HTMLElement | null>;
+  onDone: (r: ScreenBox | null, inside: boolean) => void;
+}) {
   const [to, setTo] = useState<{ x: number; y: number; alt: boolean } | null>(null);
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
   const done = useRef(onDone);
@@ -50,7 +58,12 @@ export function Marquee({ from, within, onDone }: { from: { x: number; y: number
   return (
     <div
       className={`pointer-events-none absolute z-10 border ${to.alt ? "border-sky-300 bg-sky-300/15" : "border-dashed border-spark-400 bg-spark-400/15"}`}
-      style={{ left: Math.min(to.x, from.x) - origin.x, top: Math.min(to.y, from.y) - origin.y, width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) }}
+      style={{
+        left: Math.min(to.x, from.x) - origin.x,
+        top: Math.min(to.y, from.y) - origin.y,
+        width: Math.abs(to.x - from.x),
+        height: Math.abs(to.y - from.y),
+      }}
     />
   );
 }

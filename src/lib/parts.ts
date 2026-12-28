@@ -1,4 +1,6 @@
-import { endOnPlate, nextPanelLabel, panelCentre, panelCorners } from "@/lib/panels";
+import { pieces, plural } from "@/lib/format";
+import { tr } from "@/lib/i18n";
+import { PANEL_LABEL, endOnPlate, nextPanelLabel, panelCentre, panelCorners } from "@/lib/panels";
 import { assemblyNames, cleanName, freshAssemblies, levels, pathIn, putIn, rebase, wholeAssemblies, within } from "./assembly";
 import { numberCopies } from "@/lib/sketch/labels";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
@@ -65,7 +67,7 @@ export function partFromPieces(pieces: MemberDraft[], name: string, panels: Pane
   // The innermost assembly they are all in gives way to the part's own; a single piece needs none.
   const all = [...pieces, ...panels];
   const around = all[0]?.assembly ? (levels(all[0].assembly).findLast((path) => all.every((x) => within(x.assembly, path))) ?? null) : null;
-  const top = all.length > 1 ? pathIn(null, cleanName(name) || "Deo") : null;
+  const top = all.length > 1 ? pathIn(null, cleanName(name) || tr("Deo")) : null;
   const named = <T extends { assembly?: string }>(x: T): T =>
     putIn(x, x.assembly && x.assembly !== around ? rebase(x.assembly, around, top) : (top ?? undefined));
   const min = [0, 1, 2].map((k) => Math.min(...pieces.flatMap((m) => [m.a[k], m.b[k]]), ...panels.flatMap((p) => panelCorners(p).map((c) => c[k]))));
@@ -79,19 +81,11 @@ export function partFromPieces(pieces: MemberDraft[], name: string, panels: Pane
 /** "2 ploče" for the plates of a part, or nothing. */
 export function platesWord(n: number): string {
   if (!n) return "";
-  const d = n % 10;
-  const dd = n % 100;
-  return `${n} ${d === 1 && dd !== 11 ? "ploča" : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? "ploče" : "ploča"}`;
+  return `${n} ${plural(n, "ploča", "ploče", "ploča")}`;
 }
 
 /** "1 deo", "3 dela", "7 delova". */
-export function piecesWord(n: number): string {
-  const d = n % 10;
-  const dd = n % 100;
-  if (d === 1 && dd !== 11) return `${n} deo`;
-  if (d >= 2 && d <= 4 && (dd < 12 || dd > 14)) return `${n} dela`;
-  return `${n} delova`;
-}
+export const piecesWord = pieces;
 
 /**
  * Copies of pieces `indices` and the plates on them, moved by `d`, added to the drawing: the pieces
@@ -122,7 +116,7 @@ export function addCopies(
   let all = panels;
   for (const p of fresh.panels) {
     const q = { ...p, origin: move(p.origin) };
-    all = [...all, /^Ploča \d+$/.test(p.label) ? { ...q, label: nextPanelLabel(all) } : q];
+    all = [...all, PANEL_LABEL.test(p.label) ? { ...q, label: nextPanelLabel(all) } : q];
   }
   return { members: [...members, ...copies], panels: all, added: copies.map((_, k) => members.length + k) };
 }

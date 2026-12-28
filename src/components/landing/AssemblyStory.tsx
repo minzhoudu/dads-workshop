@@ -1,34 +1,58 @@
 "use client";
 
+import { usePrefs } from "@/lib/i18n/client";
+import { key, tr } from "@/lib/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { number } from "@/lib/format";
+import { number, toUnit } from "@/lib/format";
 import { BenchFaces, benchView, Dimension } from "./BenchDrawing";
 import { BENCH, BENCH_SIZE, clamp01, ease, project, type Part, type V3 } from "./iso";
 
 const STEPS = [
   {
-    title: "Nacrtaj konstrukciju",
-    text: "Šipke crtaš od tačke do tačke u 3D ili na crtežu u 2D. Krajevi se sami lepe za uglove, sredine i ivice drugih delova, a tačnu meru samo ukucaš.",
+    get title() {
+      return tr("Nacrtaj konstrukciju");
+    },
+    get text() {
+      return tr(
+        "Šipke crtaš od tačke do tačke u 3D ili na crtežu u 2D. Krajevi se sami lepe za uglove, sredine i ivice drugih delova, a tačnu meru samo ukucaš.",
+      );
+    },
   },
   {
-    title: "Spoji, dodaj ploče i rupe",
-    text: "Spojevi u gerung ili sučeono, lim ili drvo u ramu, rupe kroz jedan ili oba zida, okov iz cenovnika. Sklop kopiraš, a izmena na jednoj kopiji važi za sve.",
+    get title() {
+      return tr("Spoji, dodaj ploče i rupe");
+    },
+    get text() {
+      return tr(
+        "Spojevi u gerung ili sučeono, lim ili drvo u ramu, rupe kroz jedan ili oba zida, okov iz cenovnika. Sklop kopiraš, a izmena na jednoj kopiji važi za sve.",
+      );
+    },
   },
   {
-    title: "Krojna lista se pravi sama",
-    text: "Dužine sečenja sa uglovima, rupe i pozicije za radionicu. Delove slaže na šipke od 6 m i pokazuje koliko ostaje, a limove raspoređuje na table.",
+    get title() {
+      return tr("Krojna lista se pravi sama");
+    },
+    get text() {
+      return tr(
+        "Dužine sečenja sa uglovima, rupe i pozicije za radionicu. Delove slaže na šipke od 6 m i pokazuje koliko ostaje, a limove raspoređuje na table.",
+      );
+    },
   },
   {
-    title: "Cena i ponuda za kupca",
-    text: "Čelik po šipki ili po kilogramu, ploče, okov, sati rada, režija i marža. Jednim klikom dobiješ radionički list ili ponudu u PDF-u.",
+    get title() {
+      return tr("Cena i ponuda za kupca");
+    },
+    get text() {
+      return tr("Čelik po šipki ili po kilogramu, ploče, okov, sati rada, režija i marža. Jednim klikom dobiješ radionički list ili ponudu u PDF-u.");
+    },
   },
 ];
 
 /** The example's cut list: a workbench of 40×40 tube, 2 mm sheet and a plywood top. */
 const CUTS: [string, string, number][] = [
-  ["1", "Noga", 850],
-  ["2", "Duga poprečna", 1320],
-  ["3", "Kratka poprečna", 620],
+  ["1", key("Noga"), 850],
+  ["2", key("Duga poprečna"), 1320],
+  ["3", key("Kratka poprečna"), 620],
 ];
 const BAR = 6000;
 /** Twelve cuts with the default 3 mm kerf each. */
@@ -42,7 +66,15 @@ const PRICE = (() => {
   const work = 5 * 2000;
   const base = steel + sheets + work;
   const extra = Math.round(base * 1.1 * 1.2) - base;
-  return { rows: [["Čelik, 2 šipke", steel], ["Lim 2 mm i šperploča", sheets], ["Rad, 5 h", work], ["Režija 10 % i marža 20 %", extra]] as [string, number][], total: base + extra };
+  return {
+    rows: [
+      [key("Čelik, 2 šipke"), steel],
+      [key("Lim 2 mm i šperploča"), sheets],
+      [key("Rad, 5 h"), work],
+      [key("Režija 10 % i marža 20 %"), extra],
+    ] as [string, number][],
+    total: base + extra,
+  };
 })();
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
@@ -68,6 +100,7 @@ const H = 520;
  * and its cut list, and ends as a price. The picture stays in place while the steps go by.
  */
 export function AssemblyStory() {
+  usePrefs();
   const section = useRef<HTMLElement>(null);
   const [p, setP] = useState(0);
   const still = useReducedMotion();
@@ -115,12 +148,21 @@ export function AssemblyStory() {
     const t = still ? 1 : clamp01((at - b.step - b.at[1]) * 6);
     const glow = t > 0 && t < 1 ? 1 - t : 0;
     const y = (b.min[1] + b.max[1]) / 2;
-    const ends: V3[] = b.max[0] - b.min[0] > b.max[2] - b.min[2] ? [[b.min[0], y, (b.min[2] + b.max[2]) / 2], [b.max[0], y, (b.min[2] + b.max[2]) / 2]] : [[(b.min[0] + b.max[0]) / 2, y, b.min[2]], [(b.min[0] + b.max[0]) / 2, y, b.max[2]]];
+    const ends: V3[] =
+      b.max[0] - b.min[0] > b.max[2] - b.min[2]
+        ? [
+            [b.min[0], y, (b.min[2] + b.max[2]) / 2],
+            [b.max[0], y, (b.min[2] + b.max[2]) / 2],
+          ]
+        : [
+            [(b.min[0] + b.max[0]) / 2, y, b.min[2]],
+            [(b.min[0] + b.max[0]) / 2, y, b.max[2]],
+          ];
     return glow ? ends.map((e, i) => ({ key: `${b.id}-${i}`, at: project(view, e), glow })) : [];
   });
 
   return (
-    <section ref={section} className="relative" style={{ height: `${n * 90 + 60}vh` }} aria-label="Kako radi">
+    <section ref={section} className="relative" style={{ height: `${n * 90 + 60}vh` }} aria-label={tr("Kako radi")}>
       <div className="sticky top-14 flex h-[calc(100svh-3.5rem)] flex-col gap-4 py-6 md:flex-row md:items-center md:gap-10">
         <ol className="relative order-2 flex-none md:order-1 md:max-w-md md:flex-1">
           {STEPS.map((s, k) => (
@@ -150,9 +192,9 @@ export function AssemblyStory() {
                 <circle cx={s.at[0]} cy={s.at[1]} r={3} fill="#fff7e6" />
               </g>
             ))}
-            <Dimension view={view} a={[0, 0, D + 160]} b={[L, 0, D + 160]} label="1400" t={clamp01(measures * 3)} />
-            <Dimension view={view} a={[-160, 0, 0]} b={[-160, 0, D]} label="700" t={clamp01(measures * 3 - 0.5)} side={-1} />
-            <Dimension view={view} a={[L + 160, 0, 0]} b={[L + 160, Z, 0]} label="880" t={clamp01(measures * 3 - 1)} side={-1} />
+            <Dimension view={view} a={[0, 0, D + 160]} b={[L, 0, D + 160]} label={toUnit(1400)} t={clamp01(measures * 3)} />
+            <Dimension view={view} a={[-160, 0, 0]} b={[-160, 0, D]} label={toUnit(700)} t={clamp01(measures * 3 - 0.5)} side={-1} />
+            <Dimension view={view} a={[L + 160, 0, 0]} b={[L + 160, Z, 0]} label={toUnit(880)} t={clamp01(measures * 3 - 1)} side={-1} />
             <defs>
               <radialGradient id="spark">
                 <stop offset="0" stopColor="#ffd9b0" />
@@ -167,20 +209,18 @@ export function AssemblyStory() {
             style={{ opacity: clamp01(measures * 2 - 0.6), transform: `translateY(${(1 - clamp01(measures * 2 - 0.6)) * 16}px)` }}
           >
             <div className="mb-1.5 flex items-baseline justify-between font-sans">
-              <span className="text-[10px] font-semibold tracking-[0.14em] text-spark-400 uppercase">Krojna lista</span>
-              <span className="text-[10px] text-steel-500">KV 40×40×1,8</span>
+              <span className="text-[10px] font-semibold tracking-[0.14em] text-spark-400 uppercase">{tr("Krojna lista")}</span>
+              <span className="text-[10px] text-steel-500">{tr("KV 40×40×1,8")}</span>
             </div>
             {CUTS.map(([pos, name, len]) => (
               <div key={pos} className="flex justify-between gap-2 border-b border-steel-800 py-0.5 whitespace-nowrap">
                 <span>
-                  {pos}. {name}
+                  {pos}. {tr(name)}
                 </span>
-                <span className="text-steel-100">4 × {number(len)} mm</span>
+                <span className="text-steel-100">{tr("4 × {0} mm", toUnit(len))}</span>
               </div>
             ))}
-            <div className="mt-1.5 text-steel-400">
-              {bars} šipke od 6 m · ostaje {number(bars * BAR - used)} mm
-            </div>
+            <div className="mt-1.5 text-steel-400">{tr("{0} šipke od 6 m · ostaje {1} mm", bars, toUnit(bars * BAR - used))}</div>
           </div>
 
           <div
@@ -188,21 +228,25 @@ export function AssemblyStory() {
             style={{ opacity: price, transform: `translateY(${(1 - price) * 24}px)` }}
           >
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-semibold tracking-[0.14em] text-spark-400 uppercase">Ponuda</span>
-              <span className="rounded bg-spark-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-spark-300 ring-1 ring-spark-500/30">PDF</span>
+              <span className="text-[10px] font-semibold tracking-[0.14em] text-spark-400 uppercase">{tr("Ponuda")}</span>
+              <span className="rounded bg-spark-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-spark-300 ring-1 ring-spark-500/30">{tr("PDF")}</span>
             </div>
             {PRICE.rows.map(([label, value]) => (
               <div key={label} className="flex justify-between gap-2 py-0.5">
-                <span>{label}</span>
+                <span>{tr(label)}</span>
                 <span className="font-mono text-steel-100">{number(value)}</span>
               </div>
             ))}
             <div className="mt-1.5 flex items-baseline justify-between border-t border-steel-700 pt-1.5">
-              <span className="font-semibold text-steel-100">Ukupno</span>
-              <span className="font-mono text-lg font-semibold text-spark-400">{number(Math.round(PRICE.total * price))} din</span>
+              <span className="font-semibold text-steel-100">{tr("Ukupno")}</span>
+              <span className="font-mono text-lg font-semibold text-spark-400">{tr("{0} din", number(Math.round(PRICE.total * price)))}</span>
             </div>
           </div>
-          <div className={`absolute bottom-3 left-3 rounded bg-steel-950/70 px-2 py-0.5 text-[10px] text-sky-100/70 transition-opacity ${price > 0.3 ? "max-md:opacity-0" : ""}`}>Primer: radni sto 1400 × 700 × 880 mm</div>
+          <div
+            className={`absolute bottom-3 left-3 rounded bg-steel-950/70 px-2 py-0.5 text-[10px] text-sky-100/70 transition-opacity ${price > 0.3 ? "max-md:opacity-0" : ""}`}
+          >
+            {tr("Primer: radni sto 1400 × 700 × 880 mm")}
+          </div>
         </div>
       </div>
     </section>

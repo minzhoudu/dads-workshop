@@ -1,11 +1,15 @@
 import { notFound } from "next/navigation";
+import { prefs } from "next/root-params";
 import { Suspense } from "react";
 import { getProject, loadCatalog } from "@/db/queries";
+import { localTitle, tx } from "@/lib/i18n";
+import { localCatalog, localItems, localPieces, localPlates, localProfiles } from "@/lib/i18n/project";
+import { activatePrefs } from "@/lib/i18n/server";
 import { MAX_ID } from "@/lib/limits";
 import { getCurrentUser } from "@/lib/session";
 import { ProjectWorkspace } from "@/components/workspace/ProjectWorkspace";
 
-export default function ProjectPage({ params }: PageProps<"/projekti/[id]">) {
+export default function ProjectPage({ params }: PageProps<"/[prefs]/projekti/[id]">) {
   return (
     <Suspense fallback={<WorkspaceSkeleton />}>
       <ProjectLoader params={params} />
@@ -13,7 +17,7 @@ export default function ProjectPage({ params }: PageProps<"/projekti/[id]">) {
   );
 }
 
-async function ProjectLoader({ params }: Pick<PageProps<"/projekti/[id]">, "params">) {
+async function ProjectLoader({ params }: Pick<PageProps<"/[prefs]/projekti/[id]">, "params">) {
   const { id } = await params;
   const projectId = Number(id);
   if (!Number.isInteger(projectId) || projectId <= 0 || projectId > MAX_ID) notFound();
@@ -21,14 +25,15 @@ async function ProjectLoader({ params }: Pick<PageProps<"/projekti/[id]">, "para
   const { id: userId } = await getCurrentUser();
   const [project, catalog] = await Promise.all([getProject(projectId, userId), loadCatalog(userId)]);
   if (!project) notFound();
+  activatePrefs(await prefs());
 
   return (
     <ProjectWorkspace
       key={`${project.id}-${project.updatedAt.getTime()}`}
       project={{
         id: project.id,
-        name: project.name,
-        description: project.description,
+        name: localTitle(project.name),
+        description: tx(project.description),
         category: project.category,
         status: project.status,
         customerName: project.customerName,
@@ -44,12 +49,12 @@ async function ProjectLoader({ params }: Pick<PageProps<"/projekti/[id]">, "para
         laborFixed: project.laborFixed,
         saveId: project.saveId,
         notes: project.notes,
-        members: project.members,
-        panels: project.panels ?? [],
-        items: project.items,
+        members: localPieces(project.members),
+        panels: localPlates(project.panels ?? []),
+        items: localItems(project.items),
       }}
-      profiles={catalog.profiles}
-      catalog={catalog.catalog}
+      profiles={localProfiles(catalog.profiles)}
+      catalog={localCatalog(catalog.catalog)}
       settings={catalog.settings}
     />
   );

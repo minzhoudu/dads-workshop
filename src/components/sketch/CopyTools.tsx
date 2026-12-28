@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 const BTN =
   "rounded-md border border-steel-600 bg-steel-800 px-2.5 py-1.5 text-xs font-semibold hover:border-steel-400 disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -28,27 +29,27 @@ export function CopyTools({
 }) {
   return (
     <div className="flex flex-wrap gap-1.5">
-      <button className={BTN} title="Kopija pored izabranog (Ctrl+D)" onClick={onDuplicate}>
-        ⧉ Dupliraj
+      <button className={BTN} title={tr("Kopija pored izabranog (Ctrl+D)")} onClick={onDuplicate}>
+        {tr("⧉ Dupliraj")}
       </button>
-      <button className={BTN} title="Npr. letvice ograde: koliko još komada, na kom razmaku i u kom pravcu" onClick={onRow}>
-        ⋯ Niz kopija…
+      <button className={BTN} title={tr("Npr. letvice ograde: koliko još komada, na kom razmaku i u kom pravcu")} onClick={onRow}>
+        {tr("⋯ Niz kopija…")}
       </button>
       {flat && (
         <>
-          <button className={BTN} title="Kopija u ogledalu, desno od izabranog" onClick={() => flat.onMirror("h")}>
-            ⇋ Ogledalo levo-desno
+          <button className={BTN} title={tr("Kopija u ogledalu, desno od izabranog")} onClick={() => flat.onMirror("h")}>
+            {tr("⇋ Ogledalo levo-desno")}
           </button>
-          <button className={BTN} title="Kopija u ogledalu, iznad izabranog" onClick={() => flat.onMirror("v")}>
-            ⇅ Ogledalo gore-dole
+          <button className={BTN} title={tr("Kopija u ogledalu, iznad izabranog")} onClick={() => flat.onMirror("v")}>
+            {tr("⇅ Ogledalo gore-dole")}
           </button>
           <button
             className={BTN}
             disabled={!flat.onOpposite}
-            title={`Kopija na istom mestu sa suprotne strane predmeta (po pravcu: ${flat.depthAxis}), npr. noga sa leve na desnu stranu stola`}
+            title={tr("Kopija na istom mestu sa suprotne strane predmeta (po pravcu: {0}), npr. noga sa leve na desnu stranu stola", flat.depthAxis)}
             onClick={() => flat.onOpposite?.()}
           >
-            ⇄ Kopiraj na suprotnu stranu
+            {tr("⇄ Kopiraj na suprotnu stranu")}
           </button>
           {(["h", "v"] as const).map(
             (way) =>
@@ -56,10 +57,10 @@ export function CopyTools({
                 <button
                   key={way}
                   className={BTN}
-                  title="Krajnji ostaju, a srednji delovi ili sklopovi se raspoređuju na jednake razmake"
+                  title={tr("Krajnji ostaju, a srednji delovi ili sklopovi se raspoređuju na jednake razmake")}
                   onClick={() => flat.onSpread(way)}
                 >
-                  {way === "h" ? "⇹ Rasporedi ravnomerno ↔" : "⇕ Rasporedi ravnomerno ↕"}
+                  {way === "h" ? tr("⇹ Rasporedi ravnomerno ↔") : tr("⇕ Rasporedi ravnomerno ↕")}
                 </button>
               ),
           )}

@@ -1,5 +1,8 @@
 "use client";
 
+import { key, localName, tr, tx } from "@/lib/i18n";
+import { usePrefs } from "@/lib/i18n/client";
+import { localPieces } from "@/lib/i18n/project";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -46,7 +49,7 @@ const SketchEditor = dynamic(() => import("@/components/sketch/SketchEditor").th
 const SKETCH_TABS = [
   ["3d", "3D"],
   ["2d", "2D"],
-  ["drawing", "Crtež sa merama"],
+  ["drawing", key("Crtež sa merama")],
 ] as const;
 type SketchTab = (typeof SKETCH_TABS)[number][0];
 
@@ -87,12 +90,12 @@ type EditableStatus = SavePayload["status"];
 
 /** Why a drawing has more on one piece or plate than can be saved, or null. */
 function overLimit({ members, panels }: Drawing): string | null {
-  const name = (x: { label: string }) => (x.label ? ` („${x.label}“)` : "");
+  const name = (x: { label: string }) => (x.label ? ` ${tr("(„{0}“)", x.label)}` : "");
   const bar = members.find((m) => (m.holes?.length ?? 0) > MAX_HOLES || (m.fittings?.length ?? 0) > MAX_FITTINGS);
-  if (bar) return `Na jednoj šipci${name(bar)} može biti najviše ${MAX_HOLES} rupa i ${MAX_FITTINGS} komada okova.`;
+  if (bar) return tr("Na jednoj šipci{0} može biti najviše {1} rupa i {2} komada okova.", name(bar), MAX_HOLES, MAX_FITTINGS);
   const plate = panels.find((p) => (p.cut?.holes.length ?? 0) > MAX_PLATE_HOLES);
-  if (plate) return `U jednoj ploči${name(plate)} može biti najviše ${MAX_PLATE_HOLES} rupa.`;
-  return panels.length > MAX_PANELS ? `Projekat može imati najviše ${MAX_PANELS} ploča.` : null;
+  if (plate) return tr("U jednoj ploči{0} može biti najviše {1} rupa.", name(plate), MAX_PLATE_HOLES);
+  return panels.length > MAX_PANELS ? tr("Projekat može imati najviše {0} ploča.", MAX_PANELS) : null;
 }
 
 /** The project as it was left here unsaved (the connection was down), in place of the older one from the server. */
@@ -144,6 +147,7 @@ export function ProjectWorkspace({
   catalog: CatalogItemLite[];
   settings: SettingsLite;
 }) {
+  usePrefs();
   const router = useRouter();
   const saver = saverOf(loaded.id);
   const [project] = useState(() => withUnsaved(loaded, saver.pending));
@@ -211,14 +215,14 @@ export function ProjectWorkspace({
     try {
       const out = runGenerator(generator, params, profiles);
       return {
-        members: out.members,
+        members: localPieces(out.members),
         items: generatedItems(out.items, catalog),
         laborHours: out.laborHours,
-        notes: out.notes,
+        notes: out.notes.map(tx),
         error: null,
       };
     } catch (e) {
-      return { members: [], items: [], laborHours: null, notes: [], error: e instanceof Error ? e.message : String(e) };
+      return { members: [], items: [], laborHours: null, notes: [], error: tx(e instanceof Error ? e.message : String(e)) };
     }
   }, [generator, params, profiles, catalog, customMembers]);
 
@@ -269,7 +273,7 @@ export function ProjectWorkspace({
       panels: generator === CUSTOM ? customPanels : [],
       manualItems: manualItems.map(({ catalogCode, name, quantity, unit, unitPrice }) => ({
         catalogCode,
-        name: name.trim() ? name : "Stavka",
+        name: name.trim() ? name : tr("Stavka"),
         quantity,
         unit,
         unitPrice,
@@ -370,17 +374,23 @@ export function ProjectWorkspace({
     const { members: onBars, dropped } = tidyBars(linked.members);
     const synced = onBars === linked.members ? linked : { ...linked, members: onBars };
     if (synced.members.length > MAX_PIECES && synced.members.length > generated.members.length) {
-      setError(`Projekat može imati najviše ${MAX_PIECES} delova, a ovom izmenom bi ih bilo ${synced.members.length}. Izmena nije urađena.`);
+      setError(tr("Projekat može imati najviše {0} delova, a ovom izmenom bi ih bilo {1}. Izmena nije urađena.", MAX_PIECES, synced.members.length));
       return null;
     }
     const full = overLimit(synced);
     if (full) {
-      void showMessage({ title: "Izmena nije urađena", message: full });
+      void showMessage({ title: tr("Izmena nije urađena"), message: full });
       return null;
     }
     setError(null);
     const text = dropped
-      ? `${plural(dropped, "Uklonjena je", "Uklonjene su", "Uklonjeno je")} ${dropped} ${plural(dropped, "rupa koja je ostala", "rupe koje su ostale", "rupa koje su ostale")} van šipke. Ako ti ${dropped === 1 ? "treba" : "trebaju"}, klikni „Poništi“.`
+      ? tr(
+          "{0} {1} {2} van šipke. Ako ti {3}, klikni „Poništi“.",
+          plural(dropped, "Uklonjena je", "Uklonjene su", "Uklonjeno je"),
+          dropped,
+          plural(dropped, "rupa koja je ostala", "rupe koje su ostale", "rupa koje su ostale"),
+          dropped === 1 ? tr("treba") : tr("trebaju"),
+        )
       : null;
     // Said once the dragging is over: the message takes space, and would push the drawing from under the pointer.
     dragNotice.current = mergeKey?.startsWith(DRAG_KEY) ? { text } : null;
@@ -419,8 +429,12 @@ export function ProjectWorkspace({
   function tooBigToConvert(): boolean {
     if (generated.members.length <= MAX_PIECES) return false;
     void showMessage({
-      title: "Projekat je prevelik",
-      message: `Ima ${generated.members.length} delova, a ručno može da se uređuje najviše ${MAX_PIECES}. Povećaj razmake ili smanji mere, pa probaj ponovo.`,
+      title: tr("Projekat je prevelik"),
+      message: tr(
+        "Ima {0} delova, a ručno može da se uređuje najviše {1}. Povećaj razmake ili smanji mere, pa probaj ponovo.",
+        generated.members.length,
+        MAX_PIECES,
+      ),
     });
     return true;
   }
@@ -428,7 +442,7 @@ export function ProjectWorkspace({
   /** The generated pieces and items become ones drawn by hand. */
   function takeApart() {
     history.reset({ members: generated.members, panels: [] });
-    setManualItems([...generated.items.map((i) => ({ ...i, generated: false })), ...manualItems]);
+    setManualItems([...generated.items.map((i) => ({ ...i, unit: localName(i.unit), generated: false })), ...manualItems]);
     setGenerator(CUSTOM);
   }
 
@@ -438,10 +452,11 @@ export function ProjectWorkspace({
     if (generator !== CUSTOM && tooBigToConvert()) return false;
     if (generator !== CUSTOM) {
       const ok = await askConfirm({
-        title: "Pretvoriti u ručni projekat?",
-        message:
+        title: tr("Pretvoriti u ručni projekat?"),
+        message: tr(
           "Za slobodno uređivanje svaki deo postaje nezavisan, a mere iz „Mere i opcije“ se više ne primenjuju.\n\nAko klikneš Otkaži, sve se vraća kako je bilo.",
-        confirmLabel: "Nastavi",
+        ),
+        confirmLabel: tr("Nastavi"),
       });
       if (!ok) return false;
       takeApart();
@@ -491,7 +506,7 @@ export function ProjectWorkspace({
       const res = await reach(() => saveProject({ ...payload, asNew }));
       if ("error" in res) {
         const signedOut = "reason" in res && res.reason === "signedOut";
-        setError(signedOut ? `${res.error} Prijavi se u novoj kartici, pa ovde pokušaj ponovo.` : res.error);
+        setError(signedOut ? tr("{0} Prijavi se u novoj kartici, pa ovde pokušaj ponovo.", res.error) : res.error);
         return;
       }
       setDirty(false);
@@ -514,9 +529,9 @@ export function ProjectWorkspace({
   async function convertToCustom() {
     if (tooBigToConvert()) return;
     const ok = await askConfirm({
-      title: "Pretvoriti u ručni projekat?",
-      message: "Svaki deo postaje nezavisan, a „Mere i opcije“ nestaju i ne mogu da se vrate. Ako ti trebaju i posle, prvo napravi kopiju projekta.",
-      confirmLabel: "Pretvori",
+      title: tr("Pretvoriti u ručni projekat?"),
+      message: tr("Svaki deo postaje nezavisan, a „Mere i opcije“ nestaju i ne mogu da se vrate. Ako ti trebaju i posle, prvo napravi kopiju projekta."),
+      confirmLabel: tr("Pretvori"),
     });
     if (!ok) return;
     takeApart();
@@ -544,9 +559,9 @@ export function ProjectWorkspace({
     canUndo: history.canUndo,
     canRedo: history.canRedo,
     saving: pending,
-    saveLabel: isTemplate ? "Sačuvaj kao moj projekat" : "Gotovo",
+    saveLabel: isTemplate ? tr("Sačuvaj kao moj projekat") : tr("Gotovo"),
     saveStatus,
-    editHint: generator !== CUSTOM ? "Pretvara projekat u ručni; Otkaži vraća sve nazad." : undefined,
+    editHint: generator !== CUSTOM ? tr("Pretvara projekat u ručni; Otkaži vraća sve nazad.") : undefined,
     onOpenDrawing: (indices: number[]) => {
       setDrawingScope(scopeOf(generated.members, memberPos, indices));
       setSketchTab("drawing");
@@ -558,9 +573,9 @@ export function ProjectWorkspace({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1 basis-full sm:basis-auto">
           <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-steel-400">
-            <span className="rounded-full bg-steel-800 px-2 py-0.5">{project.category}</span>
-            <span className="rounded-full bg-steel-800 px-2 py-0.5">{generator === CUSTOM ? "Ručni projekat" : gen?.name}</span>
-            {isTemplate && <span className="rounded-full bg-spark-500/15 px-2 py-0.5 text-spark-300">Gotov projekat</span>}
+            <span className="rounded-full bg-steel-800 px-2 py-0.5">{localName(project.category)}</span>
+            <span className="rounded-full bg-steel-800 px-2 py-0.5">{generator === CUSTOM ? tr("Ručni projekat") : tr(gen?.name ?? "")}</span>
+            {isTemplate && <span className="rounded-full bg-spark-500/15 px-2 py-0.5 text-spark-300">{tr("Gotov projekat")}</span>}
           </div>
           {isTemplate ? (
             <h1 className="text-2xl font-semibold">{project.name}</h1>
@@ -569,7 +584,7 @@ export function ProjectWorkspace({
               className="w-full max-w-xl rounded-md border border-transparent bg-transparent px-1 text-2xl font-semibold outline-none hover:border-steel-700 focus:border-spark-500"
               value={name}
               maxLength={MAX_NAME}
-              aria-label="Naziv projekta"
+              aria-label={tr("Naziv projekta")}
               onChange={(e) => touch(setName)(e.target.value)}
             />
           )}
@@ -580,17 +595,17 @@ export function ProjectWorkspace({
             className="btn btn-ghost"
             disabled={!positions.length && !panels.length}
             onClick={() => setPrinting("shop")}
-            title="Radionički list ili ponuda za kupca, za štampu ili kao PDF"
+            title={tr("Radionički list ili ponuda za kupca, za štampu ili kao PDF")}
           >
-            🖨 Štampa / PDF
+            {tr("🖨 Štampa / PDF")}
           </button>
           {isTemplate ? (
             <>
-              {saved && !dirty && <span className="text-xs text-emerald-400">Sačuvano ✓</span>}
-              {editing && <span className="text-xs text-spark-300">Završi uređivanje (Sačuvaj ili Otkaži)</span>}
+              {saved && !dirty && <span className="text-xs text-emerald-400">{tr("Sačuvano ✓")}</span>}
+              {editing && <span className="text-xs text-spark-300">{tr("Završi uređivanje (Sačuvaj ili Otkaži)")}</span>}
               <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
-                <BusyLabel busy={pending} label="Čuvam…">
-                  Sačuvaj kao moj projekat
+                <BusyLabel busy={pending} label={tr("Čuvam…")}>
+                  {tr("Sačuvaj kao moj projekat")}
                 </BusyLabel>
               </button>
             </>
@@ -598,8 +613,8 @@ export function ProjectWorkspace({
             <>
               {saveStatus}
               <button className="btn btn-ghost" disabled={pending || !!editing || !name.trim()} onClick={() => save(true)}>
-                <BusyLabel busy={pending} label="Pravim kopiju…">
-                  Napravi kopiju
+                <BusyLabel busy={pending} label={tr("Pravim kopiju…")}>
+                  {tr("Napravi kopiju")}
                 </BusyLabel>
               </button>
             </>
@@ -640,7 +655,8 @@ export function ProjectWorkspace({
 
       {isTemplate && (
         <div className="rounded-lg border border-spark-500/30 bg-spark-500/5 px-4 py-2.5 text-sm text-spark-200">
-          Ovo je gotov projekat. Menjajte mere slobodno – sve se odmah preračunava. Kada ste zadovoljni, kliknite <b>Sačuvaj kao moj projekat</b>.
+          {tr("Ovo je gotov projekat. Menjajte mere slobodno – sve se odmah preračunava. Kada ste zadovoljni, kliknite")}{" "}
+          <b>{tr("Sačuvaj kao moj projekat")}</b>.
         </div>
       )}
       {autosave && autoState.kind === "error" && (
@@ -665,7 +681,7 @@ export function ProjectWorkspace({
           className="flex items-start justify-between gap-3 rounded-lg border border-amber-700/60 bg-amber-950/30 px-4 py-2.5 text-sm text-amber-200"
         >
           {notice}
-          <button className="text-amber-200/70 hover:text-amber-100" onClick={() => setNotice(null)} aria-label="Zatvori poruku">
+          <button className="text-amber-200/70 hover:text-amber-100" onClick={() => setNotice(null)} aria-label={tr("Zatvori poruku")}>
             ✕
           </button>
         </div>
@@ -674,24 +690,24 @@ export function ProjectWorkspace({
       <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
         <aside className="space-y-5">
           <section className="card">
-            <h2 className="card-title">Projekat</h2>
+            <h2 className="card-title">{tr("Projekat")}</h2>
             <div className="space-y-3">
               <div>
                 <label className="label" htmlFor="project-customer">
-                  Kupac
+                  {tr("Kupac")}
                 </label>
                 <input
                   id="project-customer"
                   maxLength={MAX_NAME}
                   className="input"
                   value={customerName}
-                  placeholder="Ime kupca / adresa"
+                  placeholder={tr("Ime kupca / adresa")}
                   onChange={(e) => touch(setCustomerName)(e.target.value)}
                 />
               </div>
               <div>
                 <label className="label" htmlFor="project-status">
-                  Status
+                  {tr("Status")}
                 </label>
                 <select id="project-status" className="input" value={status} onChange={(e) => touch(setStatus)(e.target.value as EditableStatus)}>
                   {(["draft", "quoted", "in_progress", "done"] as const).map((s) => (
@@ -706,7 +722,7 @@ export function ProjectWorkspace({
 
           {gen && generator !== CUSTOM && (
             <section className="card">
-              <h2 className="card-title">Mere i opcije</h2>
+              <h2 className="card-title">{tr("Mere i opcije")}</h2>
               <ParamsForm fields={gen.fields} params={params} profiles={profiles} onChange={touch(setParams)} />
               {generated.notes.length > 0 && (
                 <ul className="mt-4 space-y-1 rounded-md bg-steel-850 p-3 text-xs text-steel-300">
@@ -716,7 +732,7 @@ export function ProjectWorkspace({
                 </ul>
               )}
               <button className="mt-4 w-full text-xs text-steel-400 underline hover:text-spark-300" onClick={convertToCustom}>
-                Pretvori u ručni projekat (slobodno menjanje svakog dela)
+                {tr("Pretvori u ručni projekat (slobodno menjanje svakog dela)")}
               </button>
             </section>
           )}
@@ -757,7 +773,7 @@ export function ProjectWorkspace({
           ) : (
             <section>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">Model i crtež</h2>
+                <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">{tr("Model i crtež")}</h2>
                 <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
                   {SKETCH_TABS.map(([key, label]) => (
                     <button
@@ -766,7 +782,7 @@ export function ProjectWorkspace({
                       aria-pressed={sketchTab === key}
                       onClick={() => setSketchTab(key)}
                     >
-                      {label}
+                      {tr(label)}
                     </button>
                   ))}
                 </div>
@@ -838,9 +854,9 @@ export function ProjectWorkspace({
             <div className="mb-3 inline-flex flex-wrap overflow-hidden rounded-md border border-steel-600" role="tablist">
               {(
                 [
-                  ["cut", "Krojna lista", `${positions.length} poz.`],
-                  ...(generator === CUSTOM ? ([["members", "Tabela delova", `${customMembers.length}`]] as const) : []),
-                  ["items", "Oprema i materijal", `${allItems.length}`],
+                  ["cut", tr("Krojna lista"), tr("{0} poz.", positions.length)],
+                  ...(generator === CUSTOM ? ([["members", tr("Tabela delova"), `${customMembers.length}`]] as const) : []),
+                  ["items", tr("Oprema i materijal"), `${allItems.length}`],
                 ] as const
               ).map(([key, label, count]) => (
                 <button
@@ -896,40 +912,40 @@ export function ProjectWorkspace({
           </div>
 
           <section className="card">
-            <h2 className="card-title">Napomene</h2>
+            <h2 className="card-title">{tr("Napomene")}</h2>
             <textarea
               className="input min-h-24"
-              aria-label="Napomene"
+              aria-label={tr("Napomene")}
               maxLength={MAX_NOTES}
               value={notes}
-              placeholder="Napomene za izradu, dogovor sa kupcem…"
+              placeholder={tr("Napomene za izradu, dogovor sa kupcem…")}
               onChange={(e) => touch(setNotes)(e.target.value)}
             />
           </section>
 
           {!isTemplate && (
             <div className="flex justify-end">
-              {deleting && <BusyOverlay label="Brišem projekat…" />}
+              {deleting && <BusyOverlay label={tr("Brišem projekat…")} />}
               <button
                 className="btn btn-danger"
                 disabled={deleting}
                 onClick={async () => {
                   const ok = await askConfirm({
-                    title: "Obrisati projekat?",
-                    message: `„${name}“ se briše zajedno sa crtežom, krojnom listom i cenom. Brisanje ne može da se poništi.`,
-                    confirmLabel: "Obriši",
+                    title: tr("Obrisati projekat?"),
+                    message: tr("„{0}“ se briše zajedno sa crtežom, krojnom listom i cenom. Brisanje ne može da se poništi.", name),
+                    confirmLabel: tr("Obriši"),
                     danger: true,
                   });
                   if (!ok) return;
                   saver.discard();
                   startDeleting(async () => {
                     const res = await reach(() => deleteProject(project.id));
-                    if (res && "error" in res) setError(`Projekat nije obrisan. ${res.error}`);
+                    if (res && "error" in res) setError(tr("Projekat nije obrisan. {0}", res.error));
                   });
                 }}
               >
-                <BusyLabel busy={deleting} label="Brišem…">
-                  Obriši projekat
+                <BusyLabel busy={deleting} label={tr("Brišem…")}>
+                  {tr("Obriši projekat")}
                 </BusyLabel>
               </button>
             </div>
@@ -941,16 +957,16 @@ export function ProjectWorkspace({
 }
 
 function AutosaveStatus({ state, nameMissing }: { state: SaveState; nameMissing: boolean }) {
-  if (state.kind === "error") return <span className="text-xs font-semibold text-red-300">⚠ Nije sačuvano</span>;
-  if (nameMissing) return <span className="text-xs text-amber-300">Upiši naziv projekta</span>;
-  if (state.kind === "saving") return <span className="text-xs text-steel-400">Čuvam…</span>;
+  if (state.kind === "error") return <span className="text-xs font-semibold text-red-300">{tr("⚠ Nije sačuvano")}</span>;
+  if (nameMissing) return <span className="text-xs text-amber-300">{tr("Upiši naziv projekta")}</span>;
+  if (state.kind === "saving") return <span className="text-xs text-steel-400">{tr("Čuvam…")}</span>;
   if (state.kind === "saved") {
     const time = state.at.toLocaleTimeString("sr-Latn-RS", { hour: "2-digit", minute: "2-digit" });
-    return <span className="text-xs text-emerald-400">Sačuvano ✓ {time}</span>;
+    return <span className="text-xs text-emerald-400">{tr("Sačuvano ✓ {0}", time)}</span>;
   }
   return (
-    <span className="text-xs text-steel-400" title="Svaka izmena se čuva sama, sekund posle poslednje promene.">
-      Automatsko čuvanje
+    <span className="text-xs text-steel-400" title={tr("Svaka izmena se čuva sama, dve sekunde posle poslednje promene.")}>
+      {tr("Automatsko čuvanje")}
     </span>
   );
 }
@@ -971,27 +987,27 @@ function SaveProblem({
   return (
     <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-red-800 bg-red-950/40 px-4 py-2.5 text-sm text-red-200">
       <span className="min-w-0 flex-1 basis-60">
-        <b>Nije sačuvano.</b> {state.message}
-        {state.reason === "signedOut" && " Prijavi se u novoj kartici, pa se vrati ovde. Sve izmene su i dalje na ekranu."}
+        <b>{tr("Nije sačuvano.")}</b> {state.message}
+        {state.reason === "signedOut" && ` ${tr("Prijavi se u novoj kartici, pa se vrati ovde. Sve izmene su i dalje na ekranu.")}`}
       </span>
       <span className="flex flex-wrap gap-2">
         {state.reason === "signedOut" && (
           <a className={`${small} btn-primary`} href="/prijava" target="_blank" rel="noreferrer">
-            Prijavi se ↗
+            {tr("Prijavi se ↗")}
           </a>
         )}
         {state.reason === "conflict" ? (
           <>
-            <button className={`${small} btn-ghost`} onClick={onLoadTheirs} title="Izmene sa ove stranice koje nisu sačuvane se gube">
-              Učitaj tu verziju
+            <button className={`${small} btn-ghost`} onClick={onLoadTheirs} title={tr("Izmene sa ove stranice koje nisu sačuvane se gube")}>
+              {tr("Učitaj tu verziju")}
             </button>
-            <button className={`${small} btn-ghost`} onClick={onKeepMine} title="Verzija sa drugog mesta se zamenjuje ovom">
-              Sačuvaj ovu preko nje
+            <button className={`${small} btn-ghost`} onClick={onKeepMine} title={tr("Verzija sa drugog mesta se zamenjuje ovom")}>
+              {tr("Sačuvaj ovu preko nje")}
             </button>
           </>
         ) : (
           <button className={`${small} btn-ghost`} onClick={onRetry}>
-            Pokušaj ponovo
+            {tr("Pokušaj ponovo")}
           </button>
         )}
       </span>

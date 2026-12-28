@@ -156,8 +156,16 @@ export function resizeCut(cut: PlateCut, w0: number, h0: number, w1: number, h1:
     return { ...cut, holes: cut.holes.map((x) => ({ ...x, x: r1(w1 / 2 + (x.x - w0 / 2) * s), y: r1(h1 / 2 + (x.y - h0 / 2) * s) })) };
   }
   const points = cutPoints(cut, w0, h0);
-  const mx = stretched([...points, ...cut.holes].map((p) => p.x), w0, w1);
-  const my = stretched([...points, ...cut.holes].map((p) => p.y), h0, h1);
+  const mx = stretched(
+    [...points, ...cut.holes].map((p) => p.x),
+    w0,
+    w1,
+  );
+  const my = stretched(
+    [...points, ...cut.holes].map((p) => p.y),
+    h0,
+    h1,
+  );
   return {
     ...cut,
     points: points.map((p) => ({ ...p, x: mx(p.x), y: my(p.y) })),

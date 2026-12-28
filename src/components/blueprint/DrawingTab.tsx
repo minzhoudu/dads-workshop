@@ -1,9 +1,10 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useMemo } from "react";
 import type { AssemblyRow } from "@/lib/assembly";
 import { twinNote, type Position } from "@/lib/cutlist";
-import { number } from "@/lib/format";
+import { number, toUnit } from "@/lib/format";
 import { resolveCuts } from "@/lib/joints";
 import { WHOLE, assemblyCaption, assemblyDrawing, liveScope, type DrawingScope } from "@/lib/sketch/drawingScope";
 import type { CatalogItemLite, MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
@@ -47,11 +48,18 @@ export function DrawingTab({
   const byCode = useMemo(() => new Map(profiles.map((p) => [p.code, p])), [profiles]);
   const items = useMemo(() => new Map(catalog.map((c) => [c.code, c])), [catalog]);
   const cuts = useMemo(() => resolveCuts(members, byCode), [members, byCode]);
-  const part = useMemo(() => (scope.kind === "assembly" ? assemblyDrawing(members, panels, byCode, cuts, scope.path) : null), [members, panels, byCode, cuts, scope]);
+  const part = useMemo(
+    () => (scope.kind === "assembly" ? assemblyDrawing(members, panels, byCode, cuts, scope.path) : null),
+    [members, panels, byCode, cuts, scope],
+  );
   const path = scope.kind === "assembly" ? scope.path : null;
 
   // The outermost assemblies first, as they are listed in 3D.
-  const choices: DrawingScope[] = [WHOLE, ...[...rows].reverse().map((r): DrawingScope => ({ kind: "assembly", path: r.paths[0] })), ...positions.map((p): DrawingScope => ({ kind: "position", no: p.no }))];
+  const choices: DrawingScope[] = [
+    WHOLE,
+    ...[...rows].reverse().map((r): DrawingScope => ({ kind: "assembly", path: r.paths[0] })),
+    ...positions.map((p): DrawingScope => ({ kind: "position", no: p.no })),
+  ];
   const at = choices.findIndex((c) => keyOf(c) === keyOf(scope));
   const go = (d: number) => onScope(choices[(at + d + choices.length) % choices.length]);
 
@@ -65,44 +73,58 @@ export function DrawingTab({
       {choices.length > 1 && (
         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-steel-400">
           <label className="flex items-center gap-2">
-            Crtež
-            <select className="input w-auto max-w-[min(26rem,75vw)] py-1.5 text-xs" value={keyOf(scope)} onChange={(e) => onScope(choices.find((c) => keyOf(c) === e.target.value) ?? WHOLE)}>
-              <option value="all">Ceo projekat</option>
+            {tr("Crtež")}
+            <select
+              className="input w-auto max-w-[min(26rem,75vw)] py-1.5 text-xs"
+              value={keyOf(scope)}
+              onChange={(e) => onScope(choices.find((c) => keyOf(c) === e.target.value) ?? WHOLE)}
+            >
+              <option value="all">{tr("Ceo projekat")}</option>
               {rows.length > 0 && (
-                <optgroup label="Sklopovi">
+                <optgroup label={tr("Sklopovi")}>
                   {[...rows].reverse().map((r) => (
                     <option key={r.paths[0]} value={`a:${r.paths[0]}`}>
-                      {assemblyCaption(r)} · {r.quantity} kom
+                      {tr("{0} · {1} kom", assemblyCaption(r), r.quantity)}
                     </option>
                   ))}
                 </optgroup>
               )}
-              <optgroup label="Delovi iz krojne liste">
+              <optgroup label={tr("Delovi iz krojne liste")}>
                 {positions.map((p) => (
                   <option key={p.no} value={`p:${p.no}`}>
-                    {p.no}. {p.labels.join(", ") || p.profile.name} · {number(p.lengthMm)} mm · {p.quantity} kom
+                    {tr("{0}. {1} · {2} mm · {3} kom", p.no, p.labels.join(", ") || p.profile.name, toUnit(p.lengthMm), p.quantity)}
                   </option>
                 ))}
               </optgroup>
             </select>
           </label>
           <span className="flex gap-1">
-            <button className={nav} onClick={() => go(-1)} title="Prethodni crtež" aria-label="Prethodni crtež">
+            <button className={nav} onClick={() => go(-1)} title={tr("Prethodni crtež")} aria-label={tr("Prethodni crtež")}>
               ‹
             </button>
-            <button className={nav} onClick={() => go(1)} title="Sledeći crtež" aria-label="Sledeći crtež">
+            <button className={nav} onClick={() => go(1)} title={tr("Sledeći crtež")} aria-label={tr("Sledeći crtež")}>
               ›
             </button>
           </span>
           {row && (
             <span>
-              {row.quantity} kom · {number(row.weightKg, 1)} kg komad
-              {part?.turned && " · u projektu stoji pod uglom, ovde je ispravljen"}
+              {tr(
+                "{0} kom · {1} kg komad{2}",
+                row.quantity,
+                number(row.weightKg, 1),
+                part?.turned && ` ${tr("· u projektu stoji pod uglom, ovde je ispravljen")}`,
+              )}
             </span>
           )}
           {position && (
             <span>
-              {position.profile.name} · {position.quantity} kom{position.twin && ` · ${twinNote(position)}`}{position.holes && ` · rupe: ${position.holes}`}
+              {tr(
+                "{0} · {1} kom{2}{3}",
+                position.profile.name,
+                position.quantity,
+                position.twin && ` · ${twinNote(position)}`,
+                position.holes && ` ${tr("· rupe: {0}", position.holes)}`,
+              )}
             </span>
           )}
         </div>
@@ -127,7 +149,19 @@ export function DrawingTab({
           zoomable
         />
       ) : (
-        <Blueprint key="all" members={members} panels={panels} cuts={cuts} profiles={profiles} memberPos={memberPos} highlight={highlight} onHighlight={onHighlight} selected={selected} onSelect={onSelect} zoomable />
+        <Blueprint
+          key="all"
+          members={members}
+          panels={panels}
+          cuts={cuts}
+          profiles={profiles}
+          memberPos={memberPos}
+          highlight={highlight}
+          onHighlight={onHighlight}
+          selected={selected}
+          onSelect={onSelect}
+          zoomable
+        />
       )}
     </div>
   );

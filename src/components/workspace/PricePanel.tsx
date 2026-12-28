@@ -1,5 +1,6 @@
 "use client";
 
+import { localName, tr } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import type { Position } from "@/lib/cutlist";
 import { money, number, quantity } from "@/lib/format";
@@ -51,17 +52,17 @@ export function PricePanel(props: Props) {
   async function copyQuote() {
     const c = customerLines({ price, extraFee: props.extraFee, overheadPct: overhead, markupPct: markup });
     const lines = [
-      `PONUDA – ${props.quoteTitle}`,
+      tr("PONUDA – {0}", props.quoteTitle),
       new Date().toLocaleDateString("sr-Latn-RS"),
       "",
-      `Čelični profili (${number(price.steelWeightKg, 1)} kg)`,
-      ...props.items.map((i) => `${i.name}: ${quantity(i.quantity)} ${i.unit}`),
+      tr("Čelični profili ({0} kg)", number(price.steelWeightKg, 1)),
+      ...props.items.map((i) => `${i.name}: ${quantity(i.quantity)} ${localName(i.unit)}`),
       "",
-      `Materijal i oprema: ${money(c.material, cur)}`,
-      `Izrada: ${money(c.work, cur)}`,
-      ...(c.delivery ? [`Dostava i montaža: ${money(c.delivery, cur)}`] : []),
+      tr("Materijal i oprema: {0}", money(c.material, cur)),
+      tr("Izrada: {0}", money(c.work, cur)),
+      ...(c.delivery ? [tr("Dostava i montaža: {0}", money(c.delivery, cur))] : []),
       "",
-      `UKUPNO: ${money(c.total, cur)}`,
+      tr("UKUPNO: {0}", money(c.total, cur)),
     ];
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
@@ -74,21 +75,21 @@ export function PricePanel(props: Props) {
 
   return (
     <section className="card">
-      <h2 className="card-title">Cena</h2>
+      <h2 className="card-title">{tr("Cena")}</h2>
 
       <div className="mb-4 rounded-lg bg-steel-850 p-4 text-center">
-        <div className="text-xs uppercase tracking-widest text-steel-400">Ukupno za kupca</div>
+        <div className="text-xs uppercase tracking-widest text-steel-400">{tr("Ukupno za kupca")}</div>
         <div className="mt-1 text-3xl font-bold text-spark-400 tabular-nums">{money(price.total, cur)}</div>
       </div>
 
       <div className="mb-3">
-        <label className="label">Naplata rada</label>
+        <label className="label">{tr("Naplata rada")}</label>
         <Toggle
           value={props.laborMode}
           onChange={props.onLaborMode}
           options={[
-            ["hours", "Po satu rada"],
-            ["fixed", "Fiksno"],
+            ["hours", tr("Po satu rada")],
+            ["fixed", tr("Fiksno")],
           ]}
         />
       </div>
@@ -97,45 +98,46 @@ export function PricePanel(props: Props) {
         {props.laborMode === "hours" ? (
           <>
             <div>
-              <label className="label">Sati rada</label>
+              <label className="label">{tr("Sati rada")}</label>
               <NumberField value={props.laborHours} min={0} max={2000} unit="h" onChange={props.onLaborHours} />
               {props.laborEstimate !== null && props.laborEstimate !== props.laborHours && (
                 <button className="mt-1 text-[11px] text-spark-300 underline" onClick={() => props.onLaborHours(props.laborEstimate!)}>
-                  Procena: {number(props.laborEstimate, 1)} h
+                  {tr("Procena: {0} h", number(props.laborEstimate, 1))}
                 </button>
               )}
             </div>
-            <Override label="Cena sata" unit="din" value={rate} isDefault={props.laborRate === null} onChange={props.onLaborRate} />
+            <Override label={tr("Cena sata")} unit="din" value={rate} isDefault={props.laborRate === null} onChange={props.onLaborRate} />
           </>
         ) : (
           <div className="col-span-2">
-            <label className="label">Cena rada (fiksno)</label>
+            <label className="label">{tr("Cena rada (fiksno)")}</label>
             <NumberField value={Math.round(props.laborFixed ?? price.materials)} min={0} unit="din" onChange={props.onLaborFixed} />
             {props.laborFixed === null ? (
-              <p className="mt-1 text-[11px] text-steel-500">Prati cenu materijala ({money(price.materials, cur)}).</p>
+              <p className="mt-1 text-[11px] text-steel-500">{tr("Prati cenu materijala ({0}).", money(price.materials, cur))}</p>
             ) : (
               <button className="mt-1 text-[11px] text-steel-400 underline" onClick={() => props.onLaborFixed(null)}>
-                vrati na cenu materijala ({money(price.materials, cur)})
+                {tr("vrati na cenu materijala ({0})", money(price.materials, cur))}
               </button>
             )}
           </div>
         )}
         <Override
-          label="Režija"
+          label={tr("Režija")}
           unit="%"
           value={overhead}
           isDefault={props.overheadPct === null}
           onChange={props.onOverheadPct}
           hint={
             <>
-              <b className="text-steel-100">Opšti troškovi radionice</b> koji se ne vide ni u jednom projektu posebno: struja, gas, žica i elektrode, rezne i
-              brusne ploče, habanje alata, kirija. Računa se od <b className="text-steel-100">materijala + rada</b>: 10 % znači još 10 din na svakih 100 din.
-              Režija vraća ono što radionica već troši – to nije zarada.
+              <b className="text-steel-100">{tr("Opšti troškovi radionice")}</b>{" "}
+              {tr("koji se ne vide ni u jednom projektu posebno: struja, gas, žica i elektrode, rezne i brusne ploče, habanje alata, kirija. Računa se od")}{" "}
+              <b className="text-steel-100">{tr("materijala + rada")}</b>
+              {tr(": 10 % znači još 10 din na svakih 100 din. Režija vraća ono što radionica već troši – to nije zarada.")}
             </>
           }
         />
         <Override
-          label="Marža"
+          label={tr("Marža")}
           unit="%"
           value={markup}
           isDefault={props.markupPct === null}
@@ -143,49 +145,50 @@ export function PricePanel(props: Props) {
           hintAlign="right"
           hint={
             <>
-              <b className="text-steel-100">Zarada povrh svih troškova</b> i rezerva ako posao potraje duže ili nešto mora da se prepravi. Računa se na kraju,
-              od <b className="text-steel-100">materijala + rada + režije + dostave</b>: 20 % znači još 20 din na svakih 100 din troška. Za stalnog kupca može
-              da se spusti samo u ovom projektu.
+              <b className="text-steel-100">{tr("Zarada povrh svih troškova")}</b>{" "}
+              {tr("i rezerva ako posao potraje duže ili nešto mora da se prepravi. Računa se na kraju, od")}{" "}
+              <b className="text-steel-100">{tr("materijala + rada + režije + dostave")}</b>
+              {tr(": 20 % znači još 20 din na svakih 100 din troška. Za stalnog kupca može da se spusti samo u ovom projektu.")}
             </>
           }
         />
         <label className="block col-span-2">
-          <span className="label">Dostava / montaža (fiksno)</span>
+          <span className="label">{tr("Dostava / montaža (fiksno)")}</span>
           <NumberField value={props.extraFee} min={0} unit="din" onChange={props.onExtraFee} />
         </label>
       </div>
 
       <div className="mt-4">
-        <label className="label">Cena čelika</label>
+        <label className="label">{tr("Cena čelika")}</label>
         <Toggle
           value={props.steelPricing}
           onChange={props.onSteelPricing}
           options={[
-            ["bars", "Cele šipke (kupovina)"],
-            ["net", "Samo utrošeno"],
+            ["bars", tr("Cele šipke (kupovina)")],
+            ["net", tr("Samo utrošeno")],
           ]}
         />
       </div>
 
       <dl className="mt-4 space-y-1.5 text-sm">
-        <Row label={`Čelik (${number(price.steelWeightKg, 1)} kg)`} value={money(price.steel, cur)} />
-        <Row label="Oprema i ostalo" value={money(price.itemsTotal, cur)} />
-        <Row label={props.laborMode === "fixed" ? "Rad (fiksno)" : `Rad (${number(props.laborHours, 1)} h)`} value={money(price.labor, cur)} />
-        <Row label={`Režija (${number(overhead, 1)}%)`} value={money(price.overhead, cur)} />
-        {props.extraFee > 0 && <Row label="Dostava / montaža" value={money(props.extraFee, cur)} />}
-        <Row label={`Marža (${number(markup, 1)}%)`} value={money(price.markup, cur)} />
+        <Row label={tr("Čelik ({0} kg)", number(price.steelWeightKg, 1))} value={money(price.steel, cur)} />
+        <Row label={tr("Oprema i ostalo")} value={money(price.itemsTotal, cur)} />
+        <Row label={props.laborMode === "fixed" ? tr("Rad (fiksno)") : tr("Rad ({0} h)", number(props.laborHours, 1))} value={money(price.labor, cur)} />
+        <Row label={tr("Režija ({0}%)", number(overhead, 1))} value={money(price.overhead, cur)} />
+        {props.extraFee > 0 && <Row label={tr("Dostava / montaža")} value={money(props.extraFee, cur)} />}
+        <Row label={tr("Marža ({0}%)", number(markup, 1))} value={money(price.markup, cur)} />
         <div className="flex justify-between border-t border-spark-500/60 pt-2 text-base font-semibold text-spark-300">
-          <dt>Ukupno</dt>
+          <dt>{tr("Ukupno")}</dt>
           <dd className="tabular-nums">{money(price.total, cur)}</dd>
         </div>
         <p className="pt-1 text-[11px] text-steel-500">
-          Trošak bez marže: {money(price.subtotal, cur)} · vaša zarada (rad + marža): {money(price.markup + price.labor, cur)}
+          {tr("Trošak bez marže: {0} · vaša zarada (rad + marža): {1}", money(price.subtotal, cur), money(price.markup + price.labor, cur))}
         </p>
       </dl>
 
       <details className="group mt-4 rounded-md bg-steel-850 px-3 py-2">
         <summary className="cursor-pointer text-sm font-semibold text-steel-200 select-none">
-          Obračun po stavkama <span className="font-normal text-steel-500">· za vas, ne za kupca</span>
+          {tr("Obračun po stavkama")} <span className="font-normal text-steel-500">{tr("· za vas, ne za kupca")}</span>
         </summary>
         <div className="mt-2 space-y-3">
           {props.costing.sections.map((sec) => (
@@ -208,21 +211,21 @@ export function PricePanel(props: Props) {
             </div>
           ))}
           <div className="flex justify-between border-t border-spark-500/60 pt-1.5 text-sm font-semibold text-spark-300">
-            <span>Ukupno</span>
+            <span>{tr("Ukupno")}</span>
             <span className="tabular-nums">{money(props.costing.total, cur)}</span>
           </div>
           <button className="btn btn-ghost w-full" onClick={props.onPrintCosting}>
-            🖨 Obračun (PDF)
+            {tr("🖨 Obračun (PDF)")}
           </button>
         </div>
       </details>
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button className="btn btn-primary" onClick={props.onPrintQuote}>
-          🖨 Ponuda (PDF)
+          {tr("🖨 Ponuda (PDF)")}
         </button>
-        <button className="btn btn-ghost" onClick={copyQuote} title="Kratka ponuda za poruku kupcu, bez režije i marže">
-          {copied ? "Kopirano ✓" : "Kopiraj kao tekst"}
+        <button className="btn btn-ghost" onClick={copyQuote} title={tr("Kratka ponuda za poruku kupcu, bez režije i marže")}>
+          {copied ? tr("Kopirano ✓") : tr("Kopiraj kao tekst")}
         </button>
       </div>
     </section>
@@ -279,7 +282,7 @@ function Override({
       <div className="mb-1 flex items-center gap-1.5">
         <label className="label !mb-0">{label}</label>
         {hint && (
-          <InfoTip align={hintAlign} label={`Šta je ${label.toLowerCase()}?`}>
+          <InfoTip align={hintAlign} label={tr("Šta je {0}?", label.toLowerCase())}>
             {hint}
           </InfoTip>
         )}
@@ -287,7 +290,7 @@ function Override({
       <NumberField value={value} min={0} unit={unit} onChange={onChange} />
       {!isDefault && (
         <button className="mt-1 text-[11px] text-steel-400 underline" onClick={() => onChange(null)}>
-          vrati podrazumevano
+          {tr("vrati podrazumevano")}
         </button>
       )}
     </div>

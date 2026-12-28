@@ -73,11 +73,13 @@ body {
   .blueprint {
     background-color: #0c3a66;
     background-image:
-      linear-gradient(rgba(186, 230, 253, 0.09) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(186, 230, 253, 0.09) 1px, transparent 1px),
-      linear-gradient(rgba(186, 230, 253, 0.04) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(186, 230, 253, 0.04) 1px, transparent 1px);
-    background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px;
+      linear-gradient(rgba(186, 230, 253, 0.09) 1px, transparent 1px), linear-gradient(90deg, rgba(186, 230, 253, 0.09) 1px, transparent 1px),
+      linear-gradient(rgba(186, 230, 253, 0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(186, 230, 253, 0.04) 1px, transparent 1px);
+    background-size:
+      80px 80px,
+      80px 80px,
+      16px 16px,
+      16px 16px;
     font-family: var(--font-geist-mono), monospace;
   }
 }

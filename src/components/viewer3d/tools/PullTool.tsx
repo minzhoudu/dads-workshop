@@ -1,12 +1,13 @@
+import { tr } from "@/lib/i18n";
 import { Html } from "@react-three/drei";
 import { useMemo, useRef, useState } from "react";
-import { measure } from "@/lib/format";
+import { exampleLength, measure } from "@/lib/format";
 import type { ProfileLite, Vec3 } from "@/lib/types";
 import { MIN_PULL, pullAt, pullTo, type PullResult, type PullSpot } from "@/lib/viewer3d/aims";
 import { pulled, pulledWith, type Drawing, type Pull } from "@/lib/viewer3d/change";
 import { AXES, axisOf, snapScene } from "@/lib/viewer3d/infer";
 import { parseMeasure, typedSign } from "@/lib/viewer3d/typed";
-import { BAD_MEASURE } from "./DrawTool";
+import { badMeasureNote } from "./DrawTool";
 import { FREE, GhostBars, GhostPlate, Mark, SNAPPED, Stroke } from "./marks";
 import { newRun } from "./useChange";
 import { useHidden, type Parts } from "./usePreview";
@@ -34,9 +35,12 @@ function Pulled({ step, delta, at, byCode }: { step: Op & { parts: Parts }; delt
   const shown = "error" in result ? null : result;
   const ghost = useMemo(() => (shown ? parts.members.map((i) => shown.members[i]) : []), [shown, parts]);
   useHidden(shown ? parts : null);
-  if ("error" in result) return <Html position={at} center zIndexRange={[21, 0]} style={{ pointerEvents: "none" }}>
-    <div className="pointer-events-none w-max -translate-y-8 rounded bg-red-950/90 px-2 py-1 text-xs text-red-200 ring-1 ring-red-700">{result.error}</div>
-  </Html>;
+  if ("error" in result)
+    return (
+      <Html position={at} center zIndexRange={[21, 0]} style={{ pointerEvents: "none" }}>
+        <div className="pointer-events-none w-max -translate-y-8 rounded bg-red-950/90 px-2 py-1 text-xs text-red-200 ring-1 ring-red-700">{result.error}</div>
+      </Html>
+    );
   return (
     <>
       {ghost.length > 0 && <GhostBars bars={ghost} byCode={byCode} />}
@@ -136,11 +140,11 @@ export function PullTool({
       const v = parseMeasure(text);
       const prev = op ? null : standing();
       const step = op ?? prev;
-      if (!step) return "Prvo klikni kraj šipke ili ivicu ploče";
-      if (v === null || Math.abs(v) > 100_000) return BAD_MEASURE;
+      if (!step) return tr("Prvo klikni kraj šipke ili ivicu ploče");
+      if (v === null || Math.abs(v) > 100_000) return badMeasureNote();
       // "+50" and "-50" change the length, a plain number is the new length.
       const delta = typedSign(text) ? v : v - step.length;
-      if (step.length + delta < MIN_PULL) return `Najmanja mera je ${MIN_PULL} mm`;
+      if (step.length + delta < MIN_PULL) return tr("Najmanja mera je {0} mm", MIN_PULL);
       return finish(step, delta, prev?.key ?? newRun("pull3d"));
     },
     cancel: () => setBegun(null),
@@ -151,13 +155,21 @@ export function PullTool({
     hint: () =>
       op
         ? finger
-          ? "Dodirni dokle ide, ili upiši novu meru u polje dole"
-          : "Klikni dokle ide, ili ukucaj novu meru pa Enter (+50 ili -50 menja za toliko) · Esc prekida"
+          ? tr("Dodirni dokle ide, ili upiši novu meru u polje dole")
+          : tr("Klikni dokle ide, ili ukucaj novu meru pa Enter (+{0} ili -{0} menja za toliko) · Esc prekida", exampleLength(50))
         : whole
-          ? `Ceo model: klikni kraj šipke, i sve iza njega ide zajedno${finger ? "" : " · Ctrl isključuje"}`
-          : `Klikni bliže kraju šipke koji povlačiš, ili ivicu ploče${finger ? "" : " · izabrane paralelne šipke idu zajedno · Ctrl razvlači ceo model"}`,
-    measure: "Mera",
-    live: (u) => (u && "to" in u && u.to ? { value: measure(u.to.length), color: null } : u && "spot" in u && u.spot ? { value: measure(lengthOf(u.spot)), color: null } : null),
+          ? tr("Ceo model: klikni kraj šipke, i sve iza njega ide zajedno{0}", finger ? "" : ` ${tr("· Ctrl isključuje")}`)
+          : tr(
+              "Klikni bliže kraju šipke koji povlačiš, ili ivicu ploče{0}",
+              finger ? "" : ` ${tr("· izabrane paralelne šipke idu zajedno · Ctrl razvlači ceo model")}`,
+            ),
+    measure: tr("Mera"),
+    live: (u) =>
+      u && "to" in u && u.to
+        ? { value: measure(u.to.length), color: null }
+        : u && "spot" in u && u.spot
+          ? { value: measure(lengthOf(u.spot)), color: null }
+          : null,
   });
   const { under } = tool;
   const spot = !op && under && "spot" in under ? under.spot : null;
@@ -170,9 +182,16 @@ export function PullTool({
     <>
       {op && to && Math.abs(to.delta) >= 0.05 && <Pulled step={op} delta={to.delta} at={to.to} byCode={byCode} />}
       {spot?.kind === "plate" && <Stroke points={spot.line} color={SNAPPED} bold />}
-      {spot && <Mark p={spot.p} value={`${measure(lengthOf(spot))} mm`} label={together ? "kraj, sa izabranim" : spot.kind === "bar" ? "kraj šipke" : "ivica ploče"} color={SNAPPED} />}
+      {spot && (
+        <Mark
+          p={spot.p}
+          value={tr("{0} mm", measure(lengthOf(spot)))}
+          label={together ? tr("kraj, sa izabranim") : spot.kind === "bar" ? tr("kraj šipke") : tr("ivica ploče")}
+          color={SNAPPED}
+        />
+      )}
       {op && to && Math.abs(to.delta) >= 0.05 && <Stroke points={[op.spot.p, to.to]} color={color} />}
-      {op && to && <Mark p={to.to} value={`${measure(to.length)} mm (${signed(to.delta)})`} label={to.label} color={to.label ? SNAPPED : color} />}
+      {op && to && <Mark p={to.to} value={tr("{0} mm ({1})", measure(to.length), signed(to.delta))} label={to.label} color={to.label ? SNAPPED : color} />}
     </>
   );
 }

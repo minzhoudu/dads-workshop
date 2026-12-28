@@ -1,3 +1,5 @@
+import { toUnit } from "@/lib/format";
+import { tr } from "@/lib/i18n";
 import { fittingsOnLength } from "@/lib/fittings";
 import { distance } from "@/lib/geometry";
 import type { MemberDraft, Vec3 } from "@/lib/types";
@@ -68,10 +70,10 @@ export function pullCut(members: MemberDraft[], dir: Vec3, from: number, centre:
  */
 export function stretch(members: MemberDraft[], dir: Vec3, at: number, delta: number): Stretched | { error: string } {
   const gap = stretchGap(members, dir, at);
-  if (!gap) return { error: "Ovde nema šta da se razvuče: sa jedne strane nema nijednog dela." };
+  if (!gap) return { error: tr("Ovde nema šta da se razvuče: sa jedne strane nema nijednog dela.") };
   const room = gap.hi - gap.lo - MIN_GAP;
   if (delta < -room) {
-    return { error: room >= 1 ? `Odavde može da se skrati najviše ${Math.floor(room)} mm.` : "Ovde ne može da se skrati." };
+    return { error: room >= 1 ? tr("Odavde može da se skrati najviše {0} mm.", toUnit(Math.floor(room))) : tr("Ovde ne može da se skrati.") };
   }
   const cut = (gap.lo + gap.hi) / 2;
   const shift = (p: Vec3): Vec3 => (dot(p, dir) > cut ? roundVec([p[0] + dir[0] * delta, p[1] + dir[1] * delta, p[2] + dir[2] * delta]) : p);

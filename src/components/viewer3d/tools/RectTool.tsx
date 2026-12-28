@@ -1,5 +1,6 @@
+import { tr } from "@/lib/i18n";
 import { useMemo, useRef, useState } from "react";
-import { measure } from "@/lib/format";
+import { exampleLength, measure } from "@/lib/format";
 import type { MemberDraft, PanelDraft, Vec3 } from "@/lib/types";
 import { cornerAt, rectTo, type Corner, type RectResult } from "@/lib/viewer3d/aims";
 import type { Drawing } from "@/lib/viewer3d/change";
@@ -27,6 +28,7 @@ interface Done {
   key: string;
 }
 
+const exampleSides = () => `${exampleLength(1000)}x${exampleLength(2000)}`;
 const sizeText = (r: RectResult) => `${measure(Math.abs(r.w))} × ${measure(Math.abs(r.h))}`;
 
 /** A frame or a plate from corner to corner. */
@@ -71,7 +73,7 @@ export function RectTool({
     let after: Drawing;
     if (frame) {
       const sides = profile && frameBars(rect, profile, flat);
-      if (!sides) return "Ram je premali za ovaj profil";
+      if (!sides) return tr("Ram je premali za ovaj profil");
       after = { members: withFrame(before.members, profileCode, sides, open), panels: before.panels };
     } else after = { members: before.members, panels: withPlate(before.members, before.panels, rectPlate(rect, material, out), open) };
     onEdit(after.members, after.panels, key);
@@ -83,7 +85,7 @@ export function RectTool({
   }
 
   const finger = onTouch();
-  const planes = finger ? "" : " · strelice biraju ravan (← spreda, → sa strane, ↑ leži)";
+  const planes = finger ? "" : ` ${tr("· strelice biraju ravan (← spreda, → sa strane, ↑ leži)")}`;
   /**
    * A plate's first click inside a frame opening fills the opening (the plate it would be, or null),
    * unless it is on a point of the frame around it, where a plate drawn corner to corner starts.
@@ -128,9 +130,9 @@ export function RectTool({
   /** What the first click of a plate does besides starting one: fill an opening, or cover the end of a bar. */
   function placeAt(eye: Parameters<typeof cornerAt>[0], x: number, y: number, from: Corner | null): { at: Vec3; label: string; plate: PanelDraft } | null {
     const end = endPlateAt(from);
-    if (end) return { ...end, label: "ploča na kraj šipke" };
+    if (end) return { ...end, label: tr("ploča na kraj šipke") };
     const filled = fillAt(eye, x, y, from);
-    return filled && { at: filled.opening.at, label: "ispuni otvor", plate: filled.plate };
+    return filled && { at: filled.opening.at, label: tr("ispuni otvor"), plate: filled.plate };
   }
 
   const tool = useTool<{ from: Corner | null; fill: { at: Vec3; label: string; plate: PanelDraft } | null } | { rect: RectResult | null; out: Vec3 }>({
@@ -160,10 +162,10 @@ export function RectTool({
     },
     enter: (text, eye, pointed) => {
       const sides = parseSides(text);
-      if (!sides || sides.some((s) => s < 10 || s > 30_000)) return "Upiši obe mere, na primer 1000x2000";
+      if (!sides || sides.some((s) => s < 10 || s > 30_000)) return tr("Upiši obe mere, na primer {0}", exampleSides());
       const prev = op ? null : standing();
       const rect = op ? pointed && rectTo(eye, snaps, pointed.x, pointed.y, op.from, facing, frame) : prev?.rect;
-      if (!rect) return op ? "Prvo pomeri kursor na stranu na koju ide, pa ukucaj mere" : "Prvo klikni prvi ugao";
+      if (!rect) return op ? tr("Prvo pomeri kursor na stranu na koju ide, pa ukucaj mere") : tr("Prvo klikni prvi ugao");
       const sized = { ...rect, w: Math.sign(rect.w) * sides[0], h: Math.sign(rect.h) * sides[1] };
       return build(op?.before ?? prev!.before, sized, prev?.out ?? mul(eye.look, -1), prev?.key ?? newRun("rect3d"));
     },
@@ -173,12 +175,16 @@ export function RectTool({
     hint: () =>
       op
         ? finger
-          ? "Dodirni suprotni ugao, ili posle toga upiši obe mere u polje dole (1000x2000)"
-          : `Klikni suprotni ugao, ili ukucaj obe mere (1000x2000) pa Enter${planes} · Esc prekida`
+          ? tr("Dodirni suprotni ugao, ili posle toga upiši obe mere u polje dole ({0})", exampleSides())
+          : tr("Klikni suprotni ugao, ili ukucaj obe mere ({0}) pa Enter{1} · Esc prekida", exampleSides(), planes)
         : frame
-          ? `${finger ? "Dodirni" : "Klikni"} prvi ugao rama: na stubu, njegovom kraju ili na podu${planes}`
-          : `${finger ? "Dodirni" : "Klikni"} unutar rama da ga ispuniš, na kraj šipke za ankernu ploču, ili prvi ugao ploče: na uglu dela, ivici ili na podu${planes}`,
-    measure: frame ? "Ram" : "Ploča",
+          ? tr("{0} prvi ugao rama: na stubu, njegovom kraju ili na podu{1}", finger ? tr("Dodirni") : tr("Klikni"), planes)
+          : tr(
+              "{0} unutar rama da ga ispuniš, na kraj šipke za ankernu ploču, ili prvi ugao ploče: na uglu dela, ivici ili na podu{1}",
+              finger ? tr("Dodirni") : tr("Klikni"),
+              planes,
+            ),
+    measure: frame ? tr("Ram") : tr("Ploča"),
     live: (u) => (u && "rect" in u && u.rect ? { value: sizeText(u.rect), color: null } : null),
   });
   const { under } = tool;
@@ -207,8 +213,8 @@ export function RectTool({
       {rect && (
         <Mark
           p={add(rect.o, add(mul(rect.plane.e1, rect.w), mul(rect.plane.e2, rect.h)))}
-          value={`${sizeText(rect)} mm`}
-          label={[frame && !ghost ? "premalo za ram" : "", rect.label].filter(Boolean).join(" · ")}
+          value={tr("{0} mm", sizeText(rect))}
+          label={[frame && !ghost ? tr("premalo za ram") : "", rect.label].filter(Boolean).join(" · ")}
           color={rect.label ? SNAPPED : color}
         />
       )}

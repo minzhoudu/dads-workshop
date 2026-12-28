@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { revalidateProject, saveProject, type SavePayload, type SaveResult } from "@/app/actions";
 
 /** Wait after the last change before saving, so a drag, typing or a few quick changes save once. */
@@ -133,7 +134,7 @@ export class ProjectSaver {
     }
     this.inFlight = false;
     if (!res) {
-      this.set({ kind: "error", reason: "offline", message: "Server nije dostupan. Izmene se čuvaju čim se veza vrati; ne zatvaraj ovu karticu." });
+      this.set({ kind: "error", reason: "offline", message: tr("Server nije dostupan. Izmene se čuvaju čim se veza vrati; ne zatvaraj ovu karticu.") });
       if (!this.timer && this.pending) this.retry = setTimeout(() => void this.run(), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)]);
       return;
     }

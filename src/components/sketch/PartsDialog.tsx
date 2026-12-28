@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { deletePart, listParts, renamePart } from "@/app/actions";
 import { askConfirm, showMessage } from "@/components/ui/dialogs";
@@ -15,9 +16,24 @@ import type { MemberDraft, PanelDraft, ProfileLite } from "@/lib/types";
 import { PartPreview } from "./PartPreview";
 
 const MIRRORS = [
-  { axis: 0, label: "levo ↔ desno" },
-  { axis: 1, label: "gore ↕ dole" },
-  { axis: 2, label: "spreda ↔ pozadi" },
+  {
+    axis: 0,
+    get label() {
+      return tr("levo ↔ desno");
+    },
+  },
+  {
+    axis: 1,
+    get label() {
+      return tr("gore ↕ dole");
+    },
+  },
+  {
+    axis: 2,
+    get label() {
+      return tr("spreda ↔ pozadi");
+    },
+  },
 ] as const;
 
 /**
@@ -78,15 +94,15 @@ export function PartsDialog({
 
   async function remove(r: PartRow) {
     const ok = await askConfirm({
-      title: `Obrisati deo „${r.name}“?`,
-      message: "Projekti u koje je ubačen ostaju kakvi jesu.",
-      confirmLabel: "Obriši",
+      title: tr("Obrisati deo „{0}“?", r.name),
+      message: tr("Projekti u koje je ubačen ostaju kakvi jesu."),
+      confirmLabel: tr("Obriši"),
       danger: true,
     });
     if (!ok) return;
     const res = await reach(() => deletePart(r.id));
     if (res && "error" in res) {
-      void showMessage({ title: "Deo nije obrisan", message: res.error });
+      void showMessage({ title: tr("Deo nije obrisan"), message: res.error });
       return;
     }
     setRows((rs) => {
@@ -108,22 +124,22 @@ export function PartsDialog({
   }
 
   return (
-    <Modal label="Moji delovi" className="flex max-w-3xl flex-col" onClose={onClose} onEscape={() => (renaming ? setRenaming(null) : onClose())}>
-      <h2 className="card-title">Moji delovi</h2>
+    <Modal label={tr("Moji delovi")} className="flex max-w-3xl flex-col" onClose={onClose} onEscape={() => (renaming ? setRenaming(null) : onClose())}>
+      <h2 className="card-title">{tr("Moji delovi")}</h2>
 
       {rows === null ? (
         <p className="flex items-center gap-2 py-6 text-sm text-steel-400">
           {failed ? (
-            "Delovi se nisu učitali. Proveri vezu i otvori ponovo."
+            tr("Delovi se nisu učitali. Proveri vezu i otvori ponovo.")
           ) : (
             <>
-              <Spinner /> Učitavam delove…
+              <Spinner /> {tr("Učitavam delove…")}
             </>
           )}
         </p>
       ) : rows.length === 0 ? (
         <p className="py-4 text-sm leading-relaxed text-steel-300">
-          Još nemaš sačuvanih delova. Izaberi delove koje želiš da sačuvaš (npr. nosač sa rupama), pa desni klik → <b>Sačuvaj kao moj deo…</b>
+          {tr("Još nemaš sačuvanih delova. Izaberi delove koje želiš da sačuvaš (npr. nosač sa rupama), pa desni klik →")} <b>{tr("Sačuvaj kao moj deo…")}</b>
         </p>
       ) : (
         <div className="grid min-h-0 gap-4 sm:grid-cols-[minmax(0,15rem)_1fr]">
@@ -137,7 +153,7 @@ export function PartsDialog({
                       autoFocus
                       value={renaming.name}
                       maxLength={MAX_LABEL}
-                      aria-label="Naziv dela"
+                      aria-label={tr("Naziv dela")}
                       onChange={(e) => setRenaming({ id: r.id, name: e.target.value })}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void saveName();
@@ -146,10 +162,10 @@ export function PartsDialog({
                     {renaming.error && <p className="mt-1 text-xs text-red-300">{renaming.error}</p>}
                     <div className="mt-2 flex justify-end gap-1">
                       <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setRenaming(null)}>
-                        Otkaži
+                        {tr("Otkaži")}
                       </button>
                       <button className="btn btn-primary px-2 py-1 text-xs" onClick={() => void saveName()} disabled={!renaming.name.trim()}>
-                        Sačuvaj
+                        {tr("Sačuvaj")}
                       </button>
                     </div>
                   </div>
@@ -173,8 +189,8 @@ export function PartsDialog({
                     </button>
                     <button
                       className="rounded px-1 text-steel-400 hover:bg-steel-800 hover:text-steel-100"
-                      title="Preimenuj"
-                      aria-label={`Preimenuj: ${r.name}`}
+                      title={tr("Preimenuj")}
+                      aria-label={tr("Preimenuj: {0}", r.name)}
                       onClick={(e) => {
                         e.stopPropagation();
                         setRenaming({ id: r.id, name: r.name });
@@ -184,8 +200,8 @@ export function PartsDialog({
                     </button>
                     <button
                       className="rounded px-1 text-steel-400 hover:bg-steel-800 hover:text-red-300"
-                      title="Obriši deo"
-                      aria-label={`Obriši: ${r.name}`}
+                      title={tr("Obriši deo")}
+                      aria-label={tr("Obriši: {0}", r.name)}
                       onClick={(e) => {
                         e.stopPropagation();
                         void remove(r);
@@ -220,7 +236,7 @@ export function PartsDialog({
                 className="h-56 w-full rounded-md bg-steel-950/70 ring-1 ring-steel-700"
               />
               <div className="mt-3">
-                <div className="label">Ubaci u ogledalu</div>
+                <div className="label">{tr("Ubaci u ogledalu")}</div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1">
                   {MIRRORS.map(({ axis, label }) => (
                     <label key={axis} className="flex items-center gap-1.5 text-sm text-steel-200">
@@ -234,12 +250,12 @@ export function PartsDialog({
                   ))}
                 </div>
                 <p className="mt-1 text-xs text-steel-400">
-                  Levi nosač u ogledalu postaje desni: krakovi ugaonika, rupe i kosi rezovi prelaze na suprotnu stranu.
+                  {tr("Levi nosač u ogledalu postaje desni: krakovi ugaonika, rupe i kosi rezovi prelaze na suprotnu stranu.")}
                 </p>
               </div>
               {missing.length > 0 && (
                 <p className="mt-2 text-sm text-red-300">
-                  U cenovniku više nema profila {missing.join(", ")}, pa se ovaj deo ne može ubaciti. Vrati profil u cenovnik ili sačuvaj deo ponovo.
+                  {tr("U cenovniku više nema profila {0}, pa se ovaj deo ne može ubaciti. Vrati profil u cenovnik ili sačuvaj deo ponovo.", missing.join(", "))}
                 </p>
               )}
             </div>
@@ -249,11 +265,11 @@ export function PartsDialog({
 
       <div className="mt-4 flex justify-end gap-2">
         <button className="btn btn-ghost" onClick={onClose}>
-          Zatvori
+          {tr("Zatvori")}
         </button>
         {rows && rows.length > 0 && (
           <button className="btn btn-primary" onClick={insert} disabled={!pieces.length || missing.length > 0}>
-            Ubaci{part ? ` „${part.name}“` : ""}
+            {tr("Ubaci{0}", part ? ` ${tr("„{0}“", part.name)}` : "")}
           </button>
         )}
       </div>

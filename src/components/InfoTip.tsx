@@ -1,12 +1,13 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 /**
  * A "?" next to a label that explains it. Opens on hover and keyboard focus, and on a tap, since a
  * phone has no hover; closes on a second tap, a tap elsewhere or Escape.
  */
-export function InfoTip({ children, align = "left", label = "Objašnjenje" }: { children: ReactNode; align?: "left" | "right"; label?: string }) {
+export function InfoTip({ children, align = "left", label = tr("Objašnjenje") }: { children: ReactNode; align?: "left" | "right"; label?: string }) {
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);

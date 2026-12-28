@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { holeAxis } from "./holes";
 import { sectionFrame } from "./joints";
 import type { CatalogItemLite, Fitting, ItemDraft, MemberDraft, ProfileLite, Vec3 } from "./types";
@@ -11,23 +12,43 @@ import type { CatalogItemLite, Fitting, ItemDraft, MemberDraft, ProfileLite, Vec
 
 export type FittingKind = "hinge" | "latch" | "lock" | "handle" | "wheel" | "carriage" | "foot" | "cap" | "endplate" | "box";
 
-/** Kinds fixed to the end of a bar (screwed into it, or covering it) rather than to one of its sides. */
 /** Added to the name of a generated item that counts the hardware drawn on the bars. */
-export const FITTING_SUFFIX = " (okov na crtežu)";
+export const fittingSuffix = () => ` ${tr("(okov na crtežu)")}`;
 
+/** Kinds fixed to the end of a bar (screwed into it, or covering it) rather than to one of its sides. */
 export const END_KINDS: FittingKind[] = ["foot", "cap", "endplate"];
 
 export const KIND_WORDS: Record<FittingKind, string> = {
-  hinge: "šarka",
-  latch: "reza",
-  lock: "brava",
-  handle: "kvaka",
-  wheel: "točak",
-  carriage: "kolica",
-  foot: "nožica",
-  cap: "kapa / čep",
-  endplate: "ankerska ploča",
-  box: "okov",
+  get hinge() {
+    return tr("šarka");
+  },
+  get latch() {
+    return tr("reza");
+  },
+  get lock() {
+    return tr("brava");
+  },
+  get handle() {
+    return tr("kvaka");
+  },
+  get wheel() {
+    return tr("točak");
+  },
+  get carriage() {
+    return tr("kolica");
+  },
+  get foot() {
+    return tr("nožica");
+  },
+  get cap() {
+    return tr("kapa / čep");
+  },
+  get endplate() {
+    return tr("ankerska ploča");
+  },
+  get box() {
+    return tr("okov");
+  },
 };
 
 type ItemLike = Pick<CatalogItemLite, "code" | "name">;
@@ -35,21 +56,21 @@ type ItemLike = Pick<CatalogItemLite, "code" | "name">;
 /** What a catalog item is, as hardware on a bar. */
 export function fittingKind(item: ItemLike): FittingKind {
   const s = `${item.code} ${item.name}`.toLowerCase();
-  if (/šark|sark/.test(s)) return "hinge";
-  if (/kvak/.test(s)) return "handle";
-  if (/brav/.test(s)) return "lock";
-  if (/\breza\b|reza_|zasun|zatvara/.test(s)) return "latch";
-  if (/kolica/.test(s)) return "carriage";
-  if (/točak|tocak|točkić|tockic|točkovi/.test(s)) return "wheel";
-  if (/nožic|nozic|nogic|stopic/.test(s)) return "foot";
-  if (/ankersk|anker_ploc/.test(s)) return "endplate";
-  if (/\bkapa\b|kapa_|čep|\bcep\b|cep_/.test(s)) return "cap";
+  if (/šark|sark|\bhinge/.test(s)) return "hinge";
+  if (/kvak|\bhandle/.test(s)) return "handle";
+  if (/brav|\block\b/.test(s)) return "lock";
+  if (/\breza\b|reza_|zasun|zatvara|\blatch|\bbolt\b/.test(s)) return "latch";
+  if (/kolica|\bcarriage/.test(s)) return "carriage";
+  if (/točak|tocak|točkić|tockic|točkovi|\bwheels?\b|\brollers?\b|\bcaster/.test(s)) return "wheel";
+  if (/nožic|nozic|nogic|stopic|\bfoot\b|\bfeet\b/.test(s)) return "foot";
+  if (/ankersk|anker_ploc|\bbase plate/.test(s)) return "endplate";
+  if (/\bkapa\b|kapa_|čep|\bcep\b|cep_|\bcap\b/.test(s)) return "cap";
   return "box";
 }
 
 /** Whether an item can be placed on a bar: counted pieces (kom, set, par), not sheets, paint or metres. */
 export function isPlaceable(c: CatalogItemLite): boolean {
-  return ["kom", "set", "par"].includes(c.unit) && !["Farba", "Lim", "Ploče", "Krov"].includes(c.category);
+  return ["kom", "set", "par"].includes(c.unit) && !["Farba", "Lim", "Ploče", "Krov"].includes(c.category); // i18n-ignore: stored names
 }
 
 /** A wheel's outer diameter and width from its name: "Ø100", or a tyre "155/70 R13"; else 100 × 40. */
@@ -254,7 +275,7 @@ function shapeOf(kind: FittingKind, item: ItemLike | undefined, section: { big: 
         round("cyl", 0, 4, 42, [43, 0, 0], "rubber"),
       ];
     case "cap":
-      if (/čep|\bcep\b|cep_/i.test(`${item?.code ?? ""} ${name}`))
+      if (/čep|\bcep\b|cep_|\bcap\b/i.test(`${item?.code ?? ""} ${name}`))
         // A plastic plug: a thin black cap with a softened top.
         return [box([3, big + 1.5, small + 1.5], [1.5, 0, 0], "black"), box([2, big - 4, small - 4], [4, 0, 0], "black")];
       // A post cap: a skirt over the post, a pyramid and a ball on top.
@@ -357,6 +378,6 @@ export function fittingItems(members: MemberDraft[], catalog: CatalogItemLite[])
   return [...fittingCounts(members)].flatMap(([code, quantity]) => {
     const c = byCode.get(code);
     if (!c) return [];
-    return [{ catalogCode: c.code, name: `${c.name}${FITTING_SUFFIX}`, quantity, unit: c.unit, unitPrice: c.unitPrice, generated: true }];
+    return [{ catalogCode: c.code, name: `${c.name}${fittingSuffix()}`, quantity, unit: c.unit, unitPrice: c.unitPrice, generated: true }];
   });
 }
