@@ -2,7 +2,7 @@
 
 import { tr } from "@/lib/i18n";
 import { useEffect, useId, useState } from "react";
-import { listParts, savePart } from "@/app/actions";
+import { useWorkspaceServer } from "@/components/workspace/server";
 import { Modal } from "@/components/ui/Modal";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { levels, titleOf, within } from "@/lib/assembly";
@@ -21,6 +21,7 @@ function suggestedName(pieces: MemberDraft[]): string {
 
 /** "Sačuvaj kao moj deo": asks for a name and keeps the selected pieces (and the plates on them) in the user's own parts. */
 export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: MemberDraft[]; plates?: PanelDraft[]; onClose: () => void }) {
+  const { listParts, savePart } = useWorkspaceServer();
   const [name, setName] = useState(() => suggestedName(pieces));
   const [names, setNames] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: Membe
     return () => {
       live = false;
     };
-  }, []);
+  }, [listParts]);
 
   async function submit() {
     if (!trimmed || busy || done) return;
@@ -66,7 +67,7 @@ export function SavePartDialog({ pieces, plates = [], onClose }: { pieces: Membe
       ) : (
         <>
           <label className="label" htmlFor={`${listId}-name`}>
-            {tr("Naziv dela ({0})", [piecesWord(pieces.length), platesWord(plates.length)].filter(Boolean).join(" i "))}
+            {tr("Naziv dela ({0})", plates.length ? tr("{0} i {1}", piecesWord(pieces.length), platesWord(plates.length)) : piecesWord(pieces.length))}
           </label>
           <input
             id={`${listId}-name`}

@@ -3,7 +3,7 @@
 import { tr } from "@/lib/i18n";
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { saveBusinessInfo } from "@/app/actions";
+import { useWorkspaceServer } from "@/components/workspace/server";
 import { useModal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
 import { reach } from "@/lib/reach";
@@ -37,6 +37,7 @@ export function PrintDialog({
   business: Business;
   onClose: () => void;
 }) {
+  const { saveBusinessInfo } = useWorkspaceServer();
   const [kind, setKind] = useState<PrintKind>(initialKind);
   const [shop, setShop] = useState<ShopOptions>({ drawing: true, assemblies: true, plan: true, model: false });
   const [quote, setQuote] = useState<QuoteOptions>({

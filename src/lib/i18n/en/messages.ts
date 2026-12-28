@@ -278,4 +278,18 @@ export const messages: Record<string, string> = {
   "u izabranim": "in the selected ones",
   ", prolazne": ", through",
   "Nepoznata stavka kataloga: {0}": "Unknown price list item: {0}",
+  "Prazan crtež": "Empty drawing",
+  "Otvaram radionicu…": "Opening the workshop…",
+  "Šta želiš da probaš?": "What would you like to try?",
+  "Moj prvi projekat": "My first project",
+  "Vratiti na početak?": "Start over?",
+  "Izmene na ovom projektu se gube.": "The changes to this project will be lost.",
+  "Vrati na početak": "Start over",
+  "Ovo je proba: ništa se ne čuva i sve nestaje kad ponovo učitaš stranicu.":
+    "This is a demo: nothing is saved, and everything is gone when you reload the page.",
+  "Probaj odmah": "Try it now",
+  "Probaj bez naloga": "Try it without an account",
+  "Izaberi projekat, promeni mere, crtaj u 3D i odmah vidi krojnu listu i cenu.":
+    "Pick a project, change its measurements, draw in 3D and see the cut list and the price right away.",
+  "{0} i {1}": "{0} and {1}",
 };

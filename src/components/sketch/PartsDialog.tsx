@@ -2,7 +2,7 @@
 
 import { tr } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
-import { deletePart, listParts, renamePart } from "@/app/actions";
+import { useWorkspaceServer } from "@/components/workspace/server";
 import { askConfirm, showMessage } from "@/components/ui/dialogs";
 import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
@@ -52,6 +52,7 @@ export function PartsDialog({
   /** The pieces and plates to add, mirrored as chosen and in a group named after the part, and the part's name. */
   onInsert: (pieces: MemberDraft[], plates: PanelDraft[], name: string) => void;
 }) {
+  const { deletePart, listParts, renamePart } = useWorkspaceServer();
   const [rows, setRows] = useState<PartRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [pick, setPick] = useState<number | null>(null);
@@ -71,7 +72,7 @@ export function PartsDialog({
     return () => {
       live = false;
     };
-  }, []);
+  }, [listParts]);
 
   const part = rows?.find((r) => r.id === pick) ?? null;
   const { pieces, plates } = useMemo(() => {
@@ -184,7 +185,7 @@ export function PartsDialog({
                     <button type="button" className="min-w-0 flex-1 text-left" aria-pressed={r.id === pick}>
                       <span className="block truncate text-sm text-steel-100">{r.name}</span>
                       <span className="block text-xs text-steel-400">
-                        {[piecesWord(r.members.length), platesWord(r.panels?.length ?? 0)].filter(Boolean).join(" i ")}
+                        {r.panels?.length ? tr("{0} i {1}", piecesWord(r.members.length), platesWord(r.panels.length)) : piecesWord(r.members.length)}
                       </span>
                     </button>
                     <button
