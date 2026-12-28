@@ -73,7 +73,7 @@ export function HoleTool({
       otherBars && `${otherBars} ${plural(otherBars, "šipku", "šipke", "šipki")}`,
       otherPlates && `${otherPlates} ${plural(otherPlates, "ploču", "ploče", "ploča")}`,
     ].filter(Boolean);
-    return also.length ? { also: tr("Probušeno i kroz {0} uz ovaj deo", also.join(" i ")) } : {};
+    return also.length ? { also: tr("Probušeno i kroz {0} uz ovaj deo", also.length > 1 ? tr("{0} i {1}", also[0], also[1]) : also[0]) } : {};
   }
 
   const finger = onTouch();

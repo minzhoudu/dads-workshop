@@ -5,6 +5,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { templateSeeds } from "@/db/seed-data";
 import { AssemblyStory } from "./AssemblyStory";
+import { Demo } from "./Demo";
+import { DemoLink } from "./DemoLink";
 import { HeroBench } from "./HeroBench";
 
 const FEATURES: { title: string; text: string; icon: ReactNode }[] = [
@@ -100,7 +102,8 @@ export async function Landing() {
               )}
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link href="/registracija" className="btn btn-primary px-5 py-2.5 text-base shadow-[0_0_24px_rgba(255,106,26,0.35)]">
+              <DemoLink className="btn btn-primary px-5 py-2.5 text-base shadow-[0_0_24px_rgba(255,106,26,0.35)]">{tr("Probaj odmah")}</DemoLink>
+              <Link href="/registracija" className="btn btn-ghost px-5 py-2.5 text-base">
                 {tr("Napravi nalog")}
               </Link>
               <Link href="/prijava" className="btn btn-ghost px-5 py-2.5 text-base">
@@ -122,12 +125,12 @@ export async function Landing() {
             </div>
           </div>
         </div>
-        <a href="#kako-radi" className="mx-auto mt-14 flex w-fit flex-col items-center gap-1 text-xs text-steel-500 hover:text-steel-300">
+        <Link href="#kako-radi" className="mx-auto mt-14 flex w-fit flex-col items-center gap-1 text-xs text-steel-500 hover:text-steel-300">
           {tr("Pogledaj kako radi")}
           <svg viewBox="0 0 24 24" className="h-5 w-5 animate-bounce motion-reduce:animate-none" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
             <path d="M6 9l6 6 6-6" />
           </svg>
-        </a>
+        </Link>
       </section>
 
       {/* The story */}
@@ -138,6 +141,17 @@ export async function Landing() {
         </p>
         <AssemblyStory />
       </div>
+
+      {/* The app itself, to try */}
+      <section id="demo" className="scroll-mt-14 border-y border-steel-800 bg-steel-900/40 px-4 py-16 lg:px-8" aria-labelledby="proba">
+        <h2 id="proba" className="text-center text-2xl font-semibold text-steel-100 sm:text-3xl">
+          {tr("Probaj bez naloga")}
+        </h2>
+        <p className="mx-auto mt-3 mb-8 max-w-2xl text-center text-steel-400">
+          {tr("Izaberi projekat, promeni mere, crtaj u 3D i odmah vidi krojnu listu i cenu.")}
+        </p>
+        <Demo />
+      </section>
 
       {/* Features */}
       <section className="mx-auto max-w-6xl px-4 py-20 lg:px-8" aria-labelledby="sve-na-jednom-mestu">

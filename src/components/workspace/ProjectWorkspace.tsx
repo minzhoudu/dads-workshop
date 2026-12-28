@@ -141,16 +141,19 @@ export function ProjectWorkspace({
   profiles,
   catalog,
   settings,
+  demo,
 }: {
   project: WorkspaceProject;
   profiles: ProfileLite[];
   catalog: CatalogItemLite[];
   settings: SettingsLite;
+  /** On the start page: where changes are kept, by project, instead of being saved. */
+  demo?: Map<number, SavePayload>;
 }) {
   usePrefs();
   const router = useRouter();
   const saver = saverOf(loaded.id);
-  const [project] = useState(() => withUnsaved(loaded, saver.pending));
+  const [project] = useState(() => withUnsaved(loaded, demo ? (demo.get(loaded.id) ?? null) : saver.pending));
   const isTemplate = project.status === "template";
   const [generator, setGenerator] = useState(project.generator);
   const gen = getGenerator(generator);
@@ -199,7 +202,7 @@ export function ProjectWorkspace({
   // Deleting ends on the list of projects; until it gets there the page is covered.
   const [deleting, startDeleting] = useTransition();
   // Own projects save themselves; templates keep the explicit "Sačuvaj kao moj projekat".
-  const autosave = !isTemplate;
+  const autosave = !isTemplate && !demo;
   const autoState = useSyncExternalStore(saver.subscribe, saver.snapshot, () => IDLE);
 
   const touch =
@@ -333,17 +336,19 @@ export function ProjectWorkspace({
   // Warn before closing or reloading the page while a template's changes are not saved; an own
   // project is watched over by its saver, also after the page is left.
   useEffect(() => {
-    if (autosave || (!editing && !dirty)) return;
+    if (autosave || demo || (!editing && !dirty)) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [autosave, editing, dirty]);
+  }, [autosave, demo, editing, dirty]);
 
   // Every change (pieces added, moved, resized or deleted, and every form field) goes to the saver,
   // which saves it a moment after the last one.
   useEffect(() => {
-    if (autosave && dirty) saver.change(payload);
-  }, [autosave, dirty, saver, payload]);
+    if (!dirty) return;
+    if (autosave) saver.change(payload);
+    demo?.set(payload.id, payload);
+  }, [autosave, demo, dirty, saver, payload]);
 
   // Leaving the page inside the app saves what still waits. Coming back to a copy of the page that the
   // browser kept from before the last save loads the project again.
@@ -485,12 +490,16 @@ export function ProjectWorkspace({
     history.reset(editing.drawing);
     setManualItems(editing.manualItems);
     // Autosave may already have stored the edits, so the restored drawing has to be saved again.
-    setDirty(autosave || editing.dirty);
+    setDirty(autosave || !!demo || editing.dirty);
     setSelected([]);
     setEditing(null);
   }
 
   function finishEditing() {
+    if (demo) {
+      setEditing(null);
+      return;
+    }
     if (autosave) {
       saver.flush();
       setEditing(null);
@@ -609,7 +618,7 @@ export function ProjectWorkspace({
                 </BusyLabel>
               </button>
             </>
-          ) : (
+          ) : demo ? null : (
             <>
               {saveStatus}
               <button className="btn btn-ghost" disabled={pending || !!editing || !name.trim()} onClick={() => save(true)}>
@@ -627,7 +636,7 @@ export function ProjectWorkspace({
           initialKind={printing}
           onClose={() => setPrinting(null)}
           scene={String(project.id)}
-          quoteNo={isTemplate ? null : `${project.id}/${new Date().getFullYear() % 100}`}
+          quoteNo={isTemplate || demo ? null : `${project.id}/${new Date().getFullYear() % 100}`}
           description={project.description}
           business={{ name: settings.businessName, details: settings.businessDetails }}
           data={{
@@ -923,7 +932,7 @@ export function ProjectWorkspace({
             />
           </section>
 
-          {!isTemplate && (
+          {!isTemplate && !demo && (
             <div className="flex justify-end">
               {deleting && <BusyOverlay label={tr("Brišem projekat…")} />}
               <button
