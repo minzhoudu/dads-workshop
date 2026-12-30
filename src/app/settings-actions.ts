@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { settings } from "@/db/schema";
+import { CURRENCIES, EUR_RATE_MAX, EUR_RATE_MIN } from "@/lib/currency";
 import { LANGS, UNITS } from "@/lib/i18n/prefs";
 import { rememberPrefs } from "@/lib/prefsCookies";
 import { getSessionQuietly, requireUserId } from "@/lib/session";
@@ -22,6 +23,19 @@ export async function savePrefs(input: z.infer<typeof prefsSchema>): Promise<{ o
   const user = await getSessionQuietly();
   if (user) await db.update(settings).set({ language: lang, units }).where(eq(settings.userId, user.id));
   await rememberPrefs({ lang, units });
+  return { ok: true };
+}
+
+const currencySchema = z.object({ currency: z.enum(CURRENCIES), eurRate: z.number().min(EUR_RATE_MIN).max(EUR_RATE_MAX) });
+
+/** What amounts are shown and typed in. Nothing stored changes: all of them stay in dinars. */
+export async function saveCurrency(input: z.infer<typeof currencySchema>): Promise<{ ok: true } | { error: string }> {
+  const userId = await requireUserId();
+  const parsed = currencySchema.safeParse(input);
+  if (!parsed.success) return { error: "Neispravan unos." };
+  await db.update(settings).set(parsed.data).where(eq(settings.userId, userId));
+  // The price list and projects opened before come in the new currency when they are opened again.
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 

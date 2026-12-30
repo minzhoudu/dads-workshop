@@ -3,7 +3,8 @@
 import { localName, tr } from "@/lib/i18n";
 import { useState, type ReactNode } from "react";
 import type { Position } from "@/lib/cutlist";
-import { money, number, quantity } from "@/lib/format";
+import type { Currency } from "@/lib/currency";
+import { money, moneyUnit, number, quantity } from "@/lib/format";
 import type { CostSection, PriceBreakdown } from "@/lib/pricing";
 import type { ItemDraft, LaborMode, SettingsLite, SteelPricing } from "@/lib/types";
 import { InfoTip } from "@/components/InfoTip";
@@ -12,7 +13,7 @@ import { NumberField } from "./NumberField";
 
 interface Props {
   price: PriceBreakdown;
-  currency: string;
+  currency: Currency;
   laborHours: number;
   laborEstimate: number | null;
   onLaborHours: (v: number) => void;
@@ -43,6 +44,8 @@ interface Props {
 
 export function PricePanel(props: Props) {
   const { price, currency: cur } = props;
+  /** The material cost has fractions of a dinar, which nobody wants in the field; in euros the field rounds to cents itself. */
+  const wholeDinars = (v: number) => (cur.code === "RSD" ? Math.round(v) : v);
   const [copied, setCopied] = useState(false);
   const rate = props.laborRate ?? props.defaults.laborRate;
   const overhead = props.overheadPct ?? props.defaults.overheadPct;
@@ -106,12 +109,12 @@ export function PricePanel(props: Props) {
                 </button>
               )}
             </div>
-            <Override label={tr("Cena sata")} unit="din" value={rate} isDefault={props.laborRate === null} onChange={props.onLaborRate} />
+            <Override label={tr("Cena sata")} money={cur} value={rate} isDefault={props.laborRate === null} onChange={props.onLaborRate} />
           </>
         ) : (
           <div className="col-span-2">
             <label className="label">{tr("Cena rada (fiksno)")}</label>
-            <NumberField value={Math.round(props.laborFixed ?? price.materials)} min={0} unit="din" onChange={props.onLaborFixed} />
+            <NumberField value={wholeDinars(props.laborFixed ?? price.materials)} min={0} money={cur} onChange={props.onLaborFixed} />
             {props.laborFixed === null ? (
               <p className="mt-1 text-[11px] text-steel-500">{tr("Prati cenu materijala ({0}).", money(price.materials, cur))}</p>
             ) : (
@@ -132,7 +135,7 @@ export function PricePanel(props: Props) {
               <b className="text-steel-100">{tr("Opšti troškovi radionice")}</b>{" "}
               {tr("koji se ne vide ni u jednom projektu posebno: struja, gas, žica i elektrode, rezne i brusne ploče, habanje alata, kirija. Računa se od")}{" "}
               <b className="text-steel-100">{tr("materijala + rada")}</b>
-              {tr(": 10 % znači još 10 din na svakih 100 din. Režija vraća ono što radionica već troši – to nije zarada.")}
+              {tr(": 10 % znači još 10 {0} na svakih 100 {0}. Režija vraća ono što radionica već troši – to nije zarada.", moneyUnit(cur))}
             </>
           }
         />
@@ -148,13 +151,13 @@ export function PricePanel(props: Props) {
               <b className="text-steel-100">{tr("Zarada povrh svih troškova")}</b>{" "}
               {tr("i rezerva ako posao potraje duže ili nešto mora da se prepravi. Računa se na kraju, od")}{" "}
               <b className="text-steel-100">{tr("materijala + rada + režije + dostave")}</b>
-              {tr(": 20 % znači još 20 din na svakih 100 din troška. Za stalnog kupca može da se spusti samo u ovom projektu.")}
+              {tr(": 20 % znači još 20 {0} na svakih 100 {0} troška. Za stalnog kupca može da se spusti samo u ovom projektu.", moneyUnit(cur))}
             </>
           }
         />
         <label className="block col-span-2">
           <span className="label">{tr("Dostava / montaža (fiksno)")}</span>
-          <NumberField value={props.extraFee} min={0} unit="din" onChange={props.onExtraFee} />
+          <NumberField value={props.extraFee} min={0} money={cur} onChange={props.onExtraFee} />
         </label>
       </div>
 
@@ -262,6 +265,7 @@ function Row({ label, value }: { label: string; value: string }) {
 function Override({
   label,
   unit,
+  money: currency,
   value,
   isDefault,
   onChange,
@@ -269,7 +273,9 @@ function Override({
   hintAlign,
 }: {
   label: string;
-  unit: string;
+  unit?: string;
+  /** The value is an amount, in this currency. */
+  money?: Currency;
   value: number;
   isDefault: boolean;
   onChange: (v: number | null) => void;
@@ -287,7 +293,7 @@ function Override({
           </InfoTip>
         )}
       </div>
-      <NumberField value={value} min={0} unit={unit} onChange={onChange} />
+      <NumberField value={value} min={0} unit={unit} money={currency} onChange={onChange} />
       {!isDefault && (
         <button className="mt-1 text-[11px] text-steel-400 underline" onClick={() => onChange(null)}>
           {tr("vrati podrazumevano")}

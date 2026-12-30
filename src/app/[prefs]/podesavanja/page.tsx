@@ -18,7 +18,7 @@ export default async function SettingsPage() {
     <div className="mx-auto max-w-4xl space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">{tr("Podešavanja")}</h1>
-        <p className="mt-1 text-sm text-steel-300">{tr("Jezik, jedinice i podaci vaše radionice.")}</p>
+        <p className="mt-1 text-sm text-steel-300">{tr("Jezik, jedinice, valuta i podaci vaše radionice.")}</p>
       </div>
       <Suspense fallback={<div className="card h-96 animate-pulse" />}>
         <SettingsLoader />

@@ -2,7 +2,8 @@
 
 import { tr } from "@/lib/i18n";
 import { useState } from "react";
-import { inputLength, inputNumber, parseLength, parseNumber } from "@/lib/format";
+import type { Currency } from "@/lib/currency";
+import { inputLength, inputMoney, inputNumber, moneyUnit, parseLength, parseMoney, parseNumber } from "@/lib/format";
 import { getPrefs, tx } from "@/lib/i18n";
 
 /** What the database can hold; a bigger number would only be refused on saving. */
@@ -26,6 +27,7 @@ export function NumberField({
   label,
   className = "",
   mixed = false,
+  money,
   length = unit === "mm" || unit === "Ø",
 }: {
   value: number;
@@ -43,27 +45,30 @@ export function NumberField({
   mixed?: boolean;
   /** The value is a length in mm; needed only where `unit` does not say so. */
   length?: boolean;
+  /** The value is an amount in dinars, shown and typed in this currency. */
+  money?: Currency;
 }) {
-  const show = length ? inputLength : inputNumber;
+  const show = (v: number) => (money ? inputMoney(v, money) : length ? inputLength(v) : inputNumber(v));
+  const rate = money?.rate;
   const shown = mixed ? "" : show(value);
   const [text, setText] = useState(shown);
-  const [last, setLast] = useState({ value, mixed });
-  if (value !== last.value || mixed !== last.mixed) {
-    setLast({ value, mixed });
+  const [last, setLast] = useState({ value, mixed, rate });
+  if (value !== last.value || mixed !== last.mixed || rate !== last.rate) {
+    setLast({ value, mixed, rate });
     setText(shown);
   }
 
   const read = (t: string) => {
-    const n = length ? parseLength(t) : parseNumber(t, dotDecimal);
+    const n = money ? parseMoney(t, money) : length ? parseLength(t) : parseNumber(t, dotDecimal);
     return n !== null && (min === undefined || n >= min) && n <= max ? n : null;
   };
   const valid = read(text) !== null || (mixed && text === "");
 
   function report(t: string) {
     const n = read(t);
-    // In other units the field shows a rounded value; leaving it as it was must not change the piece.
+    // In other units and currencies the field shows a rounded value; leaving it as it was must not change the value.
     if (n === null || ((n === value || t === shown) && !mixed)) return;
-    setLast({ value: n, mixed: false });
+    setLast({ value: n, mixed: false, rate });
     onChange(n);
   }
 
@@ -74,7 +79,7 @@ export function NumberField({
         inputMode="decimal"
         aria-label={label}
         aria-invalid={!valid || undefined}
-        className={`input tabular-nums ${unit ? "pr-10" : ""} ${valid ? "" : "border-red-600 focus:border-red-500"}`}
+        className={`input tabular-nums ${unit || money ? "pr-10" : ""} ${valid ? "" : "border-red-600 focus:border-red-500"}`}
         value={text}
         placeholder={mixed ? tr("različite") : undefined}
         onChange={(e) => {
@@ -95,9 +100,9 @@ export function NumberField({
         }
         title={!valid && min !== undefined ? (max < BIGGEST ? tr("Dozvoljeno {0} – {1}", show(min), show(max)) : tr("Najmanje {0}", show(min))) : undefined}
       />
-      {unit && (
+      {(unit || money) && (
         <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-steel-500">
-          {unit === "mm" ? getPrefs().units : tx(unit)}
+          {money ? moneyUnit(money) : unit === "mm" ? getPrefs().units : tx(unit!)}
         </span>
       )}
     </div>

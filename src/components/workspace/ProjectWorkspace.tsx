@@ -6,6 +6,7 @@ import { localPieces } from "@/lib/i18n/project";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { CurrencyContext } from "@/components/CurrencyContext";
 import { deleteProject, saveProject, type SavePayload } from "@/app/actions";
 import { BusyLabel, BusyOverlay } from "@/components/ui/Spinner";
 import { DrawingTab } from "@/components/blueprint/DrawingTab";
@@ -578,390 +579,392 @@ export function ProjectWorkspace({
   };
 
   return (
-    <div className="space-y-5" onPointerDownCapture={(e) => pinDetailsIfInside(e.target)} onKeyDownCapture={(e) => pinDetailsIfInside(e.target)}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 basis-full sm:basis-auto">
-          <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-steel-400">
-            <span className="rounded-full bg-steel-800 px-2 py-0.5">{localName(project.category)}</span>
-            <span className="rounded-full bg-steel-800 px-2 py-0.5">{generator === CUSTOM ? tr("Ručni projekat") : tr(gen?.name ?? "")}</span>
-            {isTemplate && <span className="rounded-full bg-spark-500/15 px-2 py-0.5 text-spark-300">{tr("Gotov projekat")}</span>}
-          </div>
-          {isTemplate ? (
-            <h1 className="text-2xl font-semibold">{project.name}</h1>
-          ) : (
-            <input
-              className="w-full max-w-xl rounded-md border border-transparent bg-transparent px-1 text-2xl font-semibold outline-none hover:border-steel-700 focus:border-spark-500"
-              value={name}
-              maxLength={MAX_NAME}
-              aria-label={tr("Naziv projekta")}
-              onChange={(e) => touch(setName)(e.target.value)}
-            />
-          )}
-          <p className="mt-1 max-w-3xl text-sm text-steel-400">{project.description}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            className="btn btn-ghost"
-            disabled={!positions.length && !panels.length}
-            onClick={() => setPrinting("shop")}
-            title={tr("Radionički list ili ponuda za kupca, za štampu ili kao PDF")}
-          >
-            {tr("🖨 Štampa / PDF")}
-          </button>
-          {isTemplate ? (
-            <>
-              {saved && !dirty && <span className="text-xs text-emerald-400">{tr("Sačuvano ✓")}</span>}
-              {editing && <span className="text-xs text-spark-300">{tr("Završi uređivanje (Sačuvaj ili Otkaži)")}</span>}
-              <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
-                <BusyLabel busy={pending} label={tr("Čuvam…")}>
-                  {tr("Sačuvaj kao moj projekat")}
-                </BusyLabel>
-              </button>
-            </>
-          ) : demo ? null : (
-            <>
-              {saveStatus}
-              <button className="btn btn-ghost" disabled={pending || !!editing || !name.trim()} onClick={() => save(true)}>
-                <BusyLabel busy={pending} label={tr("Pravim kopiju…")}>
-                  {tr("Napravi kopiju")}
-                </BusyLabel>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {printing && (
-        <PrintDialog
-          initialKind={printing}
-          onClose={() => setPrinting(null)}
-          scene={String(project.id)}
-          quoteNo={isTemplate || demo ? null : `${project.id}/${new Date().getFullYear() % 100}`}
-          description={project.description}
-          business={{ name: settings.businessName, details: settings.businessDetails }}
-          data={{
-            name,
-            customerName,
-            notes,
-            members: generated.members,
-            panels,
-            profiles,
-            memberPos,
-            positions,
-            stock,
-            items: allItems,
-            kerfMm: settings.kerfMm,
-            price,
-            costing,
-            extraFee,
-            overheadPct: effective.overheadPct,
-            markupPct: effective.markupPct,
-            currency: settings.currency,
-            today: new Date(),
-          }}
-        />
-      )}
-
-      {isTemplate && (
-        <div className="rounded-lg border border-spark-500/30 bg-spark-500/5 px-4 py-2.5 text-sm text-spark-200">
-          {tr("Ovo je gotov projekat. Menjajte mere slobodno – sve se odmah preračunava. Kada ste zadovoljni, kliknite")}{" "}
-          <b>{tr("Sačuvaj kao moj projekat")}</b>.
-        </div>
-      )}
-      {autosave && autoState.kind === "error" && (
-        <SaveProblem
-          state={autoState}
-          onRetry={() => saver.flush()}
-          onKeepMine={() => saver.keepMine()}
-          onLoadTheirs={() => {
-            saver.discard();
-            router.refresh();
-          }}
-        />
-      )}
-      {error && (
-        <div role="alert" className="rounded-lg border border-red-800 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div
-          role="status"
-          className="flex items-start justify-between gap-3 rounded-lg border border-amber-700/60 bg-amber-950/30 px-4 py-2.5 text-sm text-amber-200"
-        >
-          {notice}
-          <button className="text-amber-200/70 hover:text-amber-100" onClick={() => setNotice(null)} aria-label={tr("Zatvori poruku")}>
-            ✕
-          </button>
-        </div>
-      )}
-
-      <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
-        <aside className="space-y-5">
-          <section className="card">
-            <h2 className="card-title">{tr("Projekat")}</h2>
-            <div className="space-y-3">
-              <div>
-                <label className="label" htmlFor="project-customer">
-                  {tr("Kupac")}
-                </label>
-                <input
-                  id="project-customer"
-                  maxLength={MAX_NAME}
-                  className="input"
-                  value={customerName}
-                  placeholder={tr("Ime kupca / adresa")}
-                  onChange={(e) => touch(setCustomerName)(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="project-status">
-                  {tr("Status")}
-                </label>
-                <select id="project-status" className="input" value={status} onChange={(e) => touch(setStatus)(e.target.value as EditableStatus)}>
-                  {(["draft", "quoted", "in_progress", "done"] as const).map((s) => (
-                    <option key={s} value={s}>
-                      {statusLabels[s]}
-                    </option>
-                  ))}
-                </select>
-              </div>
+    <CurrencyContext value={settings.currency}>
+      <div className="space-y-5" onPointerDownCapture={(e) => pinDetailsIfInside(e.target)} onKeyDownCapture={(e) => pinDetailsIfInside(e.target)}>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 basis-full sm:basis-auto">
+            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-steel-400">
+              <span className="rounded-full bg-steel-800 px-2 py-0.5">{localName(project.category)}</span>
+              <span className="rounded-full bg-steel-800 px-2 py-0.5">{generator === CUSTOM ? tr("Ručni projekat") : tr(gen?.name ?? "")}</span>
+              {isTemplate && <span className="rounded-full bg-spark-500/15 px-2 py-0.5 text-spark-300">{tr("Gotov projekat")}</span>}
             </div>
-          </section>
+            {isTemplate ? (
+              <h1 className="text-2xl font-semibold">{project.name}</h1>
+            ) : (
+              <input
+                className="w-full max-w-xl rounded-md border border-transparent bg-transparent px-1 text-2xl font-semibold outline-none hover:border-steel-700 focus:border-spark-500"
+                value={name}
+                maxLength={MAX_NAME}
+                aria-label={tr("Naziv projekta")}
+                onChange={(e) => touch(setName)(e.target.value)}
+              />
+            )}
+            <p className="mt-1 max-w-3xl text-sm text-steel-400">{project.description}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              className="btn btn-ghost"
+              disabled={!positions.length && !panels.length}
+              onClick={() => setPrinting("shop")}
+              title={tr("Radionički list ili ponuda za kupca, za štampu ili kao PDF")}
+            >
+              {tr("🖨 Štampa / PDF")}
+            </button>
+            {isTemplate ? (
+              <>
+                {saved && !dirty && <span className="text-xs text-emerald-400">{tr("Sačuvano ✓")}</span>}
+                {editing && <span className="text-xs text-spark-300">{tr("Završi uređivanje (Sačuvaj ili Otkaži)")}</span>}
+                <button className="btn btn-primary" disabled={pending || !!editing} onClick={() => save(true)}>
+                  <BusyLabel busy={pending} label={tr("Čuvam…")}>
+                    {tr("Sačuvaj kao moj projekat")}
+                  </BusyLabel>
+                </button>
+              </>
+            ) : demo ? null : (
+              <>
+                {saveStatus}
+                <button className="btn btn-ghost" disabled={pending || !!editing || !name.trim()} onClick={() => save(true)}>
+                  <BusyLabel busy={pending} label={tr("Pravim kopiju…")}>
+                    {tr("Napravi kopiju")}
+                  </BusyLabel>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
 
-          {gen && generator !== CUSTOM && (
-            <section className="card">
-              <h2 className="card-title">{tr("Mere i opcije")}</h2>
-              <ParamsForm fields={gen.fields} params={params} profiles={profiles} onChange={touch(setParams)} />
-              {generated.notes.length > 0 && (
-                <ul className="mt-4 space-y-1 rounded-md bg-steel-850 p-3 text-xs text-steel-300">
-                  {generated.notes.map((n) => (
-                    <li key={n}>• {n}</li>
-                  ))}
-                </ul>
-              )}
-              <button className="mt-4 w-full text-xs text-steel-400 underline hover:text-spark-300" onClick={convertToCustom}>
-                {tr("Pretvori u ručni projekat (slobodno menjanje svakog dela)")}
-              </button>
-            </section>
-          )}
-
-          <PricePanel
-            price={price}
-            currency={settings.currency}
-            laborHours={laborHours}
-            laborEstimate={generated.laborHours}
-            onLaborHours={touch(setLaborHours)}
-            laborMode={laborMode}
-            onLaborMode={touch(setLaborMode)}
-            laborFixed={laborFixed}
-            onLaborFixed={touch(setLaborFixed)}
-            laborRate={laborRate}
-            overheadPct={overheadPct}
-            markupPct={markupPct}
-            defaults={settings}
-            onLaborRate={touch(setLaborRate)}
-            onOverheadPct={touch(setOverheadPct)}
-            onMarkupPct={touch(setMarkupPct)}
-            extraFee={extraFee}
-            onExtraFee={touch(setExtraFee)}
-            steelPricing={steelPricing}
-            onSteelPricing={touch(setSteelPricing)}
-            quoteTitle={customerName ? `${name} – ${customerName}` : name}
-            positions={positions}
-            items={allItems}
-            onPrintQuote={() => setPrinting("quote")}
-            costing={costing}
-            onPrintCosting={() => setPrinting("costing")}
+        {printing && (
+          <PrintDialog
+            initialKind={printing}
+            onClose={() => setPrinting(null)}
+            scene={String(project.id)}
+            quoteNo={isTemplate || demo ? null : `${project.id}/${new Date().getFullYear() % 100}`}
+            description={project.description}
+            business={{ name: settings.businessName, details: settings.businessDetails }}
+            data={{
+              name,
+              customerName,
+              notes,
+              members: generated.members,
+              panels,
+              profiles,
+              memberPos,
+              positions,
+              stock,
+              items: allItems,
+              kerfMm: settings.kerfMm,
+              price,
+              costing,
+              extraFee,
+              overheadPct: effective.overheadPct,
+              markupPct: effective.markupPct,
+              currency: settings.currency,
+              today: new Date(),
+            }}
           />
-        </aside>
+        )}
 
-        <div className="min-w-0 space-y-5">
-          {generated.error ? (
-            <div className="rounded-lg border border-red-800 bg-red-950/40 p-4 text-sm text-red-300">{generated.error}</div>
-          ) : (
-            <section>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">{tr("Model i crtež")}</h2>
-                <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
-                  {SKETCH_TABS.map(([key, label]) => (
-                    <button
-                      key={key}
-                      className={`px-3 py-1.5 text-xs font-semibold ${sketchTab === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
-                      aria-pressed={sketchTab === key}
-                      onClick={() => setSketchTab(key)}
-                    >
-                      {tr(label)}
-                    </button>
-                  ))}
+        {isTemplate && (
+          <div className="rounded-lg border border-spark-500/30 bg-spark-500/5 px-4 py-2.5 text-sm text-spark-200">
+            {tr("Ovo je gotov projekat. Menjajte mere slobodno – sve se odmah preračunava. Kada ste zadovoljni, kliknite")}{" "}
+            <b>{tr("Sačuvaj kao moj projekat")}</b>.
+          </div>
+        )}
+        {autosave && autoState.kind === "error" && (
+          <SaveProblem
+            state={autoState}
+            onRetry={() => saver.flush()}
+            onKeepMine={() => saver.keepMine()}
+            onLoadTheirs={() => {
+              saver.discard();
+              router.refresh();
+            }}
+          />
+        )}
+        {error && (
+          <div role="alert" className="rounded-lg border border-red-800 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div
+            role="status"
+            className="flex items-start justify-between gap-3 rounded-lg border border-amber-700/60 bg-amber-950/30 px-4 py-2.5 text-sm text-amber-200"
+          >
+            {notice}
+            <button className="text-amber-200/70 hover:text-amber-100" onClick={() => setNotice(null)} aria-label={tr("Zatvori poruku")}>
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <aside className="space-y-5">
+            <section className="card">
+              <h2 className="card-title">{tr("Projekat")}</h2>
+              <div className="space-y-3">
+                <div>
+                  <label className="label" htmlFor="project-customer">
+                    {tr("Kupac")}
+                  </label>
+                  <input
+                    id="project-customer"
+                    maxLength={MAX_NAME}
+                    className="input"
+                    value={customerName}
+                    placeholder={tr("Ime kupca / adresa")}
+                    onChange={(e) => touch(setCustomerName)(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="project-status">
+                    {tr("Status")}
+                  </label>
+                  <select id="project-status" className="input" value={status} onChange={(e) => touch(setStatus)(e.target.value as EditableStatus)}>
+                    {(["draft", "quoted", "in_progress", "done"] as const).map((s) => (
+                      <option key={s} value={s}>
+                        {statusLabels[s]}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
-              {sketchTab === "3d" ? (
-                <Viewer3D
-                  members={generated.members}
-                  panels={panels}
+            </section>
+
+            {gen && generator !== CUSTOM && (
+              <section className="card">
+                <h2 className="card-title">{tr("Mere i opcije")}</h2>
+                <ParamsForm fields={gen.fields} params={params} profiles={profiles} onChange={touch(setParams)} />
+                {generated.notes.length > 0 && (
+                  <ul className="mt-4 space-y-1 rounded-md bg-steel-850 p-3 text-xs text-steel-300">
+                    {generated.notes.map((n) => (
+                      <li key={n}>• {n}</li>
+                    ))}
+                  </ul>
+                )}
+                <button className="mt-4 w-full text-xs text-steel-400 underline hover:text-spark-300" onClick={convertToCustom}>
+                  {tr("Pretvori u ručni projekat (slobodno menjanje svakog dela)")}
+                </button>
+              </section>
+            )}
+
+            <PricePanel
+              price={price}
+              currency={settings.currency}
+              laborHours={laborHours}
+              laborEstimate={generated.laborHours}
+              onLaborHours={touch(setLaborHours)}
+              laborMode={laborMode}
+              onLaborMode={touch(setLaborMode)}
+              laborFixed={laborFixed}
+              onLaborFixed={touch(setLaborFixed)}
+              laborRate={laborRate}
+              overheadPct={overheadPct}
+              markupPct={markupPct}
+              defaults={settings}
+              onLaborRate={touch(setLaborRate)}
+              onOverheadPct={touch(setOverheadPct)}
+              onMarkupPct={touch(setMarkupPct)}
+              extraFee={extraFee}
+              onExtraFee={touch(setExtraFee)}
+              steelPricing={steelPricing}
+              onSteelPricing={touch(setSteelPricing)}
+              quoteTitle={customerName ? `${name} – ${customerName}` : name}
+              positions={positions}
+              items={allItems}
+              onPrintQuote={() => setPrinting("quote")}
+              costing={costing}
+              onPrintCosting={() => setPrinting("costing")}
+            />
+          </aside>
+
+          <div className="min-w-0 space-y-5">
+            {generated.error ? (
+              <div className="rounded-lg border border-red-800 bg-red-950/40 p-4 text-sm text-red-300">{generated.error}</div>
+            ) : (
+              <section>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold tracking-[0.14em] text-spark-400 uppercase">{tr("Model i crtež")}</h2>
+                  <div className="inline-flex overflow-hidden rounded-md border border-steel-600">
+                    {SKETCH_TABS.map(([key, label]) => (
+                      <button
+                        key={key}
+                        className={`px-3 py-1.5 text-xs font-semibold ${sketchTab === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
+                        aria-pressed={sketchTab === key}
+                        onClick={() => setSketchTab(key)}
+                      >
+                        {tr(label)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {sketchTab === "3d" ? (
+                  <Viewer3D
+                    members={generated.members}
+                    panels={panels}
+                    profiles={profiles}
+                    catalog={catalog}
+                    memberPos={memberPos}
+                    highlight={highlight}
+                    onHighlight={setHighlight}
+                    selected={selected}
+                    onSelect={setSelected}
+                    openAssembly={openAssembly}
+                    onOpenAssembly={setOpenAssembly}
+                    scene={String(project.id)}
+                    edit={{
+                      editing: !!editing,
+                      apply: applyFrom3D,
+                      applyDrawing: drawingFrom3D,
+                      onStartEdit: () => startEditing(),
+                      ...editBar,
+                    }}
+                  />
+                ) : sketchTab === "2d" ? (
+                  <SketchEditor
+                    members={generated.members}
+                    panels={panels}
+                    profiles={profiles}
+                    catalog={catalog}
+                    memberPos={memberPos}
+                    highlight={highlight}
+                    onHighlight={setHighlight}
+                    selected={selected}
+                    onSelect={setSelected}
+                    openAssembly={openAssembly}
+                    onOpenAssembly={setOpenAssembly}
+                    scene={String(project.id)}
+                    editing={!!editing}
+                    onStartEdit={() => void startEditing()}
+                    onChange={setMembers}
+                    onDrawingChange={(members, panels, mergeKey) => !!commit({ members, panels }, mergeKey)}
+                    onDragEnd={endDrag}
+                    {...editBar}
+                  />
+                ) : (
+                  <DrawingTab
+                    members={generated.members}
+                    panels={panels}
+                    profiles={profiles}
+                    catalog={catalog}
+                    memberPos={memberPos}
+                    positions={positions}
+                    rows={assemblies}
+                    scope={drawingScope}
+                    onScope={setDrawingScope}
+                    highlight={highlight}
+                    onHighlight={setHighlight}
+                    selected={selected}
+                    onSelect={setSelected}
+                  />
+                )}
+              </section>
+            )}
+
+            <div ref={detailsRef}>
+              <div className="mb-3 inline-flex flex-wrap overflow-hidden rounded-md border border-steel-600" role="tablist">
+                {(
+                  [
+                    ["cut", tr("Krojna lista"), tr("{0} poz.", positions.length)],
+                    ...(generator === CUSTOM ? ([["members", tr("Tabela delova"), `${customMembers.length}`]] as const) : []),
+                    ["items", tr("Oprema i materijal"), `${allItems.length}`],
+                  ] as const
+                ).map(([key, label, count]) => (
+                  <button
+                    key={key}
+                    role="tab"
+                    aria-selected={shownDetail === key}
+                    className={`px-3.5 py-2 text-xs font-semibold ${shownDetail === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
+                    onClick={() => setDetailTab(key)}
+                  >
+                    {label} <span className="font-normal text-steel-400">· {count}</span>
+                  </button>
+                ))}
+              </div>
+
+              {shownDetail === "members" && (
+                <MembersEditor
+                  members={customMembers}
                   profiles={profiles}
-                  catalog={catalog}
-                  memberPos={memberPos}
-                  highlight={highlight}
-                  onHighlight={setHighlight}
-                  selected={selected}
-                  onSelect={setSelected}
-                  openAssembly={openAssembly}
-                  onOpenAssembly={setOpenAssembly}
-                  scene={String(project.id)}
-                  edit={{
-                    editing: !!editing,
-                    apply: applyFrom3D,
-                    applyDrawing: drawingFrom3D,
-                    onStartEdit: () => startEditing(),
-                    ...editBar,
-                  }}
-                />
-              ) : sketchTab === "2d" ? (
-                <SketchEditor
-                  members={generated.members}
-                  panels={panels}
-                  profiles={profiles}
-                  catalog={catalog}
-                  memberPos={memberPos}
-                  highlight={highlight}
-                  onHighlight={setHighlight}
-                  selected={selected}
-                  onSelect={setSelected}
-                  openAssembly={openAssembly}
-                  onOpenAssembly={setOpenAssembly}
-                  scene={String(project.id)}
-                  editing={!!editing}
-                  onStartEdit={() => void startEditing()}
                   onChange={setMembers}
-                  onDrawingChange={(members, panels, mergeKey) => !!commit({ members, panels }, mergeKey)}
-                  onDragEnd={endDrag}
-                  {...editBar}
-                />
-              ) : (
-                <DrawingTab
-                  members={generated.members}
-                  panels={panels}
-                  profiles={profiles}
-                  catalog={catalog}
-                  memberPos={memberPos}
-                  positions={positions}
-                  rows={assemblies}
-                  scope={drawingScope}
-                  onScope={setDrawingScope}
-                  highlight={highlight}
-                  onHighlight={setHighlight}
+                  onDelete={(indices) => commit(withoutPieces(customMembers, customPanels, indices))}
+                  readOnly={!editing}
                   selected={selected}
                   onSelect={setSelected}
                 />
               )}
-            </section>
-          )}
 
-          <div ref={detailsRef}>
-            <div className="mb-3 inline-flex flex-wrap overflow-hidden rounded-md border border-steel-600" role="tablist">
-              {(
-                [
-                  ["cut", tr("Krojna lista"), tr("{0} poz.", positions.length)],
-                  ...(generator === CUSTOM ? ([["members", tr("Tabela delova"), `${customMembers.length}`]] as const) : []),
-                  ["items", tr("Oprema i materijal"), `${allItems.length}`],
-                ] as const
-              ).map(([key, label, count]) => (
-                <button
-                  key={key}
-                  role="tab"
-                  aria-selected={shownDetail === key}
-                  className={`px-3.5 py-2 text-xs font-semibold ${shownDetail === key ? "bg-steel-600 text-steel-100" : "bg-steel-800 text-steel-400 hover:text-steel-200"}`}
-                  onClick={() => setDetailTab(key)}
-                >
-                  {label} <span className="font-normal text-steel-400">· {count}</span>
-                </button>
-              ))}
+              {shownDetail === "cut" && (
+                <CutList
+                  positions={positions}
+                  panels={panels}
+                  stock={stock}
+                  highlight={highlight}
+                  onHighlight={setHighlight}
+                  currency={settings.currency}
+                  memberPos={memberPos}
+                  selected={selected}
+                  onSelect={setSelected}
+                  canDelete={!!editing && generator === CUSTOM}
+                  onDelete={deleteSelectedPieces}
+                  members={generated.members}
+                />
+              )}
+
+              {shownDetail === "items" && (
+                <ItemsEditor
+                  generated={[...generated.items, ...plateItems, ...fitItems]}
+                  manual={manualItems}
+                  catalog={catalog}
+                  onChange={touch(setManualItems)}
+                  currency={settings.currency}
+                />
+              )}
             </div>
 
-            {shownDetail === "members" && (
-              <MembersEditor
-                members={customMembers}
-                profiles={profiles}
-                onChange={setMembers}
-                onDelete={(indices) => commit(withoutPieces(customMembers, customPanels, indices))}
-                readOnly={!editing}
-                selected={selected}
-                onSelect={setSelected}
+            <section className="card">
+              <h2 className="card-title">{tr("Napomene")}</h2>
+              <textarea
+                className="input min-h-24"
+                aria-label={tr("Napomene")}
+                maxLength={MAX_NOTES}
+                value={notes}
+                placeholder={tr("Napomene za izradu, dogovor sa kupcem…")}
+                onChange={(e) => touch(setNotes)(e.target.value)}
               />
-            )}
+            </section>
 
-            {shownDetail === "cut" && (
-              <CutList
-                positions={positions}
-                panels={panels}
-                stock={stock}
-                highlight={highlight}
-                onHighlight={setHighlight}
-                currency={settings.currency}
-                memberPos={memberPos}
-                selected={selected}
-                onSelect={setSelected}
-                canDelete={!!editing && generator === CUSTOM}
-                onDelete={deleteSelectedPieces}
-                members={generated.members}
-              />
-            )}
-
-            {shownDetail === "items" && (
-              <ItemsEditor
-                generated={[...generated.items, ...plateItems, ...fitItems]}
-                manual={manualItems}
-                catalog={catalog}
-                onChange={touch(setManualItems)}
-                currency={settings.currency}
-              />
+            {!isTemplate && !demo && (
+              <div className="flex justify-end">
+                {deleting && <BusyOverlay label={tr("Brišem projekat…")} />}
+                <button
+                  className="btn btn-danger"
+                  disabled={deleting}
+                  onClick={async () => {
+                    const ok = await askConfirm({
+                      title: tr("Obrisati projekat?"),
+                      message: tr("„{0}“ se briše zajedno sa crtežom, krojnom listom i cenom. Brisanje ne može da se poništi.", name),
+                      confirmLabel: tr("Obriši"),
+                      danger: true,
+                    });
+                    if (!ok) return;
+                    saver.discard();
+                    startDeleting(async () => {
+                      const res = await reach(() => deleteProject(project.id));
+                      if (res && "error" in res) setError(tr("Projekat nije obrisan. {0}", res.error));
+                    });
+                  }}
+                >
+                  <BusyLabel busy={deleting} label={tr("Brišem…")}>
+                    {tr("Obriši projekat")}
+                  </BusyLabel>
+                </button>
+              </div>
             )}
           </div>
-
-          <section className="card">
-            <h2 className="card-title">{tr("Napomene")}</h2>
-            <textarea
-              className="input min-h-24"
-              aria-label={tr("Napomene")}
-              maxLength={MAX_NOTES}
-              value={notes}
-              placeholder={tr("Napomene za izradu, dogovor sa kupcem…")}
-              onChange={(e) => touch(setNotes)(e.target.value)}
-            />
-          </section>
-
-          {!isTemplate && !demo && (
-            <div className="flex justify-end">
-              {deleting && <BusyOverlay label={tr("Brišem projekat…")} />}
-              <button
-                className="btn btn-danger"
-                disabled={deleting}
-                onClick={async () => {
-                  const ok = await askConfirm({
-                    title: tr("Obrisati projekat?"),
-                    message: tr("„{0}“ se briše zajedno sa crtežom, krojnom listom i cenom. Brisanje ne može da se poništi.", name),
-                    confirmLabel: tr("Obriši"),
-                    danger: true,
-                  });
-                  if (!ok) return;
-                  saver.discard();
-                  startDeleting(async () => {
-                    const res = await reach(() => deleteProject(project.id));
-                    if (res && "error" in res) setError(tr("Projekat nije obrisan. {0}", res.error));
-                  });
-                }}
-              >
-                <BusyLabel busy={deleting} label={tr("Brišem…")}>
-                  {tr("Obriši projekat")}
-                </BusyLabel>
-              </button>
-            </div>
-          )}
         </div>
       </div>
-    </div>
+    </CurrencyContext>
   );
 }
 

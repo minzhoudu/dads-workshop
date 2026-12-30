@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, or, sql, type Column } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { CatalogItemLite, ItemDraft, MemberDraft, ProfileLite, SettingsLite } from "@/lib/types";
+import { currencyOf } from "@/lib/currency";
 import { groupsAsAssemblies } from "@/lib/generators";
 import { db } from "./index";
 import { provisionUser } from "./provision";
@@ -48,7 +49,8 @@ export async function loadCatalog(
 }
 
 const settingsLite = (s: typeof settings.$inferSelect): SettingsLite => ({
-  currency: s.currency,
+  currency: currencyOf(s.currency, s.eurRate),
+  eurRate: s.eurRate,
   laborRate: s.laborRate,
   overheadPct: s.overheadPct,
   markupPct: s.markupPct,

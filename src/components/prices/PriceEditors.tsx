@@ -7,7 +7,8 @@ import { askConfirm } from "@/components/ui/dialogs";
 import { Modal } from "@/components/ui/Modal";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { reach } from "@/lib/reach";
-import { inputLength, inputNumber, number, parseLength, parseNumber } from "@/lib/format";
+import { useCurrency } from "@/components/CurrencyContext";
+import { inputLength, inputNumber, moneyDigits, moneyUnit, number, parseLength, parseNumber } from "@/lib/format";
 import { dimsOf, PROFILE_KINDS, profileName, profileWeight } from "@/lib/prices/profileSpec";
 import type { ProfileKind } from "@/lib/types";
 import type { CatalogRow, ProfileRow } from "./PriceList";
@@ -94,7 +95,10 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
     row && Math.abs(row.weightKgPerM - profileWeight(row.kind, start)) > 0.0005 ? show(row.weightKgPerM, 3) : null,
   );
   const [stock, setStock] = useState(inputLength(row?.stockLengthMm ?? 6000));
-  const [perKg, setPerKg] = useState(row ? show(row.price, 2) : "");
+  const currency = useCurrency();
+  const { rate } = currency;
+  const savedPerKg = row ? show(row.price / rate, 2) : "";
+  const [perKg, setPerKg] = useState(savedPerKg);
   const [perBar, setPerBar] = useState<string | null>(null);
   const [url, setUrl] = useState(row?.sourceUrl ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -110,8 +114,10 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
   const stockMm = Math.round(parseLength(stock) ?? NaN);
   const kgPerBar = (kgPerM * stockMm) / 1000;
   // The price can be typed per kg or per bar; the other one follows.
-  const priceKg = perBar !== null ? parse(perBar) / kgPerBar : parse(perKg);
-  const priceBar = perBar !== null ? parse(perBar) : priceKg * kgPerBar;
+  // Both are in dinars. The field shows a rounded price; left as it was, the price stays exactly the same.
+  const typedKg = row && perKg === savedPerKg ? row.price : parse(perKg) * rate;
+  const priceKg = perBar !== null ? (parse(perBar) * rate) / kgPerBar : typedKg;
+  const priceBar = priceKg * kgPerBar;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -205,19 +211,26 @@ export function ProfileEditor({ row, onClose, onSaved }: { row?: ProfileRow; onC
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={tr("Cena, din/kg")}>
+          <Field label={tr("Cena, {0}/kg", moneyUnit(currency))}>
             <input
               className="input text-right font-mono"
               inputMode="decimal"
-              value={perBar !== null ? show(priceKg, 2) : perKg}
+              value={perBar !== null ? show(priceKg / rate, 2) : perKg}
               onChange={(e) => {
                 setPerBar(null);
                 setPerKg(e.target.value);
               }}
             />
           </Field>
-          <Field label={tr("Cena šipke{0}, din", Number.isFinite(kgPerBar) && kgPerBar > 0 ? ` ${tr("({0} kg)", number(kgPerBar, 1))}` : "")}>
-            <input className="input text-right font-mono" inputMode="decimal" value={perBar ?? show(priceBar, 0)} onChange={(e) => setPerBar(e.target.value)} />
+          <Field
+            label={tr("Cena šipke{0}, {1}", Number.isFinite(kgPerBar) && kgPerBar > 0 ? ` ${tr("({0} kg)", number(kgPerBar, 1))}` : "", moneyUnit(currency))}
+          >
+            <input
+              className="input text-right font-mono"
+              inputMode="decimal"
+              value={perBar ?? show(priceBar / rate, moneyDigits(currency))}
+              onChange={(e) => setPerBar(e.target.value)}
+            />
           </Field>
         </div>
         <Field label={tr("Link do proizvoda (nije obavezno)")} hint={tr("Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.")}>
@@ -253,7 +266,9 @@ export function CatalogEditor({
   const [name, setName] = useState(row?.name ?? "");
   const [category, setCategory] = useState(row?.category ?? defaultCategory ?? "");
   const [unit, setUnit] = useState(row?.unit ?? localName("kom"));
-  const [price, setPrice] = useState(row ? show(row.price, 2) : "");
+  const currency = useCurrency();
+  const savedPrice = row ? show(row.price / currency.rate, 2) : "";
+  const [price, setPrice] = useState(savedPrice);
   const [url, setUrl] = useState(row?.sourceUrl ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, startSaving] = useTransition();
@@ -262,9 +277,11 @@ export function CatalogEditor({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setDeleting(false);
+    // The field shows a rounded price; left as it was, the price stays exactly the same.
+    const dinars = row && price === savedPrice ? row.price : parse(price) * currency.rate;
     startSaving(async () => {
       const res = await reach(() =>
-        saveCatalogItem({ name, category: serbianName(category), unit: serbianName(unit), price: parse(price), sourceUrl: url }, row?.id),
+        saveCatalogItem({ name, category: serbianName(category), unit: serbianName(unit), price: dinars, sourceUrl: url }, row?.id),
       );
       if ("error" in res) setError(res.error);
       else onSaved(res.id);
@@ -318,7 +335,7 @@ export function CatalogEditor({
             </datalist>
           </Field>
         </div>
-        <Field label={tr("Cena, din / {0}", unit.trim() || tr("jed."))}>
+        <Field label={tr("Cena, {0} / {1}", moneyUnit(currency), unit.trim() || tr("jed."))}>
           <input className="input text-right font-mono" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         </Field>
         <Field label={tr("Link do proizvoda (nije obavezno)")} hint={tr("Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.")}>

@@ -132,7 +132,7 @@ export const catalogSeeds = [
   { code: "RAZREDJIVAC_1L", name: "Razređivač 1 L", category: "Farba", unit: "kom", unitPrice: 450 },
 ];
 
-export const settingsSeed = { currency: "RSD", laborRate: 2000, overheadPct: 10, markupPct: 20, kerfMm: 3 };
+export const settingsSeed = { currency: "RSD" as const, laborRate: 2000, overheadPct: 10, markupPct: 20, kerfMm: 3 };
 
 export interface TemplateSeed {
   name: string;

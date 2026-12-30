@@ -1,3 +1,5 @@
+import type { Currency } from "./currency";
+
 export type Vec3 = [number, number, number];
 
 export type ProfileKind = "square_tube" | "rect_tube" | "round_tube" | "angle" | "flat_bar" | "round_bar" | "square_bar" | "u_channel";
@@ -25,7 +27,10 @@ export interface CatalogItemLite {
 }
 
 export interface SettingsLite {
-  currency: string;
+  /** What amounts are shown and typed in; every amount itself is in dinars. */
+  currency: Currency;
+  /** The user's rate, dinars for a euro, also while dinars are chosen. */
+  eurRate: number;
   laborRate: number;
   overheadPct: number;
   markupPct: number;

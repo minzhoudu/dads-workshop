@@ -148,6 +148,13 @@
       "when": 1798028622975,
       "tag": "0020_prefs",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798664108783,
+      "tag": "0021_currency",
+      "breakpoints": true
     }
   ]
 }
