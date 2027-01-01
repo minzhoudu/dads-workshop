@@ -1,6 +1,7 @@
 import { localName, tr } from "@/lib/i18n";
 import type { StockPlan } from "./cutlist";
 import { money, number, plural, quantity } from "./format";
+import type { Currency } from "./currency";
 import type { ItemDraft, LaborMode, SteelPricing } from "./types";
 
 export interface PricingInput {
@@ -52,7 +53,7 @@ export interface CostSection {
  * The price taken apart, every amount with how it was worked out: steel per profile, each item, the
  * work, then overhead, delivery and markup with what they are reckoned from. Adds up to `computePrice`.
  */
-export function costSections(input: PricingInput, currency: string): { sections: CostSection[]; total: number } {
+export function costSections(input: PricingInput, currency: Currency): { sections: CostSection[]; total: number } {
   const price = computePrice(input);
   const din = (v: number) => money(v, currency);
   const qty = (v: number) => number(v, Number.isInteger(v) ? 0 : 2);

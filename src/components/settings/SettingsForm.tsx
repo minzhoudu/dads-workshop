@@ -2,9 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { saveBusinessInfo } from "@/app/actions";
-import { saveCalculation } from "@/app/settings-actions";
+import { saveCalculation, saveCurrency } from "@/app/settings-actions";
 import { NumberField } from "@/components/workspace/NumberField";
 import { BusyLabel } from "@/components/ui/Spinner";
+import { EUR_RATE_MAX, EUR_RATE_MIN, type CurrencyCode } from "@/lib/currency";
 import { mm } from "@/lib/format";
 import { key, tr } from "@/lib/i18n";
 import { usePrefs } from "@/lib/i18n/client";
@@ -24,11 +25,19 @@ const UNIT_NAMES: [Units, string][] = [
   ["in", key("Inči")],
 ];
 
+const CURRENCY_NAMES: [CurrencyCode, string][] = [
+  ["RSD", key("Dinari (din)")],
+  ["EUR", key("Evri (€)")],
+];
+
 export function SettingsForm({ settings }: { settings: SettingsLite }) {
   usePrefs();
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Display />
+      <div className="space-y-4">
+        <Display />
+        <CurrencyForm settings={settings} />
+      </div>
       <Workshop name={settings.businessName} details={settings.businessDetails} />
       <Calculation settings={settings} />
     </div>
@@ -126,6 +135,42 @@ function SaveRow({ saving, result }: Pick<ReturnType<typeof useSaving>, "saving"
   );
 }
 
+function CurrencyForm({ settings }: { settings: SettingsLite }) {
+  const [currency, setCurrency] = useState<CurrencyCode>(settings.currency.code);
+  const [eurRate, setEurRate] = useState(settings.eurRate);
+  const { submit, changed, ...state } = useSaving(() => saveCurrency({ currency, eurRate }));
+  return (
+    <form className="card space-y-4" onSubmit={submit} onChange={changed}>
+      <h2 className="card-title">{tr("Valuta")}</h2>
+      <Choice
+        label={tr("Cene prikaži u")}
+        value={currency}
+        options={CURRENCY_NAMES.map(([v, name]) => [v, tr(name)])}
+        disabled={state.saving}
+        onChange={setCurrency}
+        hint={tr("U njoj se cene prikazuju i upisuju, na ekranu i u ponudi za kupca. Cene se i dalje čuvaju u dinarima.")}
+      />
+      {currency === "EUR" && (
+        <div>
+          <span className="label">{tr("Kurs: 1 € u dinarima")}</span>
+          <NumberField
+            className="max-w-40"
+            label={tr("Kurs: 1 € u dinarima")}
+            unit="din"
+            min={EUR_RATE_MIN}
+            max={EUR_RATE_MAX}
+            dotDecimal
+            value={eurRate}
+            onChange={setEurRate}
+          />
+          <p className="mt-1 text-xs text-steel-500">{tr("Kurs se ne menja sam. Kad ga promenite, menjaju se i iznosi u evrima u postojećim projektima.")}</p>
+        </div>
+      )}
+      <SaveRow {...state} />
+    </form>
+  );
+}
+
 function Workshop(saved: { name: string; details: string }) {
   const [name, setName] = useState(saved.name);
   const [details, setDetails] = useState(saved.details);
@@ -165,7 +210,7 @@ function Calculation({ settings }: { settings: SettingsLite }) {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <span className="label">{tr("Cena sata")}</span>
-          <NumberField label={tr("Cena sata")} unit="din" min={0} value={v.laborRate} onChange={(laborRate) => set({ laborRate })} />
+          <NumberField label={tr("Cena sata")} money={settings.currency} min={0} value={v.laborRate} onChange={(laborRate) => set({ laborRate })} />
         </div>
         <div>
           <span className="label">{tr("Režija")}</span>

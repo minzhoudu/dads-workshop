@@ -6,7 +6,9 @@ import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { setLocked, setPrice, setSourceUrl, type PriceKind } from "@/app/cenovnik/actions";
 import { showMessage } from "@/components/ui/dialogs";
 import { reach } from "@/lib/reach";
-import { KIND_LABELS, date, inputNumber, number, parseNumber, quantity } from "@/lib/format";
+import { CurrencyContext, useCurrency } from "@/components/CurrencyContext";
+import type { Currency } from "@/lib/currency";
+import { KIND_LABELS, date, inputNumber, moneyDigits, moneyUnit, number, parseNumber, quantity } from "@/lib/format";
 import type { ProfileKind } from "@/lib/types";
 import { stacked } from "@/components/stackedTable";
 import { CatalogEditor, ProfileEditor } from "./PriceEditors";
@@ -53,7 +55,7 @@ function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
   return out;
 }
 
-export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catalog: CatalogRow[] }) {
+export function PriceList({ currency, profiles, catalog }: { currency: Currency; profiles: ProfileRow[]; catalog: CatalogRow[] }) {
   const { lang } = usePrefs();
   const [tab, setTab] = useState<Tab>("profiles");
   const [chip, setChip] = useState<string | null>(null);
@@ -102,96 +104,98 @@ export function PriceList({ profiles, catalog }: { profiles: ProfileRow[]; catal
   const categories = [...new Set(catalog.map((c) => c.category))].sort((x, y) => x.localeCompare(y, lang));
 
   return (
-    <div className="space-y-4">
-      <p className="text-xs text-steel-400">
-        {tr(
-          "Cene sa linkom ka prodavnici Čelik Soko osvežava administrator, za sve korisnike odjednom. Cena koju sami upišete se zaključava 🔒 i ostaje vaša dok je ne otključate.",
-        )}
-      </p>
+    <CurrencyContext value={currency}>
+      <div className="space-y-4">
+        <p className="text-xs text-steel-400">
+          {tr(
+            "Cene sa linkom ka prodavnici Čelik Soko osvežava administrator, za sve korisnike odjednom. Cena koju sami upišete se zaključava 🔒 i ostaje vaša dok je ne otključate.",
+          )}
+        </p>
 
-      <section className="card !p-0">
-        <div className="flex flex-wrap items-center gap-2 border-b border-steel-700 px-3 pt-3 sm:px-4">
-          <div className="flex gap-1" role="tablist">
-            {(
-              [
-                ["profiles", tr("Profili i šipke"), profileHits.length],
-                ["catalog", tr("Okov, oprema i ostalo"), catalogHits.length],
-              ] as const
-            ).map(([t, label, n]) => (
-              <button
-                key={t}
-                role="tab"
-                aria-selected={tab === t}
-                className={`-mb-px rounded-t-md border border-b-0 px-3 py-2 text-sm font-medium ${tab === t ? "border-steel-700 bg-steel-850 text-spark-400" : "border-transparent text-steel-400 hover:text-steel-100"}`}
-                onClick={() => switchTab(t)}
-              >
-                {label} <span className="ml-1 text-xs text-steel-500">{n}</span>
-              </button>
+        <section className="card !p-0">
+          <div className="flex flex-wrap items-center gap-2 border-b border-steel-700 px-3 pt-3 sm:px-4">
+            <div className="flex gap-1" role="tablist">
+              {(
+                [
+                  ["profiles", tr("Profili i šipke"), profileHits.length],
+                  ["catalog", tr("Okov, oprema i ostalo"), catalogHits.length],
+                ] as const
+              ).map(([t, label, n]) => (
+                <button
+                  key={t}
+                  role="tab"
+                  aria-selected={tab === t}
+                  className={`-mb-px rounded-t-md border border-b-0 px-3 py-2 text-sm font-medium ${tab === t ? "border-steel-700 bg-steel-850 text-spark-400" : "border-transparent text-steel-400 hover:text-steel-100"}`}
+                  onClick={() => switchTab(t)}
+                >
+                  {label} <span className="ml-1 text-xs text-steel-500">{n}</span>
+                </button>
+              ))}
+            </div>
+            <span className="flex-1 max-sm:hidden" />
+            <input
+              className="input mb-2 min-w-0 flex-1 py-1 sm:max-w-56"
+              aria-label={tr("Pretraži cenovnik")}
+              placeholder={tr("Pretraži…")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <button className="btn btn-ghost mb-2 py-1" onClick={() => setEditing({ type: tab === "profiles" ? "profile" : "catalog" })}>
+              + {tab === "profiles" ? tr("Dodaj profil") : tr("Dodaj stavku")}
+            </button>
+          </div>
+
+          <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 sm:flex-wrap sm:px-4">
+            <Chip active={!current} onClick={() => setChip(null)} label={tr("Sve")} n={hits.length} />
+            {[...groups.entries()].map(([g, rows]) => (
+              <Chip key={g} active={current === g} onClick={() => setChip(g)} label={g} n={rows.length} />
             ))}
+            {mine > 0 && <Chip active={current === MINE} onClick={() => setChip(MINE)} label={tr("★ Moje")} n={mine} />}
           </div>
-          <span className="flex-1 max-sm:hidden" />
-          <input
-            className="input mb-2 min-w-0 flex-1 py-1 sm:max-w-56"
-            aria-label={tr("Pretraži cenovnik")}
-            placeholder={tr("Pretraži…")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+
+          {shown.size === 0 ? (
+            <div className="px-4 pb-6 text-sm text-steel-400">
+              {tr("Nema rezultata")}
+              {q && <> {tr("za „{0}“", query.trim())}</>}.
+              {otherHits > 0 && (
+                <button className="ml-2 text-spark-400 hover:underline" onClick={() => switchTab(tab === "profiles" ? "catalog" : "profiles")}>
+                  {tr("{0} u drugoj kartici →", otherHits)}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="md:max-h-[calc(100dvh-21.5rem)] md:min-h-80 md:overflow-auto">
+              {tab === "profiles" ? (
+                <ProfileTable
+                  groups={shown as Map<string, ProfileRow[]>}
+                  headers={!current || current === MINE}
+                  flash={flash}
+                  onEdit={(row) => setEditing({ type: "profile", row })}
+                />
+              ) : (
+                <CatalogTable
+                  groups={shown as Map<string, CatalogRow[]>}
+                  headers={!current || current === MINE}
+                  flash={flash}
+                  onEdit={(row) => setEditing({ type: "catalog", row })}
+                />
+              )}
+            </div>
+          )}
+        </section>
+
+        {editing?.type === "profile" && <ProfileEditor row={editing.row} onClose={() => setEditing(null)} onSaved={(id) => saved("profiles", id)} />}
+        {editing?.type === "catalog" && (
+          <CatalogEditor
+            row={editing.row}
+            categories={categories}
+            defaultCategory={current && current !== MINE ? current : undefined}
+            onClose={() => setEditing(null)}
+            onSaved={(id) => saved("catalog", id)}
           />
-          <button className="btn btn-ghost mb-2 py-1" onClick={() => setEditing({ type: tab === "profiles" ? "profile" : "catalog" })}>
-            + {tab === "profiles" ? tr("Dodaj profil") : tr("Dodaj stavku")}
-          </button>
-        </div>
-
-        <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 sm:flex-wrap sm:px-4">
-          <Chip active={!current} onClick={() => setChip(null)} label={tr("Sve")} n={hits.length} />
-          {[...groups.entries()].map(([g, rows]) => (
-            <Chip key={g} active={current === g} onClick={() => setChip(g)} label={g} n={rows.length} />
-          ))}
-          {mine > 0 && <Chip active={current === MINE} onClick={() => setChip(MINE)} label={tr("★ Moje")} n={mine} />}
-        </div>
-
-        {shown.size === 0 ? (
-          <div className="px-4 pb-6 text-sm text-steel-400">
-            {tr("Nema rezultata")}
-            {q && <> {tr("za „{0}“", query.trim())}</>}.
-            {otherHits > 0 && (
-              <button className="ml-2 text-spark-400 hover:underline" onClick={() => switchTab(tab === "profiles" ? "catalog" : "profiles")}>
-                {tr("{0} u drugoj kartici →", otherHits)}
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="md:max-h-[calc(100dvh-21.5rem)] md:min-h-80 md:overflow-auto">
-            {tab === "profiles" ? (
-              <ProfileTable
-                groups={shown as Map<string, ProfileRow[]>}
-                headers={!current || current === MINE}
-                flash={flash}
-                onEdit={(row) => setEditing({ type: "profile", row })}
-              />
-            ) : (
-              <CatalogTable
-                groups={shown as Map<string, CatalogRow[]>}
-                headers={!current || current === MINE}
-                flash={flash}
-                onEdit={(row) => setEditing({ type: "catalog", row })}
-              />
-            )}
-          </div>
         )}
-      </section>
-
-      {editing?.type === "profile" && <ProfileEditor row={editing.row} onClose={() => setEditing(null)} onSaved={(id) => saved("profiles", id)} />}
-      {editing?.type === "catalog" && (
-        <CatalogEditor
-          row={editing.row}
-          categories={categories}
-          defaultCategory={current && current !== MINE ? current : undefined}
-          onClose={() => setEditing(null)}
-          onSaved={(id) => saved("catalog", id)}
-        />
-      )}
-    </div>
+      </div>
+    </CurrencyContext>
   );
 }
 
@@ -242,14 +246,15 @@ function ProfileTable({
   flash: string | null;
   onEdit: (row: ProfileRow) => void;
 }) {
+  const currency = useCurrency();
   return (
     <table className={`table-base md:min-w-[860px] ${stacked.table} max-md:px-3`}>
       <thead className={STICKY_HEAD}>
         <tr>
           <th className="pl-4">{tr("Materijal")}</th>
           <th className="text-right">{tr("kg/m")}</th>
-          <th className="w-32 text-right">{tr("din/kg")}</th>
-          <th className="w-36 text-right">{tr("Šipka")}</th>
+          <th className="w-32 text-right">{tr("{0}/kg", moneyUnit(currency))}</th>
+          <th className="w-36 text-right">{`${tr("Šipka")}, ${moneyUnit(currency)}`}</th>
           <th>{tr("Izvor")}</th>
           <th>{tr("Ažurirano")}</th>
           <th className="w-12 pr-4 text-center">🔒</th>
@@ -275,10 +280,10 @@ function ProfileTable({
                     }
                   />
                   <td className="text-right font-mono text-steel-300 max-md:hidden">{number(p.weightKgPerM, 3)}</td>
-                  <td data-label={tr("din/kg")} className={stacked.cell}>
+                  <td data-label={tr("{0}/kg", moneyUnit(currency))} className={stacked.cell}>
                     <PriceInput kind="profile" id={p.id} value={p.price} digits={1} />
                   </td>
-                  <td data-label={tr("Šipka")} className={stacked.cell}>
+                  <td data-label={`${tr("Šipka")}, ${moneyUnit(currency)}`} className={stacked.cell}>
                     <PriceInput
                       kind="profile"
                       id={p.id}
@@ -318,13 +323,14 @@ function CatalogTable({
   flash: string | null;
   onEdit: (row: CatalogRow) => void;
 }) {
+  const currency = useCurrency();
   return (
     <table className={`table-base md:min-w-[860px] ${stacked.table} max-md:px-3`}>
       <thead className={STICKY_HEAD}>
         <tr>
           <th className="pl-4">{tr("Stavka")}</th>
           <th>{tr("Jed.")}</th>
-          <th className="w-36 text-right">{tr("Cena")}</th>
+          <th className="w-36 text-right">{`${tr("Cena")}, ${moneyUnit(currency)}`}</th>
           <th>{tr("Izvor")}</th>
           <th>{tr("Ažurirano")}</th>
           <th className="w-12 pr-4 text-center">🔒</th>
@@ -339,7 +345,7 @@ function CatalogTable({
                 <tr key={c.id} data-row={key} className={rowClass(c, key, flash)}>
                   <NameCell row={c} onEdit={() => onEdit(c)} />
                   <td className="text-steel-400 max-md:hidden">{c.unit}</td>
-                  <td data-label={tr("Cena / {0}", c.unit)} className={stacked.cell}>
+                  <td data-label={tr("Cena, {0} / {1}", moneyUnit(currency), c.unit)} className={stacked.cell}>
                     <PriceInput kind="catalog" id={c.id} value={c.price} digits={0} />
                   </td>
                   <td data-label={tr("Izvor")} className={stacked.cell}>
@@ -380,26 +386,30 @@ function Group({ title, cols, children }: { title: string | null; cols: number; 
 }
 
 /**
- * Price field that saves on Enter or when it loses focus. The server re-renders the list after
+ * Price field, given and saved in dinars and shown in the chosen currency (`digits` are for dinars). It saves on Enter or when it loses focus. The server re-renders the list after
  * saving, and the new value resets the field through `key`.
  */
 function PriceInput(props: { kind: PriceKind; id: number; value: number; digits: number; toStored?: (v: number) => number; suffix?: string }) {
-  const shown = round(props.value, props.digits);
-  return <PriceInputInner key={`${props.id}-${shown}`} {...props} shown={shown} />;
+  const currency = useCurrency();
+  const shown = round(props.value / currency.rate, moneyDigits(currency) || props.digits);
+  return <PriceInputInner key={`${props.id}-${currency.code}-${shown}`} {...props} shown={shown} rate={currency.rate} />;
 }
 
 function PriceInputInner({
   kind,
   id,
   shown,
-  toStored,
+  toStored = (v) => v,
   suffix,
+  rate,
 }: {
   kind: PriceKind;
   id: number;
   shown: number;
   toStored?: (v: number) => number;
   suffix?: string;
+  /** Dinars in one of the currency the field is in. */
+  rate: number;
 }) {
   const [text, setText] = useState(inputNumber(shown));
   const [error, setError] = useState(false);
@@ -414,7 +424,7 @@ function PriceInputInner({
     setError(false);
     if (v === shown) return;
     startSaving(async () => {
-      const res = await reach(() => setPrice(kind, id, toStored ? toStored(v) : v));
+      const res = await reach(() => setPrice(kind, id, toStored(v * rate)));
       if ("error" in res) {
         setError(true);
         void showMessage({ title: tr("Cena nije sačuvana"), message: res.error });

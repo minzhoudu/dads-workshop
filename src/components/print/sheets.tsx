@@ -5,6 +5,7 @@ import { resolveCuts } from "@/lib/joints";
 import { assemblyCaption, assemblyDrawing } from "@/lib/sketch/drawingScope";
 import { Blueprint } from "@/components/blueprint/Blueprint";
 import { twinNote, type Position, type StockPiece, type StockPlan } from "@/lib/cutlist";
+import type { Currency } from "@/lib/currency";
 import { date, mm, money, number, plural, quantity, toUnit } from "@/lib/format";
 import type { CostSection, PriceBreakdown } from "@/lib/pricing";
 import { panelRows, panelSize } from "@/lib/panels";
@@ -31,7 +32,7 @@ export interface SheetData {
   extraFee: number;
   overheadPct: number;
   markupPct: number;
-  currency: string;
+  currency: Currency;
   today: Date;
 }
 

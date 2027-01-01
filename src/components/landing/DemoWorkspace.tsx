@@ -7,6 +7,7 @@ import { askConfirm } from "@/components/ui/dialogs";
 import { ProjectWorkspace, type WorkspaceProject } from "@/components/workspace/ProjectWorkspace";
 import { WorkspaceServerContext, type WorkspaceServer } from "@/components/workspace/server";
 import { catalogSeeds, profileSeeds, settingsSeed, templateSeeds } from "@/db/seed-data";
+import { DINARS, EUR_RATE } from "@/lib/currency";
 import { CUSTOM } from "@/lib/generators";
 import { localTitle, tr, tx } from "@/lib/i18n";
 import { usePrefs } from "@/lib/i18n/client";
@@ -117,7 +118,7 @@ export default function DemoWorkspace({ choice }: { choice: string }) {
         project={project}
         profiles={profiles}
         catalog={catalog}
-        settings={{ ...settingsSeed, businessName: business.name, businessDetails: business.details }}
+        settings={{ ...settingsSeed, currency: DINARS, eurRate: EUR_RATE, businessName: business.name, businessDetails: business.details }}
         demo={changes}
       />
     </WorkspaceServerContext>

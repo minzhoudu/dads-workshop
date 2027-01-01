@@ -4,6 +4,7 @@ import { tr } from "@/lib/i18n";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { pickPosition, twinNote, type Position, type StockPlan } from "@/lib/cutlist";
 import { isTextField } from "@/lib/textField";
+import type { Currency } from "@/lib/currency";
 import { mm, money, number, plural, quantity, toUnit } from "@/lib/format";
 import { panelMaterial, panelPurchases, panelRows, panelSize } from "@/lib/panels";
 import type { MemberDraft, PanelDraft } from "@/lib/types";
@@ -42,7 +43,7 @@ export function CutList({
   stock: StockPlan[];
   highlight: number | null;
   onHighlight: (pos: number | null) => void;
-  currency: string;
+  currency: Currency;
   /** Position number of each piece on the drawing. */
   memberPos: number[];
   selected: number[];

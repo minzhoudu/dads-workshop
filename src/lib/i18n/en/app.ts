@@ -279,8 +279,6 @@ export const app: Record<string, string> = {
   "proračun: {0}": "calculated: {0}",
   "Proračun za čelik; prepišite iz kataloga ako znate tačnu.": "Calculated for steel; copy it from the catalog if you know the exact one.",
   "Dužina šipke, mm": "Bar length, mm",
-  "Cena, din/kg": "Price, RSD/kg",
-  "Cena šipke{0}, din": "Price per bar{0}, RSD",
   "({0} kg)": "({0} kg)",
   "Link do proizvoda (nije obavezno)": "Product link (optional)",
   "Ako je iz prodavnice Čelik Soko, cena se osvežava kad administrator povuče cene.":
@@ -294,7 +292,6 @@ export const app: Record<string, string> = {
   "Izaberite postojeću ili upišite novu.": "Pick an existing one or type a new one.",
   "npr. Usluge": "e.g. Services",
   Jedinica: "Unit",
-  "Cena, din / {0}": "Price, RSD / {0}",
   "jed.": "unit",
   "Cene sa linkom ka prodavnici Čelik Soko osvežava administrator, za sve korisnike odjednom. Cena koju sami upišete se zaključava 🔒 i ostaje vaša dok je ne otključate.":
     "Prices with a link to the Čelik Soko shop are refreshed by the administrator, for all users at once. A price you type yourself is locked 🔒 and stays yours until you unlock it.",
@@ -311,7 +308,6 @@ export const app: Record<string, string> = {
   moje: "mine",
   "Izmeni ili obriši": "Edit or delete",
   "kg/m": "kg/m",
-  "din/kg": "RSD/kg",
   Šipka: "Bar",
   Izvor: "Source",
   Ažurirano: "Updated",
@@ -319,7 +315,6 @@ export const app: Record<string, string> = {
   Stavka: "Item",
   "Jed.": "Unit",
   Cena: "Price",
-  "Cena / {0}": "Price / {0}",
   prodavnica: "shop",
   ručno: "manual",
   procena: "estimate",
@@ -534,7 +529,6 @@ export const app: Record<string, string> = {
   "kraj {0} · {1}": "end {0} · {1}",
   "Okov iz cenovnika": "Hardware from the price list",
   "{0} (nema u cenovniku)": "{0} (not in the price list)",
-  "{0} · {1} din": "{0} · {1} RSD",
   "na kraju {0}": "at end {0}",
   "{0} mm od A": "{0} mm from A",
   "pomereno {0} mm": "offset {0} mm",
@@ -1517,15 +1511,11 @@ export const app: Record<string, string> = {
   "koji se ne vide ni u jednom projektu posebno: struja, gas, žica i elektrode, rezne i brusne ploče, habanje alata, kirija. Računa se od":
     "that don't show in any single project: electricity, gas, wire and electrodes, cutting and grinding discs, tool wear, rent. Calculated from",
   "materijala + rada": "materials + labor",
-  ": 10 % znači još 10 din na svakih 100 din. Režija vraća ono što radionica već troši – to nije zarada.":
-    ": 10% means 10 RSD more for every 100 RSD. Overhead brings back what the workshop already spends – it is not profit.",
   Marža: "Markup",
   "Zarada povrh svih troškova": "Profit on top of all costs",
   "i rezerva ako posao potraje duže ili nešto mora da se prepravi. Računa se na kraju, od":
     "and a reserve in case the job takes longer or something has to be redone. Calculated at the end, from",
   "materijala + rada + režije + dostave": "materials + labor + overhead + delivery",
-  ": 20 % znači još 20 din na svakih 100 din troška. Za stalnog kupca može da se spusti samo u ovom projektu.":
-    ": 20% means 20 RSD more for every 100 RSD of cost. For a regular customer it can be lowered in this project only.",
   "Dostava / montaža (fiksno)": "Delivery / installation (fixed)",
   "Cena čelika": "Price of steel",
   "Cele šipke (kupovina)": "Whole bars (purchase)",

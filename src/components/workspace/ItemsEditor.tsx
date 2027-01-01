@@ -4,6 +4,7 @@ import { localName, tr } from "@/lib/i18n";
 import { useState } from "react";
 import { showMessage } from "@/components/ui/dialogs";
 import { fittingSuffix } from "@/lib/fittings";
+import type { Currency } from "@/lib/currency";
 import { money, quantity } from "@/lib/format";
 import { MAX_ITEM_NAME, MAX_ITEMS, MAX_UNIT } from "@/lib/limits";
 import type { CatalogItemLite, ItemDraft } from "@/lib/types";
@@ -21,7 +22,7 @@ export function ItemsEditor({
   manual: ItemDraft[];
   catalog: CatalogItemLite[];
   onChange: (items: ItemDraft[]) => void;
-  currency: string;
+  currency: Currency;
 }) {
   const [pick, setPick] = useState("");
   const update = (i: number, patch: Partial<ItemDraft>) => onChange(manual.map((it, j) => (j === i ? { ...it, ...patch } : it)));
@@ -122,7 +123,7 @@ export function ItemsEditor({
                   />
                 </td>
                 <td data-label={tr("Cena")} className={stacked.cell}>
-                  <NumberField value={it.unitPrice} min={0} label={tr("Cena")} onChange={(v) => update(i, { unitPrice: v })} />
+                  <NumberField value={it.unitPrice} min={0} money={currency} label={tr("Cena")} onChange={(v) => update(i, { unitPrice: v })} />
                 </td>
                 <td data-label={tr("Ukupno")} className={`text-right tabular-nums max-md:self-end max-md:py-1.5 max-md:text-left ${stacked.cell}`}>
                   {money(it.quantity * it.unitPrice, currency)}

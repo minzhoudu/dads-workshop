@@ -231,7 +231,7 @@ export const messages: Record<string, string> = {
   "Ćaletova radionica": "Ćaletova radionica",
   "Projekti, krojne liste, skice i ponude za bravarske radove.": "Projects, cut lists, drawings and quotes for metalwork.",
   "Podešavanja · Ćaletova radionica": "Settings · Ćaletova radionica",
-  "Jezik, jedinice i podaci vaše radionice.": "Language, units and your workshop details.",
+  "Jezik, jedinice, valuta i podaci vaše radionice.": "Language, units, currency and your workshop details.",
   "Prijavljujem…": "Signing in…",
   Projekti: "Projects",
   Novi: "New",
@@ -292,4 +292,21 @@ export const messages: Record<string, string> = {
   "Izaberi projekat, promeni mere, crtaj u 3D i odmah vidi krojnu listu i cenu.":
     "Pick a project, change its measurements, draw in 3D and see the cut list and the price right away.",
   "{0} i {1}": "{0} and {1}",
+  "{0}/kg": "{0}/kg",
+  "Cena, {0}/kg": "Price, {0}/kg",
+  "Cena šipke{0}, {1}": "Price per bar{0}, {1}",
+  "Cena, {0} / {1}": "Price, {0} / {1}",
+  ": 10 % znači još 10 {0} na svakih 100 {0}. Režija vraća ono što radionica već troši – to nije zarada.":
+    ": 10% means 10 {0} more for every 100 {0}. Overhead brings back what the workshop already spends – it is not profit.",
+  ": 20 % znači još 20 {0} na svakih 100 {0} troška. Za stalnog kupca može da se spusti samo u ovom projektu.":
+    ": 20% means 20 {0} more for every 100 {0} of cost. For a regular customer it can be lowered in this project only.",
+  "Dinari (din)": "Dinars (RSD)",
+  "Evri (€)": "Euros (€)",
+  Valuta: "Currency",
+  "Cene prikaži u": "Show prices in",
+  "U njoj se cene prikazuju i upisuju, na ekranu i u ponudi za kupca. Cene se i dalje čuvaju u dinarima.":
+    "Prices are shown and typed in it, on screen and in the customer quote. They are still kept in dinars.",
+  "Kurs: 1 € u dinarima": "Rate: 1 € in dinars",
+  "Kurs se ne menja sam. Kad ga promenite, menjaju se i iznosi u evrima u postojećim projektima.":
+    "The rate does not change by itself. When you change it, the euro amounts in existing projects change too.",
 };

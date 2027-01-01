@@ -1,3 +1,4 @@
+import { EUR_RATE, type CurrencyCode } from "../lib/currency";
 import type { Lang, Units } from "../lib/i18n/prefs";
 import type { Fitting, Hole, MemberDraft, LaborMode, PanelDraft, SteelPricing } from "@/lib/types";
 import { relations } from "drizzle-orm";
@@ -281,7 +282,10 @@ export const parts = pgTable(
 export const settings = pgTable("settings", {
   id: serial("id").primaryKey(),
   userId: ownerId().unique("settings_user_id", { nulls: "not distinct" }),
-  currency: text("currency").notNull().default("RSD"),
+  /** What amounts are shown in; all of them are kept in dinars. */
+  currency: text("currency").$type<CurrencyCode>().notNull().default("RSD"),
+  /** Dinars for a euro. */
+  eurRate: num("eur_rate").notNull().default(EUR_RATE),
   laborRate: num("labor_rate").notNull(),
   overheadPct: num("overhead_pct").notNull(),
   markupPct: num("markup_pct").notNull(),

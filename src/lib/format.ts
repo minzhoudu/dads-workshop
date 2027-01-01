@@ -1,5 +1,6 @@
 import { tr } from "@/lib/i18n";
 import { formatNumber, getPrefs, locale, mmPerUnit, toUnit } from "./i18n";
+import { DINARS, type Currency } from "./currency";
 import type { ProfileKind } from "./types";
 
 export { toUnit };
@@ -52,8 +53,25 @@ export function dateTime(value: Date | string): string {
   }).format(new Date(value));
 }
 
-export function money(value: number, currency = "RSD"): string {
-  return `${formatNumber(value, 0, 0)} ${currency === "RSD" ? tr("din") : currency}`;
+/** The sign or the short name that stands by an amount. */
+export const moneyUnit = (currency: Currency) => (currency.code === "EUR" ? "€" : tr("din"));
+
+/** Dinars are written whole, euros with cents. */
+export const moneyDigits = (currency: Currency) => (currency.code === "EUR" ? 2 : 0);
+
+/** An amount given in dinars, in the chosen currency. */
+export function money(dinars: number, currency: Currency = DINARS): string {
+  return `${number(dinars / currency.rate, moneyDigits(currency))} ${moneyUnit(currency)}`;
+}
+
+/** An amount in dinars as it stands in a field, in the chosen currency. */
+export const inputMoney = (dinars: number, currency: Currency) =>
+  inputNumber(currency.code === "EUR" ? Math.round((dinars / currency.rate) * 100) / 100 : dinars);
+
+/** A typed amount of the chosen currency, in dinars; null when it is not a number. */
+export function parseMoney(text: string, currency: Currency): number | null {
+  const n = parseNumber(text);
+  return n === null || currency.code === "RSD" ? n : Math.round(n * currency.rate * 100) / 100;
 }
 
 export function number(value: number, digits = 0): string {

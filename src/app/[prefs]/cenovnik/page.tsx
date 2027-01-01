@@ -5,6 +5,7 @@ import { prefs } from "next/root-params";
 import { asc, eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { db } from "@/db";
+import { loadSettings } from "@/db/queries";
 import { catalogItems, profiles } from "@/db/schema";
 import type { Lang } from "@/lib/i18n/prefs";
 import { getCurrentUser } from "@/lib/session";
@@ -36,13 +37,14 @@ export default async function PricesPage() {
 
 async function PriceLoader() {
   const { id: userId } = await getCurrentUser();
-  const [profileRows, catalogRows] = await Promise.all([
+  const [profileRows, catalogRows, { currency }] = await Promise.all([
     db
       .select()
       .from(profiles)
       .where(eq(profiles.userId, userId))
       .orderBy(asc(profiles.kind), asc(profiles.widthMm), asc(profiles.heightMm), asc(profiles.thicknessMm)),
     db.select().from(catalogItems).where(eq(catalogItems.userId, userId)).orderBy(asc(catalogItems.category), asc(catalogItems.name)),
+    loadSettings(userId),
   ]);
   const track = (r: {
     priceSource: "estimate" | "manual" | "shop";
@@ -80,7 +82,7 @@ async function PriceLoader() {
     ...track(c),
   }));
   const { lang } = activatePrefs(await prefs());
-  return <PriceList {...localRows(profileList, catalogList, lang)} />;
+  return <PriceList currency={currency} {...localRows(profileList, catalogList, lang)} />;
 }
 
 /** The price list with names, categories and units in the current language, and sorted by them. */

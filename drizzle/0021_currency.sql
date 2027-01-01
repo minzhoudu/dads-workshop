@@ -1,0 +1,1 @@
+ALTER TABLE "settings" ADD COLUMN "eur_rate" numeric(12, 3) DEFAULT 117.2 NOT NULL;

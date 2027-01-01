@@ -6,7 +6,8 @@ import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/workspace/NumberField";
 import { END_KINDS, fittingAt, fittingKind, isPlaceable, KIND_WORDS, type FittingKind } from "@/lib/fittings";
 import { distance } from "@/lib/geometry";
-import { number, plural, toUnit } from "@/lib/format";
+import { useCurrency } from "@/components/CurrencyContext";
+import { money, plural, toUnit } from "@/lib/format";
 import { drillSides, endWord, rowPositions, sideFacing, SIDE_ORDER } from "@/lib/holes";
 import type { CatalogItemLite, Fitting, FittingTurn, MemberDraft, ProfileLite } from "@/lib/types";
 import { BarPreview, type Spot } from "./BarPreview";
@@ -72,6 +73,7 @@ function placeable(catalog: CatalogItemLite[]): CatalogItemLite[] {
 }
 
 function ItemSelect({ items, value, onChange }: { items: CatalogItemLite[]; value: string; onChange: (code: string) => void }) {
+  const currency = useCurrency();
   const cats = [...new Set(items.map((c) => c.category))];
   return (
     <select aria-label={tr("Okov iz cenovnika")} className="input max-w-[22rem]" value={value} onChange={(e) => onChange(e.target.value)}>
@@ -82,7 +84,7 @@ function ItemSelect({ items, value, onChange }: { items: CatalogItemLite[]; valu
             .filter((c) => c.category === cat)
             .map((c) => (
               <option key={c.code} value={c.code}>
-                {tr("{0} · {1} din", c.name, number(c.unitPrice))}
+                {c.name} · {money(c.unitPrice, currency)}
               </option>
             ))}
         </optgroup>
