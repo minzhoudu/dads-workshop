@@ -19,7 +19,10 @@ export function proxy(request: NextRequest) {
   const lang = request.cookies.get(LANG_COOKIE)?.value;
   const units = request.cookies.get(UNITS_COOKIE)?.value;
   const root = `/${prefsKey({ lang: isLang(lang) ? lang : DEFAULT_PREFS.lang, units: isUnits(units) ? units : DEFAULT_PREFS.units })}`;
-  const { pathname, search } = request.nextUrl;
+  const { search } = request.nextUrl;
+  // An action sent from a page that does not have it, such as the last save of a project just left, is
+  // passed on by Next to the file of a page that does: `/[prefs]/projekti/[id]`, with the names in brackets.
+  const pathname = request.nextUrl.pathname.replace(/^\/(\[|%5B)prefs(\]|%5D)(?=\/|$)/i, "") || "/";
   const show = (path: string) => {
     const url = request.nextUrl.clone();
     url.pathname = path === "/" ? root : root + path;
